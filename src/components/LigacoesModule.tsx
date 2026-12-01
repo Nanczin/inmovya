@@ -1212,6 +1212,28 @@ export function LigacoesModule() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ligarAuto, showClientData, contatoSelecionado?.id]);
 
+  // Avisa quando o número da oferta já é um lead seu no Inmovya
+  const [leadNaBase, setLeadNaBase] = useState<{ id: string; nome: string; status: string | null; origem: string | null; tags: string[] | null }[] | null>(null);
+  useEffect(() => {
+    setLeadNaBase(null);
+    if (!showClientData || !contatoSelecionado) return;
+    const d = String(extractDataFromImportedFormat(contatoSelecionado, listas.find((l) => l.id === listaSelecionada)).telefone || "").replace(/\D/g, "");
+    const k = d.slice(-8);
+    if (k.length < 8) return;
+    let vivo = true;
+    (async () => {
+      const { data } = await supabase.from("leads").select("id, nome, telefone, status, origem, tags").ilike("telefone", `%${k.slice(-4)}%`).limit(50);
+      if (!vivo) return;
+      const achados = ((data as any[]) || []).filter((l) => String(l.telefone || "").replace(/\D/g, "").slice(-8) === k);
+      setLeadNaBase(achados.length ? achados : null);
+      if (achados.length) toast({ title: "Este número já é seu lead", description: `${achados[0].nome || "Sem nome"}${achados[0].status ? ` · etapa ${achados[0].status}` : ""}` });
+    })();
+    return () => {
+      vivo = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [showClientData, contatoSelecionado?.id]);
+
   const [salvandoAtalho, setSalvandoAtalho] = useState(false);
   const classificarESeguir = async (classificacao: string) => {
     if (!contatoSelecionado || salvandoAtalho) return;
@@ -1457,6 +1479,21 @@ export function LigacoesModule() {
                 {/* Progresso de Metas no Modal */}
                 <MetaOfertaAtiva feito={ligacoesHojeComAjuste} alvo={metaLigacoes} />
               </div>
+
+              {leadNaBase && (
+                <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
+                  <span className="font-semibold">⚠️ Já é seu lead no Inmovya:</span>
+                  {leadNaBase.slice(0, 2).map((l) => (
+                    <span key={l.id} className="inline-flex items-center gap-1.5">
+                      <b>{l.nome || "Sem nome"}</b>
+                      {l.status && <span className="rounded-full bg-amber-200/70 px-2 text-xs dark:bg-amber-800">{l.status}</span>}
+                      {l.origem && <span className="text-xs opacity-75">origem {l.origem}</span>}
+                      <a href={`/leads?lead=${encodeURIComponent(l.id)}`} target="_blank" rel="noreferrer" className="text-xs font-semibold underline">abrir ficha</a>
+                    </span>
+                  ))}
+                  {leadNaBase.length > 2 && <span className="text-xs">+{leadNaBase.length - 2}</span>}
+                </div>
+              )}
 
               {/* Customer Name and Classification Row */}
               <div className="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
