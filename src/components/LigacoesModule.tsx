@@ -1169,6 +1169,10 @@ export function LigacoesModule() {
     if (!c) return "";
     let d = String(extractDataFromImportedFormat(c, listas.find((l) => l.id === listaSelecionada)).telefone || "").replace(/\D/g, "").replace(/^0+/, "");
     if (!d) return "";
+    if (d.startsWith("55") && (d.length === 12 || d.length === 13)) d = d.slice(2);
+    // celular antigo sem o 9 (DDD + 8 dígitos começando com 6, 7, 8 ou 9): põe o 9 na frente
+    // (fixo — começa com 2, 3, 4 ou 5 — fica como está)
+    if (d.length === 10 && /[6-9]/.test(d[2])) d = `${d.slice(0, 2)}9${d.slice(2)}`;
     if (d.length <= 11) d = `55${d}`;
     return `+${d}`;
   };
