@@ -296,6 +296,7 @@
           <div class="linha">${st.confirmarDia
             ? `<button type="button" class="btn verde" data-a="executarDiaSim" ${st.ocupado ? 'disabled' : ''}>Sim, enviar o D${passo} agora</button><button type="button" class="btn leve" data-a="executarDiaNao">Cancelar</button>`
             : `<button type="button" class="btn verde" data-a="executarDia" title="Envia agora a mensagem do D${passo} da esteira para este lead (pelo Inmovya, com as mesmas regras do envio da esteira)" ${st.ocupado || st.enviandoDia || (est.passos && passo > est.passos) ? 'disabled' : ''}>▶ Executar o D${passo} agora</button><button type="button" class="btn leve" data-a="tirarEsteira" ${st.ocupado ? 'disabled' : ''}>Tirar da esteira</button>`}</div></div>` : '<div class="mini">Não está em nenhuma esteira.</div>'}
+        ${est && Array.isArray(est.dias) && est.dias.length > 1 ? `<select data-campo="esteiraDia" aria-label="Mudar o dia da esteira"><option value="">Colocar no dia certo… (agora: D${passo})</option>${est.dias.map((t, i) => `<option value="${i + 1}" ${i + 1 === passo ? 'disabled' : ''}>D${i + 1} — ${esc(t)}${i + 1 === passo ? ' (atual)' : ''}</option>`).join('')}</select>` : ''}
         <select data-campo="esteira" aria-label="Colocar em uma esteira"><option value="">${est ? 'Trocar para outra esteira…' : 'Colocar em uma esteira…'}</option>${esteiras.filter(x => x.id !== l.esteira_id).map(x => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select>
         <div class="mini">Entra no D1, com o envio para hoje (a esteira manda quando você rodar).</div>
       </div>
@@ -647,6 +648,14 @@
   function aoMudar(ev) {
     const el = ev.target;
     if (el.dataset.campo === 'etapaOutra' && el.value) return mudarEtapa(el.value);
+    if (el.dataset.campo === 'esteiraDia' && el.value) {
+      const dia = Number(el.value);
+      return fazer(async () => {
+        const d = await op('esteiraDia', { id: st.lead.id, dia });
+        if (d?.lead) Object.assign(st.lead, d.lead);
+        avisar(`Lead colocado no D${dia} da esteira (a mensagem do D${dia} fica para hoje — rode a esteira ou use "Executar o D${dia} agora").`);
+      });
+    }
     if (el.dataset.campo === 'esteira' && el.value) {
       const nome = el.options[el.selectedIndex]?.text || '';
       if (st.lead?.esteira_id && !confirmarTroca(nome)) { el.value = ''; return; }

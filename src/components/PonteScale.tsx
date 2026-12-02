@@ -47,6 +47,10 @@ async function buscarEsteiras() {
     id: x.id,
     nome: x.nome,
     passos: passos.filter((s) => s.esteira_id === x.id).length,
+    // títulos dos dias (para escolher o dia certo no cartão)
+    dias: passos
+      .filter((s) => s.esteira_id === x.id)
+      .map((s, i) => String(s.titulo || "").trim() || String(s.mensagem || "").replace(/\s+/g, " ").trim().slice(0, 40) || `D${i + 1}`),
   }));
 }
 
@@ -109,6 +113,15 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
       cacheEsteiras = null;
       if (d.esteiraId) await colocarNaEsteira([d.id], d.esteiraId);
       else await tirarDaEsteira([d.id]);
+      return { lead: await lerLead(d.id) };
+    }
+    case "esteiraDia": {
+      // coloca o lead no dia certo da esteira (D1, D2…): a mensagem desse dia fica para hoje
+      const lead = await lerLead(d.id);
+      if (!(lead as any)?.esteira_id) throw new Error("Este lead não está em nenhuma esteira.");
+      const dia = Math.max(1, Number(d.dia) || 1);
+      const { error } = await supabase.from("leads").update({ esteira_passo: dia - 1, esteira_proximo: new Date().toISOString() }).eq("id", d.id);
+      if (error) throw error;
       return { lead: await lerLead(d.id) };
     }
     case "executarDia": {
