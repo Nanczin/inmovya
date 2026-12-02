@@ -115,7 +115,10 @@ function travaConferirLimite(log, est, agora = Date.now()) {
  * Pode enviar agora? Ordem: alarme → pausa geral → pausa da origem → limite do dia → termômetro.
  * Devolve { pode, fator (1 ou 2), motivo, status, numeros }.
  */
+// TRAVA DE ENGAJAMENTO DESLIGADA a pedido (02/12/2026): nada é pausado, contado ou alarmado.
+const TRAVA_DESLIGADA = true;
 async function travaPode({ origem, nome, cfg, teste, primeiroContato }) {
+  if (TRAVA_DESLIGADA) return { ok: true, pode: true, fator: 1, status: 'verde' };
   return travaVez(async () => {
     const { log, est } = await travaLer(teste);
     const agora = Date.now();
@@ -154,6 +157,7 @@ async function travaPode({ origem, nome, cfg, teste, primeiroContato }) {
 }
 
 async function travaRegistrar({ telefone, origem, nome, cfg, teste, quando }) {
+  if (TRAVA_DESLIGADA) return { ok: true };
   const tel = travaDig(telefone);
   if (!origem || tel.length < 8) return { ok: false };
   return travaVez(async () => {
@@ -182,6 +186,7 @@ async function travaMarcarResposta(telefone, t, teste) {
 }
 
 async function travaDispararAlarme(motivo, teste) {
+  if (TRAVA_DESLIGADA) return null;
   return travaVez(async () => {
     const { log, est } = await travaLer(teste);
     if (!est.alarme) {
@@ -202,6 +207,7 @@ function travaErroConta(erro, semWhatsapp) {
 }
 
 async function travaStatus(teste) {
+  if (TRAVA_DESLIGADA) return { desligada: true, alarme: null, global: null, origens: {} };
   return travaVez(async () => {
     const { log, est } = await travaLer(teste);
     const agora = Date.now();
@@ -391,9 +397,12 @@ async function travaConferir() {
 }
 
 function travaGarantirAlarme() {
+  if (TRAVA_DESLIGADA) { chrome.alarms.clear(TRAVA_ALARME); return; }
   chrome.alarms.get(TRAVA_ALARME, a => { if (!a) chrome.alarms.create(TRAVA_ALARME, { periodInMinutes: 3, delayInMinutes: 1 }); });
 }
 travaGarantirAlarme();
+// limpa pausas/alarme que tivessem ficado guardados
+if (TRAVA_DESLIGADA) chrome.storage.local.remove(['travaEstado', 'travaLog']).catch?.(() => {});
 chrome.alarms.onAlarm.addListener(a => { if (a?.name === TRAVA_ALARME) travaConferir(); });
 
 chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {

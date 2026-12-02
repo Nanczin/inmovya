@@ -87,18 +87,14 @@ export function falarTrava<T = any>(op: string, dados: Record<string, unknown> =
   });
 }
 
-export const travaPode = (esteiraId: string, nome: string) =>
-  falarTrava<TravaPode>("pode", { origem: origemEsteira(esteiraId), nome, cfg: getTravaEsteira(esteiraId) });
-
-export const travaRegistrar = (esteiraId: string, nome: string, telefone: string) =>
-  falarTrava("registrar", { origem: origemEsteira(esteiraId), nome, cfg: getTravaEsteira(esteiraId), telefone });
-
-/** Avisa a trava de quem respondeu (varredura e conferência antes do envio). */
-export const travaResposta = (itens: { telefone: string; t?: number; quando?: number }[]) =>
-  itens.length ? falarTrava("resposta", { itens }) : Promise.resolve(null);
-
-/** Erro de envio: a extensão decide se conta (número sem WhatsApp não conta) e, se contar, pausa tudo. */
-export const travaAlarme = (erro: string, semWhatsapp = false) => falarTrava("alarme", { erro, semWhatsapp });
+// TRAVA DE ENGAJAMENTO DESLIGADA a pedido (02/12/2026): sempre libera, não conta nem pausa nada.
+export const TRAVA_DESLIGADA = true;
+export const travaPode = async (_esteiraId: string, _nome: string): Promise<TravaPode | null> => ({ ok: true, pode: true, fator: 1 });
+export const travaRegistrar = async (_esteiraId: string, _nome: string, _telefone: string) => null;
+/** Avisa a trava de quem respondeu (desligada: não faz nada). */
+export const travaResposta = async (_itens: { telefone: string; t?: number; quando?: number }[]) => null;
+/** Erro de envio (desligada: não pausa nada). */
+export const travaAlarme = async (_erro: string, _semWhatsapp = false) => null;
 
 export const travaStatus = (teste = false) => falarTrava<TravaStatus>("status", { teste });
 export const travaRetomar = (alvo: string, teste = false) => falarTrava("retomar", { alvo, teste });

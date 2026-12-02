@@ -1126,8 +1126,7 @@ window.IS.Disparo = (() => {
           <label>Enviar a partir de<input type="time" data-cfg="horaIni" value="${esc(cfg.horaIni)}"></label>
           <label>Até<input type="time" data-cfg="horaFim" value="${esc(cfg.horaFim)}"></label>
         </div>
-        ${htmlTravaCfg()}
-        ${htmlTravaQuadro()}
+
         ${st.contatos.length ? `<div class="dsp-mini">Tempo estimado: <b>${mmss((tempoMedio + pausas) * 1000)}</b> para ${qtd} contato(s)${qtd > cfg.limiteDia ? `, em ${Math.ceil(qtd / cfg.limiteDia)} dias (limite de ${cfg.limiteDia}/dia)` : ''}.</div>` : ''}
       </div>`;
   }
@@ -1209,7 +1208,7 @@ window.IS.Disparo = (() => {
         <div><b>${t.pulado}</b><span>pulados</span></div>
       </div>
       <div class="dsp-barra"><i style="width:${pct}%"></i></div>
-      ${htmlTravaQuadro()}
+
       ${c.status === 'rodando'
         ? st.atual
           ? `<div class="dsp-ok">⏳ Enviando para <b>${esc(st.atual.nome || telBonito(st.atual.telefone))}</b>…${st.atual.repetido ? ` <span style="color:#7a4b00">🔁 já tinha recebido disparo ${esc(quandoFoi(st.atual.repetido))}</span>` : ''}</div>`

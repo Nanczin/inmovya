@@ -92,7 +92,7 @@
       }
     }
   }
-  setInterval(procurarAviso, 4000);
+  // trava desligada: não vigia avisos do WhatsApp
 
   // ---------- 2) pontinho no botão + aviso no painel ----------
   function estilos() {
@@ -179,8 +179,9 @@
   }, true);
 
   try {
-    chrome.storage.onChanged.addListener((mud, area) => { if (area === 'local' && mud.travaEstado) desenhar(); });
+    /* trava desligada */
   } catch (_) { /* extensão recarregada */ }
-  setInterval(desenhar, 5000); // o painel pode ser redesenhado; e as pausas vencem à meia-noite
-  desenhar();
+  // trava desligada: sem pontinho no botão e sem faixa no painel
+  document.getElementById('is-trava-ponto')?.remove();
+  document.getElementById('is-trava-faixa')?.remove();
 })();
