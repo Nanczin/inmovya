@@ -103,6 +103,23 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
       else await tirarDaEsteira([d.id]);
       return { lead: await lerLead(d.id) };
     }
+    case "executarDia": {
+      // roda o dia da esteira só para este lead, pelo mesmo caminho do botão Enviar da aba Esteiras
+      // (confere se já recebeu hoje, se respondeu, trava de engajamento, anexos, e avança o passo)
+      try {
+        const r = JSON.parse(localStorage.getItem("inmovya_esteira_rodada") || "null");
+        if (r && r.dia === new Date().toLocaleDateString("pt-BR") && Array.isArray(r.ids) && r.ids.length) throw new Error("Já tem uma esteira enviando agora no Inmovya. Espere terminar e tente de novo.");
+      } catch (e: any) {
+        if (e?.message?.startsWith("Já tem")) throw e;
+      }
+      const lead = await lerLead(d.id);
+      if (!(lead as any)?.esteira_id) throw new Error("Este lead não está em nenhuma esteira.");
+      const { error } = await supabase.from("leads").update({ esteira_proximo: new Date().toISOString() }).eq("id", d.id);
+      if (error) throw error;
+      localStorage.setItem("inmovya_esteira_rodada", JSON.stringify({ ids: [d.id], auto: false, dia: new Date().toLocaleDateString("pt-BR"), em: Date.now(), peloCartao: true }));
+      window.dispatchEvent(new CustomEvent("INMOVYA_EXECUTAR_DIA", { detail: { ids: [d.id] } }));
+      return { lead, passo: (Number((lead as any).esteira_passo) || 0) + 1 };
+    }
     case "tags": {
       const tags = Array.from(new Set(((d.tags as string[]) || []).map((t) => String(t).trim()).filter(Boolean)));
       const { error } = await supabase.from("leads").update({ tags }).eq("id", d.id);

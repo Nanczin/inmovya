@@ -36,6 +36,12 @@ const Index = () => {
     return "arena";
   });
   const [navigationParams, setNavigationParams] = useState<any>(null);
+  // o cartão do WhatsApp pediu para rodar o dia da esteira de um lead: abre Esteiras (que faz o envio)
+  useEffect(() => {
+    const ir = () => setActiveModule("esteiras");
+    window.addEventListener("INMOVYA_EXECUTAR_DIA", ir);
+    return () => window.removeEventListener("INMOVYA_EXECUTAR_DIA", ir);
+  }, []);
   const [globalViewTaskId, setGlobalViewTaskId] = useState<string | null>(null);
   const { user, loading, signOut } = useAuth();
   const navigate = useNavigate();

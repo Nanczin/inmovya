@@ -88,7 +88,7 @@
   }
 
   // ---------- estado ----------
-  const st = { chatId: '', telefone: '', nomeWA: '', dados: null, lead: null, etq: null, aviso: null, ocupado: false, aberto: false, tarefas: null };
+  const st = { chatId: '', telefone: '', nomeWA: '', dados: null, lead: null, etq: null, aviso: null, ocupado: false, aberto: false, tarefas: null, confirmarDia: false };
   const resumoCache = new Map(); // telefone → { em, r }
 
   // ---------- botão no topo da conversa ----------
@@ -228,6 +228,7 @@
     if (!c.telefone) return desenharErro('Este é um grupo (ou um contato sem número). O cartão funciona em conversas com pessoas.');
     st.chatId = c.chatId;
     st.telefone = dig(c.telefone);
+    st.confirmarDia = false;
     const [r, e] = await Promise.all([inmovya('lead', { telefone: st.telefone }), loja('etiquetasConversa', { chatId: st.chatId }, 6000)]);
     if (!st.aberto || st.chatId !== c.chatId) return;
     st.etq = e?.ok ? e.dados : null;
@@ -292,7 +293,9 @@
       ${htmlTarefas()}
       <div class="sec"><div class="rot">Esteira</div>
         ${est ? `<div class="caixa"><div class="linha"><b style="flex:1">${esc(est.nome)}</b><span class="mini">D${passo}${est.passos ? ` de ${est.passos}` : ''}</span></div>
-          <div class="linha"><button type="button" class="btn leve" data-a="tirarEsteira" ${st.ocupado ? 'disabled' : ''}>Tirar da esteira</button></div></div>` : '<div class="mini">Não está em nenhuma esteira.</div>'}
+          <div class="linha">${st.confirmarDia
+            ? `<button type="button" class="btn verde" data-a="executarDiaSim" ${st.ocupado ? 'disabled' : ''}>Sim, enviar o D${passo} agora</button><button type="button" class="btn leve" data-a="executarDiaNao">Cancelar</button>`
+            : `<button type="button" class="btn verde" data-a="executarDia" title="Envia agora a mensagem do D${passo} da esteira para este lead (pelo Inmovya, com as mesmas regras do envio da esteira)" ${st.ocupado || (est.passos && passo > est.passos) ? 'disabled' : ''}>▶ Executar o D${passo} agora</button><button type="button" class="btn leve" data-a="tirarEsteira" ${st.ocupado ? 'disabled' : ''}>Tirar da esteira</button>`}</div></div>` : '<div class="mini">Não está em nenhuma esteira.</div>'}
         <select data-campo="esteira" aria-label="Colocar em uma esteira"><option value="">${est ? 'Trocar para outra esteira…' : 'Colocar em uma esteira…'}</option>${esteiras.filter(x => x.id !== l.esteira_id).map(x => `<option value="${esc(x.id)}">${esc(x.nome)}</option>`).join('')}</select>
         <div class="mini">Entra no D1, com o envio para hoje (a esteira manda quando você rodar).</div>
       </div>
@@ -515,6 +518,35 @@
     const extra = await etiquetaDaEtapa(status);
     avisar(`Etapa ${status} salva no Inmovya${extra}.`, /não mudou/.test(extra));
   });
+  // roda o dia da esteira só deste lead: o Inmovya (aba Esteiras) envia com as mesmas regras do botão Enviar
+  // e o cartão acompanha até o passo avançar
+  const executarDia = () => fazer(async () => {
+    const antes = Number(st.lead.esteira_passo) || 0;
+    const id = st.lead.id;
+    const chat = st.chatId;
+    await op('executarDia', { id });
+    avisar(`Enviando o D${antes + 1} pelo Inmovya… (a aba do Inmovya abre Esteiras e manda em alguns segundos)`);
+    (async () => {
+      for (let i = 0; i < 24; i++) {
+        await new Promise(r => setTimeout(r, 5000));
+        const r = await inmovya('lead', { telefone: st.telefone }).catch(() => null);
+        const l = (r?.dados?.leads || []).find(x => x.id === id);
+        if (!l) continue;
+        if ((Number(l.esteira_passo) || 0) > antes || (!l.esteira_id && antes > 0)) {
+          if (st.aberto && st.chatId === chat && st.lead?.id === id) {
+            Object.assign(st.lead, l);
+            avisar(l.esteira_id ? `D${antes + 1} enviado ✓ — próximo: D${(Number(l.esteira_passo) || 0) + 1}.` : `D${antes + 1} enviado ✓ — a esteira terminou.`);
+            desenhar();
+          }
+          return;
+        }
+      }
+      if (st.aberto && st.chatId === chat) {
+        avisar(`O D${antes + 1} não foi confirmado em 2 minutos. Veja o motivo na aba Esteiras do Inmovya (ex.: já recebeu mensagem hoje, respondeu, trava).`, true);
+        desenhar();
+      }
+    })();
+  });
   const colocarEsteira = esteiraId => fazer(async () => {
     await op('esteira', { id: st.lead.id, esteiraId: esteiraId || null });
     const nome = (st.dados?.esteiras || []).find(x => x.id === esteiraId)?.nome;
@@ -578,6 +610,9 @@
       return;
     }
     if (a === 'tirarEsteira') return colocarEsteira(null);
+    if (a === 'executarDia') { st.confirmarDia = true; return desenhar(); }
+    if (a === 'executarDiaNao') { st.confirmarDia = false; return desenhar(); }
+    if (a === 'executarDiaSim') { st.confirmarDia = false; return executarDia(); }
     if (a === 'addTag') return adicionarTag(document.querySelector('#is-cartao [data-nova-tag]')?.value);
     if (a === 'salvarObs') {
       const v = document.querySelector('#is-cartao [data-campo="obs"]')?.value ?? '';

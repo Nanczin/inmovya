@@ -960,7 +960,18 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       return;
     }
     setFiltroEsteira("todas");
-    toast({ title: "Continuando o envio", description: `A página recarregou no meio do envio. Retomando de onde parou: ${restantes.length} lead(s).` });
+    const doCartao = (() => {
+      try {
+        return !!JSON.parse(localStorage.getItem(CHAVE_RODADA) || "null")?.peloCartao;
+      } catch {
+        return false;
+      }
+    })();
+    toast(
+      doCartao
+        ? { title: "Enviando o dia da esteira", description: "Pedido pelo cartão do WhatsApp: enviando para este lead agora." }
+        : { title: "Continuando o envio", description: `A página recarregou no meio do envio. Retomando de onde parou: ${restantes.length} lead(s).` }
+    );
     window.setTimeout(async () => {
       const ok = await checarExtensao();
       setExtensaoOk(ok);
@@ -972,6 +983,16 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     }, 4000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carregando, rodando, fila]);
+  // pedido do cartão do WhatsApp com a aba Esteiras já aberta: recarrega a fila e o efeito acima envia
+  useEffect(() => {
+    const pedido = () => {
+      retomouRef.current = false;
+      refreshLeads();
+    };
+    window.addEventListener("INMOVYA_EXECUTAR_DIA", pedido);
+    return () => window.removeEventListener("INMOVYA_EXECUTAR_DIA", pedido);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const ocupadoRef = useRef(false);
   ocupadoRef.current = rodando || colando || carregando;
   const [, setTick] = useState(0);
