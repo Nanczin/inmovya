@@ -607,9 +607,12 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const [novoHorario, setNovoHorario] = useState("");
   const travaSt = useTravaStatus(); // trava de engajamento (quadrinho de cada esteira)
 
-  const rodar = async (opts: { auto?: boolean; ids?: string[] } = {}) => {
+  const rodar = async (opts: { auto?: boolean; ids?: string[]; porCartao?: boolean } = {}) => {
     // retomada depois de recarregar: só quem faltava; envio manual com quantidade: só os X primeiros
-    let selecionadosAgora = opts.ids
+    // pedido do cartão do WhatsApp: o lead vem da fila completa (os filtros da tela não valem)
+    let selecionadosAgora = opts.porCartao && opts.ids
+      ? fila.filter((i) => opts.ids!.includes(i.lead.id) && i.telefone)
+      : opts.ids
       ? filaAuto.filter((i) => opts.ids!.includes(i.lead.id) && i.telefone && !bloqueios[i.lead.id])
       : !opts.auto && qtdAgora > 0
         ? selecionados.slice(0, qtdAgora)
@@ -960,18 +963,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       return;
     }
     setFiltroEsteira("todas");
-    const doCartao = (() => {
-      try {
-        return !!JSON.parse(localStorage.getItem(CHAVE_RODADA) || "null")?.peloCartao;
-      } catch {
-        return false;
-      }
-    })();
-    toast(
-      doCartao
-        ? { title: "Enviando o dia da esteira", description: "Pedido pelo cartão do WhatsApp: enviando para este lead agora." }
-        : { title: "Continuando o envio", description: `A página recarregou no meio do envio. Retomando de onde parou: ${restantes.length} lead(s).` }
-    );
+    toast({ title: "Continuando o envio", description: `A página recarregou no meio do envio. Retomando de onde parou: ${restantes.length} lead(s).` });
     window.setTimeout(async () => {
       const ok = await checarExtensao();
       setExtensaoOk(ok);
@@ -983,16 +975,65 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     }, 4000);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [carregando, rodando, fila]);
-  // pedido do cartão do WhatsApp com a aba Esteiras já aberta: recarrega a fila e o efeito acima envia
+  // ---- "Executar o dia" pedido pelo cartão do WhatsApp (um lead só) ----
+  // Acha o lead na fila COMPLETA de hoje (sem os filtros da tela), envia pelo mesmo caminho do botão Enviar
+  // e vai contando o andamento para o cartão (inmovya_executar_dia_status).
+  const filaRef = useRef(fila);
+  filaRef.current = fila;
+  const cartaoRodandoRef = useRef(false);
+  const statusCartao = (id: string, estadoTxt: string, msg: string) => {
+    try {
+      localStorage.setItem("inmovya_executar_dia_status", JSON.stringify({ id, estado: estadoTxt, msg, em: Date.now() }));
+    } catch {
+      /* ignore */
+    }
+  };
+  const executarPeloCartao = async (id: string) => {
+    if (cartaoRodandoRef.current) return;
+    if (lerExecucao().rodando) return statusCartao(id, "erro", "já tem uma esteira enviando agora no Inmovya — espere terminar");
+    cartaoRodandoRef.current = true;
+    try {
+      statusCartao(id, "preparando", "preparando o envio no Inmovya");
+      await refreshLeads();
+      let item: ItemFila | undefined;
+      for (let i = 0; i < 24 && !item; i++) {
+        await new Promise((r) => setTimeout(r, 500));
+        item = filaRef.current.find((x) => x.lead.id === id);
+      }
+      if (!item) return statusCartao(id, "erro", "o lead não entrou na fila de hoje (a esteira acabou para ele ou o passo não tem mensagem)");
+      if (!item.telefone) return statusCartao(id, "erro", "o lead não tem um telefone válido");
+      statusCartao(id, "enviando", `enviando o D${(Number((item.lead as any).esteira_passo) || 0) + 1} pelo WhatsApp`);
+      await rodarRef.current({ ids: [id], porCartao: true });
+      const e = lerExecucao().estado[id];
+      if (e?.s === "enviado") statusCartao(id, "enviado", "enviado");
+      else statusCartao(id, "erro", e?.erro || "não foi enviado (veja a aba Esteiras)");
+    } catch (err: any) {
+      statusCartao(id, "erro", err?.message || "falha no envio");
+    } finally {
+      cartaoRodandoRef.current = false;
+    }
+  };
+  const pedidoDoCartao = () => {
+    try {
+      const p = JSON.parse(localStorage.getItem("inmovya_executar_dia") || "null");
+      if (!p?.id) return;
+      localStorage.removeItem("inmovya_executar_dia");
+      if (Date.now() - (p.em || 0) > 3 * 60000) return; // pedido velho: ignora
+      executarPeloCartao(p.id);
+    } catch {
+      /* ignore */
+    }
+  };
   useEffect(() => {
-    const pedido = () => {
-      retomouRef.current = false;
-      refreshLeads();
-    };
-    window.addEventListener("INMOVYA_EXECUTAR_DIA", pedido);
-    return () => window.removeEventListener("INMOVYA_EXECUTAR_DIA", pedido);
+    window.addEventListener("INMOVYA_EXECUTAR_DIA", pedidoDoCartao);
+    return () => window.removeEventListener("INMOVYA_EXECUTAR_DIA", pedidoDoCartao);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // a aba Esteiras acabou de abrir por causa do pedido: atende assim que carregar
+  useEffect(() => {
+    if (!carregando) pedidoDoCartao();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [carregando]);
   const ocupadoRef = useRef(false);
   ocupadoRef.current = rodando || colando || carregando;
   const [, setTick] = useState(0);
