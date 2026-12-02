@@ -5,6 +5,13 @@ import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
 import { supabase } from "@/integrations/supabase/client";
 import { lerExecucao } from "@/lib/execucaoEsteira";
+
+// marca da versão carregada nesta aba (ajuda a saber se a aba já pegou a atualização)
+try {
+  localStorage.setItem("inmovya_build", "2026-12-02 13h — executar o dia v3");
+} catch {
+  /* ignore */
+}
 import { colocarNaEsteira, tirarDaEsteira } from "@/lib/esteiras";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
 

@@ -622,7 +622,16 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     const comAnexo = selecionadosAgora.flatMap((i) => i.passo.anexos || []);
     const unicos = Array.from(new Map(comAnexo.map((a) => [a.local_id || a.path || a.name, a])).values());
     if (unicos.length) {
-      const faltando = await liberarArquivosLocais(unicos);
+      const faltando = opts.porCartao ? await anexosPrecisandoLiberar(unicos) : await liberarArquivosLocais(unicos);
+      if (faltando.length && opts.porCartao) {
+        // pedido do cartão: mostra o botão "Liberar anexo e enviar" (um clique aqui libera para sempre)
+        const it = selecionadosAgora[0];
+        if (it) {
+          setPedidoLiberar({ id: it.lead.id, nome: it.lead.nome, passo: (Number((it.lead as any).esteira_passo) || 0) + 1, anexos: it.passo.anexos || [], nomes: faltando });
+          statusCartao(it.lead.id, "aguardando", `o anexo ${faltando.join(", ")} está no seu computador: na aba do Inmovya, clique em "Liberar anexo e enviar" (só precisa uma vez)`);
+        }
+        return;
+      }
       if (faltando.length) {
         if (!opts.auto && !opts.ids) {
           toast({
@@ -1023,6 +1032,11 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       }
       statusCartao(id, "enviando", `enviando o D${(Number((item.lead as any).esteira_passo) || 0) + 1} pelo WhatsApp`);
       await rodarRef.current({ ids: [id], porCartao: true });
+      try {
+        if (JSON.parse(localStorage.getItem("inmovya_executar_dia_status") || "null")?.estado === "aguardando") return;
+      } catch {
+        /* ignore */
+      }
       const e = lerExecucao().estado[id];
       if (e?.s === "enviado") statusCartao(id, "enviado", "enviado");
       else statusCartao(id, "erro", e?.erro || "não foi enviado (veja a aba Esteiras)");
