@@ -100,7 +100,7 @@ const idb = async <T,>(modo: IDBTransactionMode, fn: (st: IDBObjectStore) => IDB
 
 // Anexos novos: uma CÓPIA do arquivo fica guardada neste navegador (IndexedDB), no seu computador,
 // nunca no Supabase. Não depende de permissão do Chrome nem de o arquivo continuar na mesma pasta.
-export const TIPOS_ANEXO_ACEITOS = ".pdf,.jpg,.jpeg,.png,.webp,.mp4,.mov,.3gp,application/pdf,image/jpeg,image/png,image/webp,video/*";
+export const TIPOS_ANEXO_ACEITOS = ".pdf,.jpg,.jpeg,.jfif,.jfi,.jpe,.pjpeg,.pjp,.png,.webp,.mp4,.mov,.3gp,application/pdf,image/jpeg,image/png,image/webp,video/*";
 
 /** Abre a janela de escolher arquivo (chamar direto no clique). Cancelar devolve lista vazia. */
 export function escolherArquivos(accept = TIPOS_ANEXO_ACEITOS): Promise<File[]> {
@@ -146,7 +146,7 @@ export async function escolherArquivosDoComputador(): Promise<EsteiraAnexo[]> {
       multiple: true,
       excludeAcceptAllOption: false, // "Todos os arquivos" continua disponível
       types: [
-        { description: "PDF e imagens (JPG, PNG)", accept: { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg"], "image/png": [".png"], "image/webp": [".webp"] } },
+        { description: "PDF e imagens (JPG, PNG)", accept: { "application/pdf": [".pdf"], "image/jpeg": [".jpg", ".jpeg", ".jfif", ".jfi", ".jpe", ".pjpeg", ".pjp"], "image/png": [".png"], "image/webp": [".webp"] } },
         { description: "Vídeos", accept: { "video/*": [".mp4", ".mov", ".3gp"] } },
       ],
     });
@@ -260,14 +260,18 @@ export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, le
       blob = data;
     }
     if (!blob) continue;
-    const data = await blobParaDataUrl(blob.type ? blob : new Blob([blob], { type: a.type }));
+    // JFIF (e .jpe/.pjpeg) é JPG com outro nome: o WhatsApp só manda como foto se vier como image/jpeg e .jpg
+    const ehJfif = /\.(jfif|jfi|jpe|pjpeg|pjp)$/i.test(a.name || "") || /image\/(pjpeg|jfif)/i.test(blob.type || a.type || "");
+    const tipo = ehJfif ? "image/jpeg" : blob.type || a.type;
+    const nomeEnvio = ehJfif ? String(a.name || "imagem").replace(/\.(jfif|jfi|jpe|pjpeg|pjp)$/i, "") + ".jpg" : a.name;
+    const data = await blobParaDataUrl(blob.type === tipo ? blob : new Blob([blob], { type: tipo }));
     const caption = (a.legenda || "").trim() ? montarMensagem(String(a.legenda), leadNome, observacoes) : "";
     const ultima = Math.max(0, totalPartes - 1);
     const messageIndex = Number.isInteger(a.depois_de) ? Math.min(Math.max(0, a.depois_de as number), ultima) : ultima;
     // só um anexo por mensagem pode levar o texto dela como legenda
     const useCaption = !caption && !!a.legenda_texto && !partesComLegenda.has(messageIndex);
     if (useCaption) partesComLegenda.add(messageIndex);
-    out.push({ id: a.local_id || a.path || a.name, name: a.name, type: a.type, size: a.size, data, useCaption, caption, messageIndex });
+    out.push({ id: a.local_id || a.path || a.name, name: nomeEnvio, type: tipo, size: a.size, data, useCaption, caption, messageIndex });
   }
   return out;
 }
