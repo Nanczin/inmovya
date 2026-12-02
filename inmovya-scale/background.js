@@ -612,7 +612,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     })().then(r => {
       // "abrir ficha" com esteira rodando na aba: abre outra aba do Inmovya
       if (r?.ok && r.dados?.abrirEmNovaAba) chrome.tabs.create({ url: `https://inmovya-main.vercel.app${r.dados.abrirEmNovaAba}`, active: true });
-      else if (r?.ok && request.op === 'abrir') chrome.tabs.query({ url: 'https://inmovya-main.vercel.app/*' }).then(t => t[0] && chrome.tabs.update(t[0].id, { active: true }).then(() => chrome.windows.update(t[0].windowId, { focused: true })));
+      else if (r?.ok && (request.op === 'abrir' || request.op === 'focarInmovya')) chrome.tabs.query({ url: 'https://inmovya-main.vercel.app/*' }).then(t => t[0] && chrome.tabs.update(t[0].id, { active: true }).then(() => chrome.windows.update(t[0].windowId, { focused: true })));
       sendResponse(r);
     }).catch(e => sendResponse({ ok: false, erro: e?.message }));
     return true;

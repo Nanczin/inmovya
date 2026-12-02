@@ -116,6 +116,9 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
       window.dispatchEvent(new CustomEvent("INMOVYA_EXECUTAR_DIA", { detail: { id: d.id } }));
       return { lead, passo: (Number((lead as any).esteira_passo) || 0) + 1 };
     }
+    case "focarInmovya": {
+      return { ok: true };
+    }
     case "executarDiaStatus": {
       try {
         const st = JSON.parse(localStorage.getItem("inmovya_executar_dia_status") || "null");

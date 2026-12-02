@@ -263,7 +263,7 @@
     const l = st.lead;
     const d = st.dados || {};
     const topo = `<div class="topo"><div><div class="nome">${esc(l ? l.nome : st.nomeWA || 'Contato')}</div><div class="sub">${esc(telBonito(st.telefone))}${l ? ` · ${esc(l.status || 'sem etapa')}` : ''}</div></div><button type="button" data-a="fechar" aria-label="Fechar">×</button></div>`;
-    const aviso = st.aviso ? `<div class="aviso${st.aviso.erro ? ' erro' : ''}">${esc(st.aviso.texto)}</div>` : '';
+    const aviso = st.aviso ? `<div class="aviso${st.aviso.erro ? ' erro' : ''}">${esc(st.aviso.texto)}</div>${st.esperandoLiberar ? '<button type="button" class="btn verde" data-a="focarInmovya" style="margin:-4px 0 10px">Abrir o Inmovya para liberar</button>' : ''}` : '';
     if (!l) {
       el.innerHTML = `${topo}<div class="corpo">${aviso}
         <div class="sec"><div class="rot">Não está no Inmovya</div>
@@ -532,7 +532,7 @@
     avisar(`⏳ Enviando o D${antes + 1}… 0:00 — abrindo a aba Esteiras do Inmovya`);
     (async () => {
       let ultimo = null;
-      while (Date.now() - inicio < 4 * 60000) {
+      while (Date.now() - inicio < 10 * 60000) {
         await new Promise(r => setTimeout(r, 1000));
         if (Math.floor((Date.now() - inicio) / 1000) % 2 === 0 || !ultimo) {
           const r = await inmovya('executarDiaStatus', { id }).catch(() => null);
@@ -541,12 +541,17 @@
         if (ultimo?.estado === 'enviado' || ultimo?.estado === 'erro') break;
         if (naTela()) {
           // só troca o texto do aviso (sem redesenhar o cartão, para não apagar o que você estiver digitando)
-          avisar(`⏳ Enviando o D${antes + 1}… ${relogio()} — ${ultimo?.msg || 'aguardando o Inmovya'}`);
+          const esperando = ultimo?.estado === 'aguardando';
+          avisar(`${esperando ? '⚠️ Esperando você' : '⏳ Enviando'} o D${antes + 1}… ${relogio()} — ${ultimo?.msg || 'aguardando o Inmovya'}`, esperando);
+          st.esperandoLiberar = esperando;
           const av = document.querySelector('#is-cartao .aviso');
-          if (av) av.textContent = st.aviso.texto; else if (!st.ocupado) desenhar();
+          const temBotao = !!document.querySelector('#is-cartao [data-a="focarInmovya"]');
+          if (av && temBotao === esperando) { av.textContent = st.aviso.texto; av.classList.toggle('erro', esperando); }
+          else if (!st.ocupado) desenhar();
         }
       }
       st.enviandoDia = null;
+      st.esperandoLiberar = false;
       if (ultimo?.estado === 'enviado') {
         const r = await inmovya('lead', { telefone: st.telefone }).catch(() => null);
         const l = (r?.dados?.leads || []).find(x => x.id === id);
@@ -556,7 +561,7 @@
           desenhar();
         }
       } else if (naTela()) {
-        avisar(ultimo?.estado === 'erro' ? `✗ D${antes + 1} não enviado: ${ultimo.msg}.` : `✗ O Inmovya não respondeu em 4 minutos. Confira se a aba do Inmovya está aberta (e atualizada com F5).`, true);
+        avisar(ultimo?.estado === 'erro' ? `✗ D${antes + 1} não enviado: ${ultimo.msg}.` : `✗ O Inmovya não terminou em 10 minutos. Confira se a aba do Inmovya está aberta (e atualizada com F5).`, true);
         desenhar();
       }
     })();
@@ -624,6 +629,7 @@
       return;
     }
     if (a === 'tirarEsteira') return colocarEsteira(null);
+    if (a === 'focarInmovya') { inmovya('focarInmovya', {}); return; }
     if (a === 'executarDia') { st.confirmarDia = true; return desenhar(); }
     if (a === 'executarDiaNao') { st.confirmarDia = false; return desenhar(); }
     if (a === 'executarDiaSim') { st.confirmarDia = false; return executarDia(); }

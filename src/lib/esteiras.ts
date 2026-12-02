@@ -203,9 +203,32 @@ export async function liberarArquivosLocais(anexos: EsteiraAnexo[]) {
     if (ehCopia(h)) continue; // cópia guardada: não precisa de permissão
     let p = await h.queryPermission?.({ mode: "read" });
     if (p !== "granted") p = await h.requestPermission?.({ mode: "read" });
-    if (p !== "granted") faltando.push(a.name);
+    if (p !== "granted") {
+      faltando.push(a.name);
+      continue;
+    }
+    // liberado: guarda uma cópia do arquivo no navegador, para os envios automáticos não pedirem de novo
+    try {
+      const f = await h.getFile();
+      await idb("readwrite", (st) => st.put(f, a.local_id!));
+    } catch {
+      /* fica com a permissão desta sessão */
+    }
   }
   return faltando;
+}
+
+/** Quais anexos do computador ainda precisam de um clique para liberar (não pede nada, só confere). */
+export async function anexosPrecisandoLiberar(anexos?: EsteiraAnexo[] | null) {
+  const faltam: string[] = [];
+  for (const a of Array.isArray(anexos) ? anexos : []) {
+    if (!a.local_id) continue;
+    const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
+    if (!h || ehCopia(h)) continue;
+    const p = await h.queryPermission?.({ mode: "read" }).catch(() => "prompt");
+    if (p !== "granted") faltam.push(a.name);
+  }
+  return faltam;
 }
 
 const blobParaDataUrl = (blob: Blob) =>

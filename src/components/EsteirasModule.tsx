@@ -38,6 +38,7 @@ import {
   finalizarEsteirasVencidas,
   esquecerArquivoLocal,
   liberarArquivosLocais,
+  anexosPrecisandoLiberar,
   prepararAnexosParaEnvio,
   removerAnexoDoStorage,
   tamanhoLegivel,
@@ -980,6 +981,18 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   // e vai contando o andamento para o cartão (inmovya_executar_dia_status).
   const filaRef = useRef(fila);
   filaRef.current = fila;
+  const [pedidoLiberar, setPedidoLiberar] = useState<{ id: string; nome: string; passo: number; anexos: any[]; nomes: string[] } | null>(null);
+  const liberarEEnviar = async () => {
+    if (!pedidoLiberar) return;
+    const faltando = await liberarArquivosLocais(pedidoLiberar.anexos);
+    if (faltando.length) {
+      toast({ title: "Arquivo não liberado", description: `${faltando.join(", ")}. Clique de novo e permita a leitura, ou anexe de novo na esteira.`, variant: "destructive" });
+      return;
+    }
+    const id = pedidoLiberar.id;
+    setPedidoLiberar(null);
+    executarPeloCartao(id);
+  };
   const cartaoRodandoRef = useRef(false);
   const statusCartao = (id: string, estadoTxt: string, msg: string) => {
     try {
@@ -1002,6 +1015,12 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       }
       if (!item) return statusCartao(id, "erro", "o lead não entrou na fila de hoje (a esteira acabou para ele ou o passo não tem mensagem)");
       if (!item.telefone) return statusCartao(id, "erro", "o lead não tem um telefone válido");
+      // anexo do computador ainda sem liberação: o Chrome só deixa ler depois de um clique nesta página
+      const travados = await anexosPrecisandoLiberar(item.passo.anexos).catch(() => [] as string[]);
+      if (travados.length) {
+        setPedidoLiberar({ id, nome: item.lead.nome, passo: (Number((item.lead as any).esteira_passo) || 0) + 1, anexos: item.passo.anexos || [], nomes: travados });
+        return statusCartao(id, "aguardando", `o anexo ${travados.join(", ")} está no seu computador: na aba do Inmovya, clique em "Liberar anexo e enviar" (só precisa uma vez)`);
+      }
       statusCartao(id, "enviando", `enviando o D${(Number((item.lead as any).esteira_passo) || 0) + 1} pelo WhatsApp`);
       await rodarRef.current({ ids: [id], porCartao: true });
       const e = lerExecucao().estado[id];
@@ -1556,6 +1575,26 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
 
   return (
     <div className="flex flex-col gap-4 min-w-0">
+      {pedidoLiberar && (
+        <div className="sticky top-2 z-30 flex flex-wrap items-center gap-3 rounded-xl border-2 border-amber-400 bg-amber-50 p-3 text-amber-950 shadow-lg dark:bg-amber-950 dark:text-amber-50">
+          <div className="flex-1 min-w-[220px] text-sm">
+            <b>Pedido do WhatsApp: D{pedidoLiberar.passo} de {pedidoLiberar.nome}.</b> O anexo <b>{pedidoLiberar.nomes.join(", ")}</b> está no seu computador e o Chrome precisa de um clique para liberar.
+            Depois desta vez, os envios automáticos não pedem mais.
+          </div>
+          <Button className="bg-green-600 hover:bg-green-700 text-white font-bold" onClick={liberarEEnviar}>
+            Liberar anexo e enviar
+          </Button>
+          <Button
+            variant="ghost"
+            onClick={() => {
+              statusCartao(pedidoLiberar.id, "erro", "envio cancelado no Inmovya");
+              setPedidoLiberar(null);
+            }}
+          >
+            Cancelar
+          </Button>
+        </div>
+      )}
       <AlertDialog open={!!confirmacao} onOpenChange={(aberto) => !aberto && responderConfirmacao(false)}>
         <AlertDialogContent>
           <AlertDialogHeader>
