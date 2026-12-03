@@ -180,7 +180,7 @@ export function PrimeiroContatoPainel() {
         });
       } else {
         await tirarDaFila(ids);
-        toast({ title: `${ids.length} lead(s) tirado(s) da fila`, description: "O agente não vai chamar esses leads. Dá para pôr de volta selecionando e clicando em Atender." });
+        toast({ title: `${ids.length} lead(s) tirado(s) da fila`, description: "Saíram da fila e da lista: o agente não vai chamar esses leads." });
       }
       setSelecionados(new Set());
       await recarregar();

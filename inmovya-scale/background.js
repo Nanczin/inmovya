@@ -719,3 +719,28 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
 importScripts("trava.js");
 importScripts("agente-primeiro-contato.js");
 importScripts("robo-anuncios.js");
+
+// ---------- Manter acordadas as abas que trabalham sozinhas (Midrah, WhatsApp, Inmovya) ----------
+// O Chrome "põe para dormir" (descarta) abas paradas para economizar memória; aí a captura do Midrah,
+// o 1º contato e as esteiras param. Marcamos essas abas como "não descartar" e, se alguma já dormiu, acordamos.
+const ABAS_ACORDADAS = ['https://crm.midrah.com.br/*', 'https://web.whatsapp.com/*', 'https://inmovya-main.vercel.app/*'];
+async function manterAbasAcordadas() {
+  try {
+    const abas = await chrome.tabs.query({ url: ABAS_ACORDADAS });
+    for (const t of abas) {
+      if (t.autoDiscardable !== false) await chrome.tabs.update(t.id, { autoDiscardable: false }).catch(() => {});
+      if (t.discarded) {
+        console.log('[Inmovya] acordando aba que o Chrome pôs para dormir:', t.url);
+        await chrome.tabs.reload(t.id).catch(() => {});
+      } else if (/^https:\/\/crm\.midrah\.com\.br\//.test(t.url || '')) {
+        chrome.tabs.sendMessage(t.id, { action: 'midrah_conferir' }).catch?.(() => {});
+      }
+    }
+  } catch (e) { console.warn('[Inmovya] manter abas acordadas', e); }
+}
+chrome.alarms.get('manter_abas_acordadas', a => { if (!a) chrome.alarms.create('manter_abas_acordadas', { periodInMinutes: 1, delayInMinutes: 0.1 }); });
+chrome.alarms.onAlarm.addListener(a => { if (a?.name === 'manter_abas_acordadas') manterAbasAcordadas(); });
+chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+  if (info.status === 'complete' && tab?.url && /^https:\/\/(crm\.midrah\.com\.br|web\.whatsapp\.com|inmovya-main\.vercel\.app)\//.test(tab.url)) manterAbasAcordadas();
+});
+manterAbasAcordadas();

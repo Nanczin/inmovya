@@ -272,7 +272,8 @@ export async function lerFilaAgente(cfg: ConfigPrimeiroContato): Promise<LeadNaF
   if (error) return [];
   const ligadoEm = cfg.ativadoEm ? new Date(cfg.ativadoEm).getTime() : Infinity;
   const tresDias = Date.now() - 3 * 86400_000;
-  const lista = (data || []).filter((l: any) => l.primeiro_contato_status !== "pulado" || l.primeiro_contato_erro === TIRADO_DA_FILA);
+  // quem você tirou da fila (ou limpou) some da lista; volta se você selecionar e clicar em Atender em outro lugar
+  const lista = (data || []).filter((l: any) => l.primeiro_contato_status !== "pulado");
   return lista.map((l: any) => {
     const base = { id: l.id, nome: l.nome || "Lead sem nome", telefone: l.telefone || "", criadoEm: l.created_at };
     const tent = l.primeiro_contato_tentativas || 0;

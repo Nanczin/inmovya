@@ -194,6 +194,16 @@
 
   setTimeout(conferir, 5000);
   setInterval(conferir, INTERVALO_MS);
+  // o Chrome segura os relógios de abas em segundo plano: a extensão também pede a conferência a cada minuto
+  let ultimaConferencia = 0;
+  try {
+    chrome.runtime.onMessage.addListener((msg) => {
+      if (msg?.action !== 'midrah_conferir') return;
+      if (Date.now() - ultimaConferencia < 45000) return;
+      ultimaConferencia = Date.now();
+      conferir();
+    });
+  } catch (_) { /* extensão recarregada */ }
   setTimeout(pegarRoleta, 3000);
   setInterval(pegarRoleta, 10 * 1000);
   document.addEventListener('visibilitychange', () => { if (!document.hidden) pegarRoleta(); });
