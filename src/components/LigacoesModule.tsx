@@ -1301,12 +1301,12 @@ export function LigacoesModule() {
       const alvo = e.target as HTMLElement | null;
       if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      if (roteiroVisivel && chamada.estado === "em_chamada") return; // durante a ligação, as teclas não classificam
       if (e.key === "q" || e.key === "Q") {
         e.preventDefault();
         ligarAgora();
         return;
       }
+      if (roteiroVisivel) return; // com as perguntas abertas, as teclas são das perguntas (não classificam)
       const i = Number(e.key) - 1;
       if (!/^[1-9]$/.test(e.key) || !classificacoes[i]) return;
       e.preventDefault();

@@ -50,11 +50,61 @@ export function RoteiroQualificacao({
     [respostas]
   );
 
+  // ---- teclas de atalho (uma mão só) ----
+  // 1-5 = escolhe a resposta  ·  → ou Enter = próxima  ·  ← = anterior  ·  Espaço = digitar  ·  Esc = sair do campo
+  // no fim: D = pôr nas notas · S = interessante · N = não interessante
+  const estadoRef = useRef({ atual: 0, terminou: false, respondidas: 0 });
+  estadoRef.current = { atual, terminou, respondidas };
   useEffect(() => {
-    if (!terminou) campo.current?.focus();
-  }, [atual, terminou]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const alvo = e.target as HTMLElement | null;
+      const noMeuCampo = alvo === campo.current;
+      if (noMeuCampo) {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          campo.current?.blur();
+        }
+        return; // digitando a resposta: o campo cuida (Enter = próxima)
+      }
+      if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.isContentEditable)) return;
+      const { atual: a, terminou: fim, respondidas: n } = estadoRef.current;
+      const k = e.key.toLowerCase();
+      if (fim) {
+        if (k === "d" && n > 0) { e.preventDefault(); botaoNotas.current?.click(); }
+        else if (k === "s") { e.preventDefault(); onInteressanteRef.current(true); }
+        else if (k === "n") { e.preventDefault(); onInteressanteRef.current(false); }
+        return;
+      }
+      const ops = PERGUNTAS_QUALIFICACAO[a].opcoes || [];
+      if (/^[1-9]$/.test(e.key) && ops[Number(e.key) - 1]) {
+        e.preventDefault();
+        escolher(ops[Number(e.key) - 1]);
+      } else if (e.key === "ArrowRight" || e.key === "Enter") {
+        e.preventDefault();
+        ir(1);
+      } else if (e.key === "ArrowLeft") {
+        e.preventDefault();
+        ir(-1);
+      } else if (e.key === " " || k === "e") {
+        e.preventDefault();
+        campo.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
+  const botaoNotas = useRef<HTMLButtonElement>(null);
+  const onInteressanteRef = useRef(onInteressante);
+  onInteressanteRef.current = onInteressante;
   const responder = (v: string) => setRespostas((r) => r.map((x, i) => (i === atual ? v : x)));
+  const escolher = (o: string) => {
+    const a = estadoRef.current.atual;
+    setRespostas((r) => r.map((x, i) => (i === a ? o : x)));
+    if (a < PERGUNTAS_QUALIFICACAO.length - 1) setTimeout(() => setAtual(a + 1), 150);
+  };
   const ir = (d: number) => setAtual((a) => Math.min(PERGUNTAS_QUALIFICACAO.length - 1, Math.max(0, a + d)));
   const p = PERGUNTAS_QUALIFICACAO[atual];
 
@@ -87,19 +137,17 @@ export function RoteiroQualificacao({
             <p className="mb-3 text-xl font-bold leading-snug sm:text-2xl">{p.pergunta}</p>
             {p.opcoes && (
               <div className="mb-2 flex flex-wrap gap-1.5">
-                {p.opcoes.map((o) => (
+                {p.opcoes.map((o, oi) => (
                   <button
                     key={o}
                     type="button"
-                    onClick={() => {
-                      responder(o);
-                      campo.current?.focus();
-                      if (atual < PERGUNTAS_QUALIFICACAO.length - 1) setTimeout(() => ir(1), 150);
-                    }}
+                    tabIndex={-1}
+                    onClick={() => escolher(o)}
                     className={`rounded-full border px-3 py-1 text-sm font-semibold transition ${
                       respostas[atual] === o ? "border-emerald-600 bg-emerald-600 text-white" : "border-border bg-background hover:border-emerald-500"
                     }`}
                   >
+                    <span className="mr-1.5 inline-flex h-4 w-4 items-center justify-center rounded border border-current text-[10px] opacity-70">{oi + 1}</span>
                     {o}
                   </button>
                 ))}
@@ -112,14 +160,18 @@ export function RoteiroQualificacao({
               onKeyDown={(e) => {
                 if (e.key === "Enter") {
                   e.preventDefault();
+                  campo.current?.blur();
                   ir(1);
                 }
               }}
-              placeholder="Resposta do lead (Enter = próxima)"
+              placeholder="Espaço para digitar · Enter = próxima · Esc = sair"
               className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
-          <div className="mt-3 flex items-center justify-between gap-2">
+          <p className="mt-2 text-[11px] text-muted-foreground">
+            Teclas: <b>1–{Math.max(1, (p.opcoes || []).length)}</b> escolhe a resposta · <b>→</b> ou <b>Enter</b> próxima · <b>←</b> anterior · <b>Espaço</b> digitar
+          </p>
+          <div className="mt-2 flex items-center justify-between gap-2">
             <Button type="button" variant="outline" size="sm" disabled={atual === 0} onClick={() => ir(-1)}>
               <ChevronLeft className="mr-1 h-4 w-4" /> Anterior
             </Button>
@@ -157,6 +209,7 @@ export function RoteiroQualificacao({
           <div className="flex flex-wrap items-center gap-2">
             {respondidas > 0 && (
               <Button
+                ref={botaoNotas}
                 type="button"
                 variant="outline"
                 disabled={jaPos}
@@ -165,15 +218,15 @@ export function RoteiroQualificacao({
                   setJaPos(true);
                 }}
               >
-                {jaPos ? "✓ Está nas notas" : "Pôr nas notas (descrição)"}
+                {jaPos ? "✓ Está nas notas" : "Pôr nas notas (D)"}
               </Button>
             )}
             <span className="ml-auto text-sm font-semibold">Lead interessante?</span>
             <Button type="button" className="bg-emerald-600 text-white hover:bg-emerald-700" onClick={() => onInteressante(true)}>
-              Sim
+              Sim (S)
             </Button>
             <Button type="button" variant="outline" onClick={() => onInteressante(false)}>
-              Não
+              Não (N)
             </Button>
           </div>
         </div>
