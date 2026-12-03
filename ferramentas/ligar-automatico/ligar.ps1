@@ -38,6 +38,89 @@ public class InmovyaJanela {
 $AE = [System.Windows.Automation.AutomationElement]
 $TS = [System.Windows.Automation.TreeScope]
 $botaoCond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
+
+# ---------- acompanha a chamada e conta para a Oferta Ativa (http://localhost:47811/estado) ----------
+# chamando -> em_chamada (apareceu o cronometro = o lead atendeu) -> encerrada / nao_atendeu
+function Acompanhar-Chamada {
+  $porta = 47811
+  $ouvinte = $null
+  for ($i = 0; $i -lt 8 -and -not $ouvinte; $i++) {
+    try {
+      $o = New-Object System.Net.Sockets.TcpListener([System.Net.IPAddress]::Loopback, $porta)
+      $o.Start(); $ouvinte = $o
+    } catch {
+      # outra ligacao ainda esta sendo acompanhada: pede para ela parar
+      try { $c = New-Object System.Net.Sockets.TcpClient('127.0.0.1', $porta); $sw = New-Object System.IO.StreamWriter($c.GetStream()); $sw.Write("GET /parar HTTP/1.0`r`n`r`n"); $sw.Flush(); $c.Close() } catch {}
+      Start-Sleep -Milliseconds 400
+    }
+  }
+  if (-not $ouvinte) { Anotar "nao consegui abrir o canal 47811"; return }
+  $estado = 'chamando'; $tempo = ''; $atendeu = $false; $viuControles = $false
+  $inicio = Get-Date; $semChamadaDesde = $null; $fimEm = $null; $ultimaVarredura = [datetime]::MinValue; $anotouTextos = $false
+  $relogio = '^\d{1,2}:\d{2}(:\d{2})?$'
+  $desligarNomes = '(Encerrar|Desligar|Finalizar|End call|Hang up)'
+  $textoCond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
+  while (((Get-Date) - $inicio).TotalMinutes -lt 90) {
+    # --- olha o Vincular ao Celular a cada 0,7 s ---
+    if (((Get-Date) - $ultimaVarredura).TotalMilliseconds -ge 700 -and -not $fimEm) {
+      $ultimaVarredura = Get-Date
+      $achouRelogio = $null; $achouDesligar = $false; $textos = @()
+      try {
+        $janelas = $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)
+        foreach ($j in $janelas) {
+          $t = $j.Current.Name
+          if ($t -notlike '*Vincular ao Celular*' -and $t -notlike '*Phone Link*' -and $t -notlike '*Vincular ao Telefone*' -and $t -notlike '*Chamada*' -and $t -notlike '*Call*') { continue }
+          foreach ($x in $j.FindAll($TS::Descendants, $textoCond)) {
+            $n = ($x.Current.Name).Trim()
+            if ($n) { $textos += $n; if (-not $achouRelogio -and $n -match $relogio) { $achouRelogio = $n } }
+          }
+          foreach ($b in $j.FindAll($TS::Descendants, $botaoCond)) {
+            if (($b.Current.Name) -match $desligarNomes) { $achouDesligar = $true }
+          }
+        }
+      } catch {}
+      if (-not $anotouTextos -and ((Get-Date) - $inicio).TotalSeconds -gt 6) {
+        Anotar ("textos vistos na chamada: " + (($textos | Select-Object -Unique | Select-Object -First 25) -join ' | ') + " / botao desligar: $achouDesligar")
+        $anotouTextos = $true
+      }
+      if ($achouRelogio -or $achouDesligar) { $viuControles = $true; $semChamadaDesde = $null }
+      if ($achouRelogio -and $achouRelogio -ne '0:00' -and $achouRelogio -ne '00:00') {
+        if (-not $atendeu) { Anotar "o lead atendeu ($achouRelogio)" }
+        $atendeu = $true; $estado = 'em_chamada'; $tempo = $achouRelogio
+      } elseif ($achouDesligar) {
+        if (-not $atendeu) { $estado = 'chamando' }
+      } elseif ($viuControles) {
+        if (-not $semChamadaDesde) { $semChamadaDesde = Get-Date }
+        elseif (((Get-Date) - $semChamadaDesde).TotalSeconds -gt 4) {
+          $estado = if ($atendeu) { 'encerrada' } else { 'nao_atendeu' }
+          Anotar "chamada terminou: $estado $tempo"
+          $fimEm = Get-Date
+        }
+      } elseif (((Get-Date) - $inicio).TotalSeconds -gt 25) { $estado = 'desconhecido' }
+    }
+    # --- responde a Oferta Ativa ---
+    try {
+      while ($ouvinte.Pending()) {
+        $cli = $ouvinte.AcceptTcpClient()
+        $cli.ReceiveTimeout = 1000
+        $rd = New-Object System.IO.StreamReader($cli.GetStream())
+        $linha = $rd.ReadLine()
+        while ($true) { $l = $rd.ReadLine(); if ($l -eq $null -or $l -eq '') { break } }
+        if ($linha -like '*/parar*') { $cli.Close(); $ouvinte.Stop(); Anotar "acompanhamento parado (nova ligacao)"; return }
+        $corpo = '{"estado":"' + $estado + '","tempo":"' + $tempo + '","numero":"' + $num + '"}'
+        $cab = "HTTP/1.1 200 OK`r`nContent-Type: application/json`r`nAccess-Control-Allow-Origin: *`r`nAccess-Control-Allow-Methods: GET, OPTIONS`r`nAccess-Control-Allow-Headers: *`r`nAccess-Control-Allow-Private-Network: true`r`nCache-Control: no-store`r`nContent-Length: " + [Text.Encoding]::UTF8.GetByteCount($corpo) + "`r`nConnection: close`r`n`r`n"
+        $bytes = [Text.Encoding]::UTF8.GetBytes($cab + $corpo)
+        $cli.GetStream().Write($bytes, 0, $bytes.Length)
+        $cli.Close()
+      }
+    } catch {}
+    # depois que terminou, continua respondendo 2 minutos (para a tela pegar o resultado) e sai
+    if ($fimEm -and ((Get-Date) - $fimEm).TotalSeconds -gt 120) { break }
+    Start-Sleep -Milliseconds 150
+  }
+  try { $ouvinte.Stop() } catch {}
+}
+
 # nomes do botao de ligar (portugues e ingles)
 $nomes = @('Ligar', 'Chamar', 'Fazer chamada', 'Iniciar chamada', 'Ligar para', 'Call', 'Make call', 'Start call')
 
@@ -70,7 +153,7 @@ while ((Get-Date) -lt $fim) {
           Start-Sleep -Milliseconds 1500
           if ($h -eq [IntPtr]::Zero) { $h = [InmovyaJanela]::FindWindow($null, $titulo) }
           if ($h -eq [IntPtr]::Zero) {
-            # só minimiza a janela da frente se ela for mesmo o Vincular ao Celular (nunca o Chrome)
+            # so minimiza a janela da frente se ela for mesmo o Vincular ao Celular (nunca o Chrome)
             $f = [InmovyaJanela]::GetForegroundWindow(); $tf = [InmovyaJanela]::Titulo($f)
             if ($tf -like '*Vincular ao Celular*' -or $tf -like '*Phone Link*' -or $tf -like '*Vincular ao Telefone*') { $h = $f } else { Anotar "janela da frente nao e o Vincular ao Celular: '$tf'" }
           }
@@ -78,6 +161,7 @@ while ((Get-Date) -lt $fim) {
             $ok = [InmovyaJanela]::ShowWindow($h, 6)
             Anotar "minimizei o Vincular ao Celular (janela $h, '$titulo', resultado $ok)"
           } else { Anotar "nao achei a janela para minimizar ('$titulo')" }
+          Acompanhar-Chamada
           exit
         } catch { Anotar "nao consegui apertar '$n': $($_.Exception.Message)" }
       }

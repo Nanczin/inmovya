@@ -1,5 +1,6 @@
 import { ListaCaixaPostal } from "@/components/ligacoes/ListaCaixaPostal";
 import { MetaOfertaAtiva } from "@/components/ligacoes/MetaOfertaAtiva";
+import { RoteiroQualificacao, type EstadoChamada } from "@/components/ligacoes/RoteiroQualificacao";
 import { useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { Switch } from "@/components/ui/switch";
 import { DefinirMetasDialog, carregarMetas } from "@/components/arena/DefinirMetasDialog";
@@ -1189,11 +1190,56 @@ export function LigacoesModule() {
     ultimoDiscado.current = c?.id || null;
     const a = document.createElement("a");
     a.href = usarAjudante ? `inmovya-ligar:${tel}` : `tel:${tel}`;
+    if (usarAjudante) {
+      acompanharAte.current = Date.now() + 90 * 60000;
+      atendeuRef.current = false;
+      setRoteiroFechado(false);
+      setChamada({ estado: "chamando", tempo: "" });
+    }
     a.style.display = "none";
     document.body.appendChild(a);
     a.click();
     a.remove();
   };
+  // ---- acompanha a ligação pelo ajudante do Windows (atendeu? terminou?) e mostra o roteiro de perguntas ----
+  const [chamada, setChamada] = useState<{ estado: EstadoChamada; tempo: string }>({ estado: null, tempo: "" });
+  const [roteiroNaMao, setRoteiroNaMao] = useState(false);
+  const [roteiroFechado, setRoteiroFechado] = useState(false);
+  const acompanharAte = useRef(0);
+  const atendeuRef = useRef(false);
+  if (chamada.estado === "em_chamada") atendeuRef.current = true;
+  useEffect(() => {
+    setChamada({ estado: null, tempo: "" });
+    setRoteiroNaMao(false);
+    setRoteiroFechado(false);
+    atendeuRef.current = false;
+    acompanharAte.current = 0;
+  }, [contatoSelecionado?.id]);
+  useEffect(() => {
+    if (!showClientData) return;
+    let vivo = true;
+    const t = window.setInterval(async () => {
+      if (Date.now() > acompanharAte.current) return;
+      const ctl = new AbortController();
+      const to = window.setTimeout(() => ctl.abort(), 900);
+      try {
+        const r = await fetch("http://localhost:47811/estado", { cache: "no-store", signal: ctl.signal });
+        const j = await r.json();
+        if (vivo && j?.estado) setChamada((c) => (c.estado === j.estado && c.tempo === (j.tempo || "") ? c : { estado: j.estado, tempo: j.tempo || "" }));
+      } catch {
+        /* ajudante ainda não respondeu */
+      } finally {
+        window.clearTimeout(to);
+      }
+    }, 1000);
+    return () => {
+      vivo = false;
+      window.clearInterval(t);
+    };
+  }, [showClientData]);
+  const roteiroVisivel =
+    !roteiroFechado && (roteiroNaMao || chamada.estado === "em_chamada" || (chamada.estado === "encerrada" && atendeuRef.current));
+
   const alternarLigarAuto = (v: boolean) => {
     setLigarAuto(v);
     try {
@@ -1255,6 +1301,7 @@ export function LigacoesModule() {
       const alvo = e.target as HTMLElement | null;
       if (alvo && (alvo.tagName === "INPUT" || alvo.tagName === "TEXTAREA" || alvo.isContentEditable)) return;
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (roteiroVisivel && chamada.estado === "em_chamada") return; // durante a ligação, as teclas não classificam
       if (e.key === "q" || e.key === "Q") {
         e.preventDefault();
         ligarAgora();
@@ -1480,6 +1527,26 @@ export function LigacoesModule() {
                 <MetaOfertaAtiva feito={ligacoesHojeComAjuste} alvo={metaLigacoes} />
               </div>
 
+              {roteiroVisivel && (
+                <RoteiroQualificacao
+                  key={contatoSelecionado?.id || "roteiro"}
+                  estado={chamada.estado}
+                  tempo={chamada.tempo}
+                  abertoNaMao={roteiroNaMao}
+                  onFechar={() => setRoteiroFechado(true)}
+                  onPorNasNotas={(texto) => setDescricaoCliente((d) => (d.trim() ? `${d.trim()}\n${texto}` : texto).slice(0, 1500))}
+                  onInteressante={(sim) => {
+                    if (sim) {
+                      setClassificacaoSelecionada("Cliente Interessado");
+                      toast({ title: "Marcado como Cliente Interessado", description: "Complete etiqueta/etapa se quiser e clique em Salvar." });
+                    } else {
+                      toast({ title: "Não interessante", description: "Classifique com 2 (Deny List), 3 (Caixa Postal) ou 4." });
+                    }
+                    setRoteiroFechado(true);
+                  }}
+                />
+              )}
+
               {leadNaBase && (
                 <div className="flex flex-wrap items-center gap-2 rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:bg-amber-950 dark:text-amber-100">
                   <span className="font-semibold">⚠️ Já é seu lead no Inmovya:</span>
@@ -1561,6 +1628,21 @@ export function LigacoesModule() {
                           >
                             <Phone className="w-3.5 h-3.5 mr-1" /> Ligar <span className="ml-1 opacity-70">Q</span>
                           </Button>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            className="h-7 px-2.5 rounded-full text-xs font-semibold"
+                            onClick={() => {
+                              setRoteiroNaMao(true);
+                              setRoteiroFechado(false);
+                            }}
+                            title="Abrir as perguntas de qualificação"
+                          >
+                            📋 Perguntas
+                          </Button>
+                          {chamada.estado === "chamando" && <span className="text-xs font-semibold text-amber-600">chamando…</span>}
+                          {chamada.estado === "nao_atendeu" && <span className="text-xs font-semibold text-muted-foreground">não atendeu</span>}
                         </>
                       )}
                     </div>
@@ -1842,10 +1924,10 @@ export function LigacoesModule() {
                         onChange={(e) => setDescricaoCliente(e.target.value)}
                         placeholder="Adicione observações sobre a ligação, interesse do cliente, detalhes, etc..."
                         className="w-full min-h-[80px] p-3 text-sm border border-border rounded-md bg-background resize-none focus:outline-none focus:ring-2 focus:ring-primary focus:border-transparent"
-                        maxLength={500}
+                        maxLength={1500}
                       />
                       <p className="text-xs text-muted-foreground text-right">
-                        {descricaoCliente.length}/500 caracteres
+                        {descricaoCliente.length}/1500 caracteres
                       </p>
                     </div>
                   </div>
