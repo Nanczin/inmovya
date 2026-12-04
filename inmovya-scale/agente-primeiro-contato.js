@@ -106,7 +106,10 @@ function agenteEmpreendimento(observacoes, leadNome) {
   if (primeira.includes('|')) {
     const nome = agenteSemAcento(leadNome);
     const partes = primeira.split('|').map(p => p.trim().replace(/[.;,]+$/, '').trim()).filter(Boolean)
-      .filter(p => !/^\d+\s*:/.test(p)).filter(p => !/\bbitrix\b/i.test(p) && !/#\s*\d+/.test(p)).filter(p => !/^\d+$/.test(p))
+      .filter(p => !/^\d+\s*:/.test(p))
+      // Meta Ads: "Anúncio: …", "Campanha: …" e as respostas do formulário ("pergunta?: resposta") não são o empreendimento
+      .filter(p => !/^(an[uú]ncio|campanha|formul[aá]rio|conjunto|ad ?set|form)\s*:/i.test(p)).filter(p => !p.includes(":"))
+      .filter(p => !/\bbitrix\b/i.test(p) && !/#\s*\d+/.test(p)).filter(p => !/^\d+$/.test(p))
       .filter(p => !nome || agenteSemAcento(p) !== nome).filter(p => !agenteNaoEhProjeto(p));
     return partes[0] || '';
   }
