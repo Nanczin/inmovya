@@ -39,6 +39,39 @@ $AE = [System.Windows.Automation.AutomationElement]
 $TS = [System.Windows.Automation.TreeScope]
 $botaoCond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)
 
+# ---------- passa o audio da chamada para o celular ----------
+function Trocar-Audio($b) {
+  $n = $b.Current.Name
+  try {
+    $ip = $b.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern)
+    $ip.Invoke()
+  } catch {
+    try { $tp = $b.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern); $tp.Toggle() } catch { Anotar "nao consegui apertar '$n': $($_.Exception.Message)"; return $false }
+  }
+  Anotar "apertei '$n' (audio para o celular)"
+  # se abriu um menu para escolher o aparelho, escolhe o celular
+  Start-Sleep -Milliseconds 700
+  try {
+    $condItem = (New-Object System.Windows.Automation.OrCondition(
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)),
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)),
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton))))
+    $itens = @()
+    foreach ($jw in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+      if ($pids.ContainsKey([int]$jw.Current.ProcessId)) { $itens += @($jw.FindAll($TS::Descendants, $condItem)) }
+    }
+    foreach ($it in $itens) {
+      $in = ($it.Current.Name).Trim()
+      if ($in -match '(telefone|celular|smartphone|phone)' -and $in -notmatch '(PC|computador|alto-falante|fone de ouvido|speaker|headset)') {
+        try { $it.GetCurrentPattern([System.Windows.Automation.SelectionItemPattern]::Pattern).Select() } catch { try { $it.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch {} }
+        Anotar "escolhi '$in' no menu de audio"
+        break
+      }
+    }
+  } catch {}
+  return $true
+}
+
 # ---------- acompanha a chamada e conta para a Oferta Ativa (http://localhost:47811/estado) ----------
 # chamando -> em_chamada (apareceu o cronometro = o lead atendeu) -> encerrada / nao_atendeu
 function Acompanhar-Chamada {
@@ -59,23 +92,35 @@ function Acompanhar-Chamada {
   $inicio = Get-Date; $semChamadaDesde = $null; $fimEm = $null; $ultimaVarredura = [datetime]::MinValue; $anotouTextos = $false
   $relogio = '^\d{1,2}:\d{2}(:\d{2})?$'
   $desligarNomes = '(Encerrar|Desligar|Finalizar|End call|Hang up)'
+  # botao que passa o audio da chamada do PC para o celular
+  $audioNomes = '(telefone|celular|smartphone|phone|dispositivo|device).*(.udio|audio)|(.udio|audio).*(telefone|celular|smartphone|phone|dispositivo|device)|Transferir|Alternar .udio|Switch audio|Use phone|Usar (o )?(telefone|celular)'
+  $baseRel = @{}; $ultimoRelogio = $null; $relogioAndou = $false
+  $trocouAudio = $false; $tentativasAudio = 0; $anotouJanelas = $false
+  # janelas do Vincular ao Celular (pelo processo, porque a janela da chamada pode ter outro titulo)
+  $pids = @{}
+  foreach ($nomeProc in @('PhoneExperienceHost', 'YourPhone', 'PhoneLink')) { foreach ($pr in (Get-Process -Name $nomeProc -ErrorAction SilentlyContinue)) { $pids[[int]$pr.Id] = 1 } }
   $textoCond = New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::Text)
   while (((Get-Date) - $inicio).TotalMinutes -lt 90) {
     # --- olha o Vincular ao Celular a cada 0,7 s ---
     if (((Get-Date) - $ultimaVarredura).TotalMilliseconds -ge 700 -and -not $fimEm) {
       $ultimaVarredura = Get-Date
-      $achouRelogio = $null; $achouDesligar = $false; $textos = @()
+      $achouRelogio = $null; $achouDesligar = $false; $textos = @(); $relogiosAgora = @(); $botoesAudio = @(); $todosBotoes = @(); $titulos = @()
       try {
         $janelas = $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)
         foreach ($j in $janelas) {
           $t = $j.Current.Name
-          if ($t -notlike '*Vincular ao Celular*' -and $t -notlike '*Phone Link*' -and $t -notlike '*Vincular ao Telefone*' -and $t -notlike '*Chamada*' -and $t -notlike '*Call*') { continue }
+          $doPhoneLink = $pids.ContainsKey([int]$j.Current.ProcessId)
+          if (-not $doPhoneLink -and $t -notlike '*Vincular ao Celular*' -and $t -notlike '*Phone Link*' -and $t -notlike '*Vincular ao Telefone*' -and $t -notlike '*Chamada*' -and $t -notlike '*Call*') { continue }
+          $titulos += "'$t'"
           foreach ($x in $j.FindAll($TS::Descendants, $textoCond)) {
             $n = ($x.Current.Name).Trim()
-            if ($n) { $textos += $n; if (-not $achouRelogio -and $n -match $relogio) { $achouRelogio = $n } }
+            if ($n) { $textos += $n; if ($n -match $relogio) { $relogiosAgora += $n } }
           }
           foreach ($b in $j.FindAll($TS::Descendants, $botaoCond)) {
-            if (($b.Current.Name) -match $desligarNomes) { $achouDesligar = $true }
+            $bn = ($b.Current.Name).Trim()
+            if ($bn) { $todosBotoes += $bn }
+            if ($bn -match $desligarNomes) { $achouDesligar = $true }
+            elseif ($bn -match $audioNomes) { $botoesAudio += $b }
           }
         }
       } catch {}
@@ -83,10 +128,30 @@ function Acompanhar-Chamada {
         Anotar ("textos vistos na chamada: " + (($textos | Select-Object -Unique | Select-Object -First 25) -join ' | ') + " / botao desligar: $achouDesligar")
         $anotouTextos = $true
       }
+      # cronometro da chamada = um horario que NAO estava na tela no comeco e que muda (anda) de uma olhada para outra
+      # (assim horarios do historico/mensagens nao sao confundidos com o lead atendendo)
+      if (((Get-Date) - $inicio).TotalSeconds -lt 2) { foreach ($r in $relogiosAgora) { $baseRel[$r] = 1 } }
+      else {
+        $novo = $relogiosAgora | Where-Object { -not $baseRel.ContainsKey($_) } | Select-Object -First 1
+        if ($novo) {
+          if ($relogioAndou -or ($ultimoRelogio -and $novo -ne $ultimoRelogio)) { $relogioAndou = $true; $achouRelogio = $novo }
+          $ultimoRelogio = $novo
+        }
+      }
+      if (-not $anotouJanelas -and ((Get-Date) - $inicio).TotalSeconds -gt 8) {
+        Anotar ("janelas do Vincular: " + ($titulos -join ', ') + " / botoes: " + (($todosBotoes | Select-Object -Unique | Select-Object -First 40) -join ' | '))
+        $anotouJanelas = $true
+      }
       if ($achouRelogio -or $achouDesligar) { $viuControles = $true; $semChamadaDesde = $null }
       if ($achouRelogio -and $achouRelogio -ne '0:00' -and $achouRelogio -ne '00:00') {
-        if (-not $atendeu) { Anotar "o lead atendeu ($achouRelogio)" }
+        if (-not $atendeu) { Anotar ("o lead atendeu ($achouRelogio). Botoes na chamada: " + (($todosBotoes | Select-Object -Unique) -join ' | ')) }
         $atendeu = $true; $estado = 'em_chamada'; $tempo = $achouRelogio
+        # passa o audio para o celular (uma vez por ligacao)
+        if (-not $trocouAudio -and $tentativasAudio -lt 5) {
+          $tentativasAudio++
+          if ($botoesAudio.Count) { $trocouAudio = Trocar-Audio $botoesAudio[0] }
+          elseif ($tentativasAudio -eq 5) { Anotar "nao achei o botao de passar o audio para o celular" }
+        }
       } elseif ($achouDesligar) {
         if (-not $atendeu) { $estado = 'chamando' }
       } elseif ($viuControles) {
