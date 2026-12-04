@@ -141,11 +141,15 @@ function Acompanhar-Chamada {
         $listaJ = @(); $janelaChamada = $null; $botoesChamada = @()
         try {
           foreach ($j2 in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+           try {
+            # janela minimizada/escondida tem tamanho "infinito": trata como 0
             $r = $j2.Current.BoundingRectangle
+            $lw = 0; $lh = 0
+            if (-not $r.IsEmpty -and -not [double]::IsInfinity($r.Width) -and -not [double]::IsInfinity($r.Height)) { $lw = [math]::Round($r.Width); $lh = [math]::Round($r.Height) }
             $pn = ''; try { $pn = (Get-Process -Id $j2.Current.ProcessId -ErrorAction Stop).ProcessName } catch {}
-            if (-not $anotouTodas) { $listaJ += ("'{0}' [{1}/{2}] {3}x{4}" -f $j2.Current.Name, $pn, $j2.Current.ClassName, [int]$r.Width, [int]$r.Height) }
+            if (-not $anotouTodas) { $listaJ += ("'" + $j2.Current.Name + "' [" + $pn + "/" + $j2.Current.ClassName + "] " + $lw + "x" + $lh) }
             if ($pn -match '^(chrome|msedge|firefox|opera|brave|explorer|Code)$') { continue }
-            if ($r.Width -le 0 -or $r.Width -gt 900 -or $r.Height -gt 650) { continue }
+            if ($lw -le 0 -or $lw -gt 900 -or $lh -gt 650) { continue }
             $bs = @(); $temDesligar = $false; $auds = @(); $rels = @()
             foreach ($b2 in $j2.FindAll($TS::Descendants, $amploCond)) {
               $bn2 = ($b2.Current.Name).Trim()
@@ -161,8 +165,9 @@ function Acompanhar-Chamada {
               if (-not $anotouChamada) { $anotouChamada = $true; Anotar ("janelinha da chamada: '" + $j2.Current.Name + "' [$pn] botoes: " + (($bs | ForEach-Object { "'" + $_[1] + "'" }) -join ', ')) }
               if ($auds.Count -and -not $anotouAchado) { $anotouAchado = $true; Anotar ("achei '" + $auds[0].Current.Name + "' na janelinha da chamada") }
             }
+           } catch { if (-not $anotouErroJ) { $anotouErroJ = $true; Anotar ("erro olhando uma janela: " + $_.Exception.Message) } }
           }
-        } catch {}
+        } catch { Anotar ("erro listando janelas: " + $_.Exception.Message) }
         if (-not $anotouTodas -and ((Get-Date) - $inicio).TotalSeconds -gt 6) { $anotouTodas = $true; Anotar ("todas as janelas abertas: " + ($listaJ -join ', ')) }
         # "Usar telefone" fica escondido: abre a setinha da janelinha (nunca aperta o botao vermelho)
         if ($janelaChamada -and -not $botoesAudio.Count -and -not $trocouAudio -and $expansoes -lt 2 -and ((Get-Date) - $ultimaExpansao).TotalSeconds -gt 3) {
