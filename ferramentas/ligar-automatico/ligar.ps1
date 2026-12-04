@@ -52,10 +52,10 @@ function Trocar-Audio($b) {
   # se abriu um menu para escolher o aparelho, escolhe o celular
   Start-Sleep -Milliseconds 700
   try {
-    $condItem = (New-Object System.Windows.Automation.OrCondition(
+    $condItem = ([System.Windows.Automation.OrCondition]::new([System.Windows.Automation.Condition[]]@(
       (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)),
       (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::ListItem)),
-      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton))))
+      (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, [System.Windows.Automation.ControlType]::RadioButton)))))
     $itens = @()
     foreach ($jw in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
       if ($pids.ContainsKey([int]$jw.Current.ProcessId)) { $itens += @($jw.FindAll($TS::Descendants, $condItem)) }
@@ -93,8 +93,18 @@ function Acompanhar-Chamada {
   $relogio = '^\d{1,2}:\d{2}(:\d{2})?$'
   $desligarNomes = '(Encerrar|Desligar|Finalizar|End call|Hang up)'
   # botao que passa o audio da chamada do PC para o celular
-  $audioNomes = '(telefone|celular|smartphone|phone|dispositivo|device).*(.udio|audio)|(.udio|audio).*(telefone|celular|smartphone|phone|dispositivo|device)|Transferir|Alternar .udio|Switch audio|Use phone|Usar (o )?(telefone|celular)'
+  $audioNomes = '(telefone|celular|smartphone|phone|dispositivo|device).*(.udio|audio)|(.udio|audio).*(telefone|celular|smartphone|phone|dispositivo|device)|Transferir (a )?(chamada|.udio)|Alternar .udio|Switch audio|Use phone|Usar (o )?(telefone|celular)'
   $baseRel = @{}; $ultimoRelogio = $null; $relogioAndou = $false
+  $CT = [System.Windows.Automation.ControlType]
+  $amploCond = [System.Windows.Automation.OrCondition]::new([System.Windows.Automation.Condition[]]@(
+    $botaoCond,
+    (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::MenuItem)),
+    (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::ListItem)),
+    (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::SplitButton)),
+    (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Hyperlink)),
+    (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::CheckBox))
+  ))
+  $ultimaBuscaGeral = [datetime]::MinValue; $anotouAchado = $false; $anotouTodas = $false
   $trocouAudio = $false; $tentativasAudio = 0; $anotouJanelas = $false
   # janelas do Vincular ao Celular (pelo processo, porque a janela da chamada pode ter outro titulo)
   $pids = @{}
@@ -116,7 +126,7 @@ function Acompanhar-Chamada {
             $n = ($x.Current.Name).Trim()
             if ($n) { $textos += $n; if ($n -match $relogio) { $relogiosAgora += $n } }
           }
-          foreach ($b in $j.FindAll($TS::Descendants, $botaoCond)) {
+          foreach ($b in $j.FindAll($TS::Descendants, $amploCond)) {
             $bn = ($b.Current.Name).Trim()
             if ($bn) { $todosBotoes += $bn }
             if ($bn -match $desligarNomes) { $achouDesligar = $true }
@@ -138,20 +148,37 @@ function Acompanhar-Chamada {
           $ultimoRelogio = $novo
         }
       }
+      # o botao "Usar telefone" pode estar numa janela separada (de outro processo): procura em todas, menos navegadores
+      if (-not $trocouAudio -and -not $botoesAudio.Count -and ((Get-Date) - $ultimaBuscaGeral).TotalMilliseconds -ge 1500 -and ((Get-Date) - $inicio).TotalSeconds -lt 120) {
+        $ultimaBuscaGeral = Get-Date
+        $listaJ = @()
+        try {
+          foreach ($j2 in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $pn = ''; try { $pn = (Get-Process -Id $j2.Current.ProcessId -ErrorAction Stop).ProcessName } catch {}
+            if (-not $anotouTodas) { $listaJ += ("'" + $j2.Current.Name + "' [" + $pn + "/" + $j2.Current.ClassName + "]") }
+            if ($pn -match '^(chrome|msedge|firefox|opera|brave|explorer|Code)$') { continue }
+            foreach ($b2 in $j2.FindAll($TS::Descendants, $amploCond)) {
+              $bn2 = ($b2.Current.Name).Trim()
+              if ($bn2 -and $bn2 -notmatch $desligarNomes -and $bn2 -match $audioNomes) { $botoesAudio += $b2; if (-not $anotouAchado) { Anotar "achei o botao '$bn2' na janela '$($j2.Current.Name)' [$pn]"; $anotouAchado = $true } }
+              elseif ($bn2 -and -not $anotouJanelas -and $pids.ContainsKey([int]$j2.Current.ProcessId) -eq $false -and $pn -match 'Phone|YourPhone|ApplicationFrame|ShellExperience|StartMenu') { $todosBotoes += "$bn2 (em $pn)" }
+            }
+          }
+        } catch {}
+        if (-not $anotouTodas -and ((Get-Date) - $inicio).TotalSeconds -gt 6) { $anotouTodas = $true; Anotar ("todas as janelas abertas: " + ($listaJ -join ', ')) }
+      }
       if (-not $anotouJanelas -and ((Get-Date) - $inicio).TotalSeconds -gt 8) {
         Anotar ("janelas do Vincular: " + ($titulos -join ', ') + " / botoes: " + (($todosBotoes | Select-Object -Unique | Select-Object -First 40) -join ' | '))
         $anotouJanelas = $true
       }
       if ($achouRelogio -or $achouDesligar) { $viuControles = $true; $semChamadaDesde = $null }
+      # passa o audio para o celular (uma vez por ligacao), assim que o botao "Usar telefone" aparecer
+      if (-not $trocouAudio -and $botoesAudio.Count -and $tentativasAudio -lt 5 -and ((Get-Date) - $inicio).TotalSeconds -gt 2) {
+        $tentativasAudio++
+        $trocouAudio = Trocar-Audio $botoesAudio[0]
+      }
       if ($achouRelogio -and $achouRelogio -ne '0:00' -and $achouRelogio -ne '00:00') {
         if (-not $atendeu) { Anotar ("o lead atendeu ($achouRelogio). Botoes na chamada: " + (($todosBotoes | Select-Object -Unique) -join ' | ')) }
         $atendeu = $true; $estado = 'em_chamada'; $tempo = $achouRelogio
-        # passa o audio para o celular (uma vez por ligacao)
-        if (-not $trocouAudio -and $tentativasAudio -lt 5) {
-          $tentativasAudio++
-          if ($botoesAudio.Count) { $trocouAudio = Trocar-Audio $botoesAudio[0] }
-          elseif ($tentativasAudio -eq 5) { Anotar "nao achei o botao de passar o audio para o celular" }
-        }
       } elseif ($achouDesligar) {
         if (-not $atendeu) { $estado = 'chamando' }
       } elseif ($viuControles) {
