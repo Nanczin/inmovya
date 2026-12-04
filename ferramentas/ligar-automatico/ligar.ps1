@@ -104,7 +104,7 @@ function Acompanhar-Chamada {
     (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Hyperlink)),
     (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::CheckBox))
   ))
-  $ultimaBuscaGeral = [datetime]::MinValue; $anotouAchado = $false; $anotouTodas = $false
+  $ultimaBuscaGeral = [datetime]::MinValue; $anotouAchado = $false; $anotouTodas = $false; $anotouChamada = $false; $expansoes = 0; $ultimaExpansao = [datetime]::MinValue
   $trocouAudio = $false; $tentativasAudio = 0; $anotouJanelas = $false
   # janelas do Vincular ao Celular (pelo processo, porque a janela da chamada pode ter outro titulo)
   $pids = @{}
@@ -134,6 +134,52 @@ function Acompanhar-Chamada {
           }
         }
       } catch {}
+      # janelinha da chamada (a que mostra o numero, o tempo, o botao vermelho e a setinha): e uma janela pequena,
+      # as vezes de outro processo. Procura em todas as janelas pequenas, menos navegadores.
+      if (((Get-Date) - $ultimaBuscaGeral).TotalMilliseconds -ge 1000) {
+        $ultimaBuscaGeral = Get-Date
+        $listaJ = @(); $janelaChamada = $null; $botoesChamada = @()
+        try {
+          foreach ($j2 in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+            $r = $j2.Current.BoundingRectangle
+            $pn = ''; try { $pn = (Get-Process -Id $j2.Current.ProcessId -ErrorAction Stop).ProcessName } catch {}
+            if (-not $anotouTodas) { $listaJ += ("'{0}' [{1}/{2}] {3}x{4}" -f $j2.Current.Name, $pn, $j2.Current.ClassName, [int]$r.Width, [int]$r.Height) }
+            if ($pn -match '^(chrome|msedge|firefox|opera|brave|explorer|Code)$') { continue }
+            if ($r.Width -le 0 -or $r.Width -gt 900 -or $r.Height -gt 650) { continue }
+            $bs = @(); $temDesligar = $false; $auds = @(); $rels = @()
+            foreach ($b2 in $j2.FindAll($TS::Descendants, $amploCond)) {
+              $bn2 = ($b2.Current.Name).Trim()
+              $bs += ,@($b2, $bn2)
+              if ($bn2 -match $desligarNomes) { $temDesligar = $true }
+              elseif ($bn2 -and $bn2 -match $audioNomes) { $auds += $b2 }
+            }
+            foreach ($x2 in $j2.FindAll($TS::Descendants, $textoCond)) { $n2 = ($x2.Current.Name).Trim(); if ($n2 -match $relogio) { $rels += $n2 } }
+            if ($temDesligar -or $auds.Count -or ($rels.Count -and $bs.Count -le 8)) {
+              $janelaChamada = $j2; $botoesChamada = $bs
+              if ($temDesligar) { $achouDesligar = $true }
+              $relogiosAgora += $rels; $botoesAudio += $auds
+              if (-not $anotouChamada) { $anotouChamada = $true; Anotar ("janelinha da chamada: '" + $j2.Current.Name + "' [$pn] botoes: " + (($bs | ForEach-Object { "'" + $_[1] + "'" }) -join ', ')) }
+              if ($auds.Count -and -not $anotouAchado) { $anotouAchado = $true; Anotar ("achei '" + $auds[0].Current.Name + "' na janelinha da chamada") }
+            }
+          }
+        } catch {}
+        if (-not $anotouTodas -and ((Get-Date) - $inicio).TotalSeconds -gt 6) { $anotouTodas = $true; Anotar ("todas as janelas abertas: " + ($listaJ -join ', ')) }
+        # "Usar telefone" fica escondido: abre a setinha da janelinha (nunca aperta o botao vermelho)
+        if ($janelaChamada -and -not $botoesAudio.Count -and -not $trocouAudio -and $expansoes -lt 2 -and ((Get-Date) - $ultimaExpansao).TotalSeconds -gt 3) {
+          $outros = @($botoesChamada | Where-Object { $_[1] -notmatch $desligarNomes -and $_[1] -notmatch '(Fechar|Close|Minimizar|Minimize|Maximizar|Maximize|Mudo|Mute|Teclado|Keypad)' })
+          $seta = $outros | Where-Object { $_[1] -match '(Expandir|Mostrar|Mais|Abrir|Expand|More|Show|op..es|options|controles|controls)' } | Select-Object -First 1
+          if (-not $seta -and $outros.Count -eq 1) { $seta = $outros[0] }
+          if ($seta) {
+            $expansoes++; $ultimaExpansao = Get-Date
+            try { $seta[0].GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke() } catch {
+              try { $seta[0].GetCurrentPattern([System.Windows.Automation.ExpandCollapsePattern]::Pattern).Expand() } catch {
+                try { $seta[0].GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle() } catch { Anotar "nao consegui abrir a setinha: $($_.Exception.Message)" }
+              }
+            }
+            Anotar ("abri a setinha '" + $seta[1] + "' da janelinha da chamada")
+          } elseif ($expansoes -eq 0) { $expansoes = 2; Anotar "nao sei qual e a setinha da janelinha da chamada" }
+        }
+      }
       if (-not $anotouTextos -and ((Get-Date) - $inicio).TotalSeconds -gt 6) {
         Anotar ("textos vistos na chamada: " + (($textos | Select-Object -Unique | Select-Object -First 25) -join ' | ') + " / botao desligar: $achouDesligar")
         $anotouTextos = $true
@@ -147,24 +193,6 @@ function Acompanhar-Chamada {
           if ($relogioAndou -or ($ultimoRelogio -and $novo -ne $ultimoRelogio)) { $relogioAndou = $true; $achouRelogio = $novo }
           $ultimoRelogio = $novo
         }
-      }
-      # o botao "Usar telefone" pode estar numa janela separada (de outro processo): procura em todas, menos navegadores
-      if (-not $trocouAudio -and -not $botoesAudio.Count -and ((Get-Date) - $ultimaBuscaGeral).TotalMilliseconds -ge 1500 -and ((Get-Date) - $inicio).TotalSeconds -lt 120) {
-        $ultimaBuscaGeral = Get-Date
-        $listaJ = @()
-        try {
-          foreach ($j2 in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
-            $pn = ''; try { $pn = (Get-Process -Id $j2.Current.ProcessId -ErrorAction Stop).ProcessName } catch {}
-            if (-not $anotouTodas) { $listaJ += ("'" + $j2.Current.Name + "' [" + $pn + "/" + $j2.Current.ClassName + "]") }
-            if ($pn -match '^(chrome|msedge|firefox|opera|brave|explorer|Code)$') { continue }
-            foreach ($b2 in $j2.FindAll($TS::Descendants, $amploCond)) {
-              $bn2 = ($b2.Current.Name).Trim()
-              if ($bn2 -and $bn2 -notmatch $desligarNomes -and $bn2 -match $audioNomes) { $botoesAudio += $b2; if (-not $anotouAchado) { Anotar "achei o botao '$bn2' na janela '$($j2.Current.Name)' [$pn]"; $anotouAchado = $true } }
-              elseif ($bn2 -and -not $anotouJanelas -and $pids.ContainsKey([int]$j2.Current.ProcessId) -eq $false -and $pn -match 'Phone|YourPhone|ApplicationFrame|ShellExperience|StartMenu') { $todosBotoes += "$bn2 (em $pn)" }
-            }
-          }
-        } catch {}
-        if (-not $anotouTodas -and ((Get-Date) - $inicio).TotalSeconds -gt 6) { $anotouTodas = $true; Anotar ("todas as janelas abertas: " + ($listaJ -join ', ')) }
       }
       if (-not $anotouJanelas -and ((Get-Date) - $inicio).TotalSeconds -gt 8) {
         Anotar ("janelas do Vincular: " + ($titulos -join ', ') + " / botoes: " + (($todosBotoes | Select-Object -Unique | Select-Object -First 40) -join ' | '))
