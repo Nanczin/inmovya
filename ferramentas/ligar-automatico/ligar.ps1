@@ -33,6 +33,24 @@ public class InmovyaJanela {
   [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
   [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder sb, int max);
   public static string Titulo(IntPtr h) { var sb = new System.Text.StringBuilder(256); GetWindowText(h, sb, 256); return sb.ToString(); }
+  public delegate bool EnumProc(IntPtr h, IntPtr l);
+  [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc cb, IntPtr l);
+  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+  [StructLayout(LayoutKind.Sequential)] public struct RECT { public int L, T, R, B; }
+  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
+  // todas as janelas visiveis: "hwnd|pid|largura|altura|titulo"
+  public static string[] Visiveis() {
+    var lista = new System.Collections.Generic.List<string>();
+    EnumWindows((h, l) => {
+      if (!IsWindowVisible(h)) return true;
+      uint pid; GetWindowThreadProcessId(h, out pid);
+      RECT r; GetWindowRect(h, out r);
+      lista.Add(h.ToInt64() + "|" + pid + "|" + (r.R - r.L) + "|" + (r.B - r.T) + "|" + Titulo(h));
+      return true;
+    }, IntPtr.Zero);
+    return lista.ToArray();
+  }
 }
 "@
 $AE = [System.Windows.Automation.AutomationElement]
@@ -104,7 +122,7 @@ function Acompanhar-Chamada {
     (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::Hyperlink)),
     (New-Object System.Windows.Automation.PropertyCondition($AE::ControlTypeProperty, $CT::CheckBox))
   ))
-  $ultimaBuscaGeral = [datetime]::MinValue; $anotouAchado = $false; $anotouTodas = $false; $anotouChamada = $false; $expansoes = 0; $ultimaExpansao = [datetime]::MinValue
+  $ultimaBuscaGeral = [datetime]::MinValue; $anotouAchado = $false; $anotouTodas = $false; $anotouChamada = $false; $anotouPequena = $false; $expansoes = 0; $ultimaExpansao = [datetime]::MinValue
   $trocouAudio = $false; $tentativasAudio = 0; $anotouJanelas = $false
   # janelas do Vincular ao Celular (pelo processo, porque a janela da chamada pode ter outro titulo)
   $pids = @{}
@@ -140,16 +158,17 @@ function Acompanhar-Chamada {
         $ultimaBuscaGeral = Get-Date
         $listaJ = @(); $janelaChamada = $null; $botoesChamada = @()
         try {
-          foreach ($j2 in $AE::RootElement.FindAll($TS::Children, [System.Windows.Automation.Condition]::TrueCondition)) {
+          # lista do proprio Windows (a janelinha da chamada nao aparece na lista normal de janelas)
+          foreach ($linhaJ in [InmovyaJanela]::Visiveis()) {
            try {
-            # janela minimizada/escondida tem tamanho "infinito": trata como 0
-            $r = $j2.Current.BoundingRectangle
-            $lw = 0; $lh = 0
-            if (-not $r.IsEmpty -and -not [double]::IsInfinity($r.Width) -and -not [double]::IsInfinity($r.Height)) { $lw = [math]::Round($r.Width); $lh = [math]::Round($r.Height) }
-            $pn = ''; try { $pn = (Get-Process -Id $j2.Current.ProcessId -ErrorAction Stop).ProcessName } catch {}
-            if (-not $anotouTodas) { $listaJ += ("'" + $j2.Current.Name + "' [" + $pn + "/" + $j2.Current.ClassName + "] " + $lw + "x" + $lh) }
-            if ($pn -match '^(chrome|msedge|firefox|opera|brave|explorer|Code)$') { continue }
-            if ($lw -le 0 -or $lw -gt 900 -or $lh -gt 650) { continue }
+            $pp = $linhaJ -split '\|', 5
+            $lw = [int]$pp[2]; $lh = [int]$pp[3]; $pidJ = [int]$pp[1]
+            $pn = ''; try { $pn = (Get-Process -Id $pidJ -ErrorAction Stop).ProcessName } catch {}
+            if ($pn -match '^(chrome|msedge|firefox|opera|brave|explorer|Code|claude|TextInputHost|SystemSettings)$') { continue }
+            if (-not $anotouTodas -and $lw -gt 0 -and $lh -gt 0) { $listaJ += ("'" + $pp[4] + "' [" + $pn + "] " + $lw + "x" + $lh) }
+            if ($lw -le 40 -or $lh -le 40 -or $lw -gt 900 -or $lh -gt 650) { continue }
+            $j2 = $AE::FromHandle([IntPtr][long]$pp[0])
+            if (-not $j2) { continue }
             $bs = @(); $temDesligar = $false; $auds = @(); $rels = @()
             foreach ($b2 in $j2.FindAll($TS::Descendants, $amploCond)) {
               $bn2 = ($b2.Current.Name).Trim()
@@ -158,6 +177,7 @@ function Acompanhar-Chamada {
               elseif ($bn2 -and $bn2 -match $audioNomes) { $auds += $b2 }
             }
             foreach ($x2 in $j2.FindAll($TS::Descendants, $textoCond)) { $n2 = ($x2.Current.Name).Trim(); if ($n2 -match $relogio) { $rels += $n2 } }
+            if ($pn -match 'Phone' -and -not $anotouPequena) { $anotouPequena = $true; Anotar ("janela pequena do Vincular ($lw x $lh '" + $pp[4] + "'): botoes " + (($bs | ForEach-Object { "'" + $_[1] + "'" }) -join ', ') + " / horarios: " + ($rels -join ', ')) }
             if ($temDesligar -or $auds.Count -or ($rels.Count -and $bs.Count -le 8)) {
               $janelaChamada = $j2; $botoesChamada = $bs
               if ($temDesligar) { $achouDesligar = $true }
