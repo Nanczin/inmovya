@@ -81,7 +81,7 @@ export function Header({
   };
   return <>
     {/* Desktop Header */}
-    <header className="hidden md:flex h-14 items-center justify-between border-b bg-card/70 backdrop-blur supports-[backdrop-filter]:bg-card/60 px-4 lg:px-6 sticky top-0 z-30">
+    <header className="vidro-barra hidden md:flex h-14 items-center justify-between mx-2 lg:mx-3 mt-2 lg:mt-3 rounded-2xl border px-4 lg:px-6 sticky top-2 lg:top-3 z-30">
       {/* Left section */}
       <div className="flex items-center gap-2 lg:gap-3 flex-1 max-w-2xl min-w-0">
         <SidebarTrigger className="flex-shrink-0 text-muted-foreground" />

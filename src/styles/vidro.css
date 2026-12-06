@@ -13,6 +13,8 @@
   --v-borda-fina: 205 60% 30% / 0.12;
   --v-brilho: inset 0 1px 0 0 hsl(0 0% 100% / 0.9);
   --v-sombra: 0 1px 2px hsl(205 98% 18% / 0.05), 0 10px 28px -14px hsl(205 98% 18% / 0.25);
+  --v-reflexo: 0.55;
+  --v-grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.05 0 0 0 0 0.2 0 0 0 0 0.35 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --v-fundo:
     radial-gradient(44rem 32rem at 0% 0%, hsl(204 77% 64% / 0.40), transparent 62%),
     radial-gradient(38rem 30rem at 100% 0%, hsl(205 98% 30% / 0.22), transparent 62%),
@@ -29,6 +31,8 @@
   --v-borda-fina: 205 80% 85% / 0.09;
   --v-brilho: inset 0 1px 0 0 hsl(205 80% 90% / 0.10);
   --v-sombra: 0 1px 2px hsl(206 90% 3% / 0.5), 0 16px 38px -18px hsl(206 90% 2% / 0.85);
+  --v-reflexo: 0.07;
+  --v-grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --v-fundo:
     radial-gradient(46rem 34rem at 0% 0%, hsl(205 98% 30% / 0.75), transparent 62%),
     radial-gradient(40rem 30rem at 100% 10%, hsl(204 77% 45% / 0.35), transparent 62%),
@@ -72,6 +76,19 @@ body::before {
   background-color: hsl(var(--v-cartao)) !important;
   border-color: hsl(var(--v-borda)) !important;
   box-shadow: var(--v-brilho), var(--v-sombra);
+}
+/* assinatura do Inmovya: reflexo diagonal + grão de vidro fosco (imagem fixa, não pesa) */
+.bg-card,
+.bg-white {
+  background-image:
+    linear-gradient(135deg, hsl(0 0% 100% / var(--v-reflexo)) 0%, hsl(0 0% 100% / 0) 42%),
+    var(--v-grao);
+  background-size: auto, 160px 160px;
+}
+.bg-card .bg-card,
+.bg-card .bg-white,
+.bg-white .bg-card {
+  background-image: none;
 }
 .bg-card .bg-card,
 .bg-card .bg-white,
@@ -137,8 +154,27 @@ select {
   border-right: 1px solid hsl(205 80% 85% / 0.08);
 }
 
-/* barra de cima */
-header.sticky,
+/* menu flutuante: cantos bem arredondados, borda de luz e reflexo */
+[data-variant="floating"] [data-sidebar="sidebar"] {
+  border-radius: 22px !important;
+  border: 1px solid hsl(205 80% 85% / 0.14) !important;
+  background-image: linear-gradient(160deg, hsl(0 0% 100% / 0.08), hsl(0 0% 100% / 0) 38%), var(--v-grao);
+  background-size: auto, 160px 160px;
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.14), 0 20px 50px -24px hsl(206 90% 3% / 0.7) !important;
+}
+
+/* barra de cima flutuante de vidro */
+.vidro-barra {
+  background-color: hsl(var(--v-cartao)) !important;
+  background-image: linear-gradient(135deg, hsl(0 0% 100% / var(--v-reflexo)), hsl(0 0% 100% / 0) 50%);
+  -webkit-backdrop-filter: blur(16px) saturate(160%);
+  backdrop-filter: blur(16px) saturate(160%);
+  border-color: hsl(var(--v-borda)) !important;
+  box-shadow: var(--v-brilho), var(--v-sombra);
+}
+
+/* barra de cima (telas antigas) */
+header.sticky:not(.vidro-barra),
 .sticky.top-0.bg-background,
 .sticky.top-0.bg-background\/95,
 .sticky.top-0.bg-background\/80 {

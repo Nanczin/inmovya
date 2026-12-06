@@ -94,7 +94,7 @@ export function AppSidebar({ activeModule, onModuleChange }: AppSidebarProps) {
   };
 
   return (
-    <Sidebar collapsible="icon" className="border-r-0">
+    <Sidebar collapsible="icon" variant="floating" className="border-r-0">
       <SidebarHeader className={recolhido ? "px-0 pt-5 pb-3 items-center" : "px-4 pt-5 pb-3"}>
         <button type="button" onClick={() => ir("arena")} className={`flex items-center gap-2.5 min-w-0 ${recolhido ? "justify-center w-full" : ""}`} title="Arena">
           <img src="/brand/marca-branca.png" alt="" className={`${recolhido ? "h-7" : "h-8"} w-auto shrink-0`} />
