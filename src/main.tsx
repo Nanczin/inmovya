@@ -1,6 +1,7 @@
 import { createRoot } from 'react-dom/client'
 import App from './App.tsx'
 import './index.css'
+import './styles/vidro.css'
 
 // Versão nova publicada: quando o service worker novo assume, recarrega uma vez para já usar o código novo
 // (sem isso a tela ficava na versão anterior até o segundo F5).
