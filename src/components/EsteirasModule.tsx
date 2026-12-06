@@ -1997,7 +1997,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     <span className="text-3xl font-extrabold tabular-nums tracking-tight">{selecionados.length}</span>
                     <span className="text-sm text-muted-foreground">
                       de {filaAuto.length} mensage{filaAuto.length === 1 ? "m" : "ns"} prontas para hoje
-                      {filtroEsteira !== "todas" && <> · só <b className="text-foreground">{nomesSel}</b></>}
+                      {filtroEsteira !== "todas" && <> · só <b className="text-foreground" title={nomesSel}>{esteirasSel.length > 1 ? `${esteirasSel.length} esteiras escolhidas` : nomesSel}</b></>}
                       {filtroPasso !== "todos" && <> · só <b className="text-foreground">{momentosDaEsteira.find((m) => m.id === filtroPasso)?.nome}</b></>}
                     </span>
                     {Object.keys(bloqueios).length > 0 && (
@@ -2131,7 +2131,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     <Play className="w-4 h-4 mr-1.5" /> {jaRodouHoje && qtdAgora > 0 ? "Continuar" : "Enviar"} {qtdAgora > 0 ? Math.min(qtdAgora, selecionados.length) : selecionados.length}
                     {qtdAgora > 0 && selecionados.length > qtdAgora && <span className="ml-1 font-normal opacity-80">de {selecionados.length}</span>}
                     {filtroEsteira !== "todas" && (
-                      <span className="ml-1 font-normal opacity-90 max-w-[12rem] truncate">· só {nomesSel}</span>
+                      <span className="ml-1 font-normal opacity-90 max-w-[10rem] truncate">· {esteirasSel.length > 1 ? `${esteirasSel.length} esteiras` : `só ${nomesSel}`}</span>
                     )}
                   </Button>
                   </>
