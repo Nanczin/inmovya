@@ -1,12 +1,11 @@
 // Abertura do Inmovya: a logo é "desenhada" por uma linha de luz (a casa e a espiral), ganha o preenchimento,
-// o nome sobe letra por letra e a tela se abre para o sistema. Rápida (~1,6 s) e sai assim que o sistema carregou.
+// o nome sobe letra por letra e a tela se abre para o sistema. Aparece a cada carregamento (F5 incluso), ~3,3 s.
 import { useEffect, useState } from "react";
 
 // a logo como UMA linha só (mesmo desenho de /brand/marca-*.png), para animar o traço
 const TRACO =
   "M43,104 L43,80 C43,70 50,64 59,64 C68,64 75,70 75,80 L75,100 C75,118 50,128 30,139 C16,147 7,157 4,168 C30,165 62,160 86,146 C106,134 115,116 115,96 L115,52 L60,6 L4,52 L4,98 C4,102 6,106 10,106 L73,106";
 
-const CHAVE = "inmovya_abertura_vista";
 const NOME = "Inmovya".split("");
 
 const CSS = `
@@ -14,16 +13,16 @@ const CSS = `
   background:radial-gradient(50rem 36rem at 0% 0%,rgba(1,80,140,.85),rgba(1,80,140,0) 62%),radial-gradient(44rem 34rem at 100% 100%,rgba(245,161,66,.20),rgba(245,161,66,0) 60%),linear-gradient(160deg,#013459,#011a2e);
 }
 .spl-raiz.spl-saindo{animation:spl-sai .7s cubic-bezier(.7,0,.2,1) forwards}
-.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(93,178,234,.45),rgba(245,161,66,.12) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 1.5s ease-out .1s forwards}
-.spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 1.6s cubic-bezier(.2,.7,.2,1) forwards}
+.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(93,178,234,.45),rgba(245,161,66,.12) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 2.6s ease-out .2s forwards}
+.spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 3.2s cubic-bezier(.2,.7,.2,1) forwards}
 .spl-marca{position:relative;width:112px;height:160px}
 .spl-marca svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.spl-traco{stroke-dasharray:1;stroke-dashoffset:1;animation:spl-desenha .9s cubic-bezier(.65,0,.35,1) .1s forwards,spl-some .4s ease-out 1s forwards}
-.spl-brilho{stroke-dasharray:.06 1;stroke-dashoffset:1.06;opacity:.95;animation:spl-cometa .9s cubic-bezier(.65,0,.35,1) .1s forwards}
-.spl-img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.96);animation:spl-preenche .4s ease-out .95s forwards}
+.spl-traco{stroke-dasharray:1;stroke-dashoffset:1;animation:spl-desenha 1.7s cubic-bezier(.65,0,.35,1) .2s forwards,spl-some .5s ease-out 1.9s forwards}
+.spl-brilho{stroke-dasharray:.06 1;stroke-dashoffset:1.06;opacity:.95;animation:spl-cometa 1.7s cubic-bezier(.65,0,.35,1) .2s forwards}
+.spl-img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.96);animation:spl-preenche .6s ease-out 1.8s forwards}
 .spl-nome{display:flex;font-family:inherit;font-weight:800;font-size:34px;letter-spacing:-.03em;color:#ffffff}
 .spl-nome span{display:inline-block;opacity:0;transform:translateY(14px);filter:blur(6px);animation:spl-letra .5s cubic-bezier(.2,.8,.2,1) forwards}
-.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9cc3e0;opacity:0;animation:spl-sub .5s ease-out 1.2s forwards}
+.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9cc3e0;opacity:0;animation:spl-sub .7s ease-out 2.4s forwards}
 @keyframes spl-desenha{to{stroke-dashoffset:0}}
 @keyframes spl-cometa{0%{stroke-dashoffset:1.06;opacity:0}10%{opacity:1}90%{opacity:1}100%{stroke-dashoffset:.06;opacity:0}}
 @keyframes spl-some{to{opacity:0}}
@@ -49,31 +48,19 @@ export function avisarInmovyaPronto() {
 }
 
 export function SplashInmovya() {
-  // toda vez que o Inmovya é aberto (carregamento da página), mas não no recarregamento automático de versão nova
-  const [mostrar, setMostrar] = useState(() => {
-    try {
-      const ultima = Number(sessionStorage.getItem(CHAVE) || 0);
-      return Date.now() - ultima > 15000;
-    } catch {
-      return true;
-    }
-  });
+  // aparece SEMPRE que a página carrega (abrir o Inmovya ou apertar F5)
+  const [mostrar, setMostrar] = useState(true);
   const [saindo, setSaindo] = useState(false);
 
   useEffect(() => {
     if (!mostrar) return;
-    try {
-      sessionStorage.setItem(CHAVE, String(Date.now()));
-    } catch {
-      /* sem sessionStorage: mostra mesmo assim */
-    }
     const inicio = Date.now();
     let feito = false;
     const sair = () => {
       if (feito) return;
       feito = true;
-      // a animação da logo leva ~1,6 s; se o Inmovya carregar antes, espera ela terminar
-      const falta = Math.max(0, 1600 - (Date.now() - inicio));
+      // a animação da logo leva ~3,3 s; se o Inmovya carregar antes, espera ela terminar
+      const falta = Math.max(0, 3300 - (Date.now() - inicio));
       window.setTimeout(() => {
         setSaindo(true);
         window.setTimeout(() => setMostrar(false), 700);
@@ -81,7 +68,7 @@ export function SplashInmovya() {
     };
     if ((window as any).__inmovyaPronto) sair();
     window.addEventListener("inmovya-pronto", sair);
-    const limite = window.setTimeout(sair, 9000); // nunca prende a tela
+    const limite = window.setTimeout(sair, 12000); // nunca prende a tela
     return () => {
       window.removeEventListener("inmovya-pronto", sair);
       window.clearTimeout(limite);
@@ -109,7 +96,7 @@ export function SplashInmovya() {
         </div>
         <div className="spl-nome">
           {NOME.map((l, i) => (
-            <span key={i} style={{ animationDelay: `${1.0 + i * 0.04}s` }}>
+            <span key={i} style={{ animationDelay: `${1.95 + i * 0.07}s` }}>
               {l}
             </span>
           ))}
