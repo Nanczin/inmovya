@@ -43,8 +43,11 @@
 }
 
 /* ---------- fundo (uma camada fixa, pintada uma vez) ---------- */
+/* o próprio documento também leva o degradê: assim a barra de rolagem da página fica "transparente" sobre ele */
 html {
-  background: hsl(var(--background));
+  background: var(--v-fundo);
+  background-attachment: fixed;
+  background-color: hsl(var(--background));
 }
 body {
   background: transparent !important;
