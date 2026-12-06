@@ -1002,7 +1002,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     const atual = terminou ? -1 : Math.max(atualBruto, 0);
     return (
       <select
-        className="h-6 rounded-md border bg-background px-1 text-[11px] font-semibold text-foreground"
+        className="h-6 max-w-[7.5rem] shrink-0 rounded-md border bg-background px-1 text-[11px] font-semibold text-foreground"
         value={atual}
         disabled={rodando}
         title="Mudar o lead de dia na esteira"
@@ -1010,10 +1010,9 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => realocarDia(lead.id, lead.nome, esteiraId, Number(e.target.value))}
       >
-        {terminou && <option value={-1}>Dia: terminou</option>}
+        {terminou && <option value={-1}>terminou</option>}
         {ps.map((p, k) => (
           <option key={p.id} value={k}>
-            {k === atual ? "Dia: " : "→ "}
             {p.titulo || `D${k + 1}`}
           </option>
         ))}
@@ -1100,74 +1099,87 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     const todosLista = idsDaLista.length > 0 && idsDaLista.every((id) => marcadosTirar.has(id));
     const todosEsteira = daEsteira.length > 0 && daEsteira.every((id) => marcadosTirar.has(id));
     if (!idsDaLista.length && !daEsteira.length) return null;
+    const ps = passosDe(esteiraId);
+    const ocupado = rodando || tirandoVarios;
     return (
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
-        {idsDaLista.length > 0 && (
-          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
-            <input
-              type="checkbox"
-              className="h-4 w-4 accent-primary"
-              checked={todosLista}
-              disabled={rodando || tirandoVarios}
-              onChange={() =>
+      <div className="space-y-2">
+        {/* seleção */}
+        <div className="flex items-center justify-between gap-2 text-xs">
+          {idsDaLista.length > 0 && (
+            <label className="inline-flex items-center gap-2 cursor-pointer select-none font-medium">
+              <input
+                type="checkbox"
+                className="h-4 w-4 accent-primary"
+                checked={todosLista}
+                disabled={ocupado}
+                onChange={() =>
+                  setMarcadosTirar((x) => {
+                    const n = new Set(x);
+                    idsDaLista.forEach((id) => (todosLista ? n.delete(id) : n.add(id)));
+                    return n;
+                  })
+                }
+              />
+              Todos {rotuloLista}
+            </label>
+          )}
+          {daEsteira.length > idsDaLista.length && (
+            <button
+              type="button"
+              className="text-primary hover:underline font-medium disabled:opacity-50"
+              disabled={ocupado}
+              onClick={() =>
                 setMarcadosTirar((x) => {
                   const n = new Set(x);
-                  idsDaLista.forEach((id) => (todosLista ? n.delete(id) : n.add(id)));
+                  daEsteira.forEach((id) => (todosEsteira ? n.delete(id) : n.add(id)));
                   return n;
                 })
               }
-            />
-            Selecionar todos {rotuloLista} ({idsDaLista.length})
-          </label>
-        )}
-        {daEsteira.length > idsDaLista.length && (
-          <button
-            type="button"
-            className="underline decoration-dotted underline-offset-2 hover:text-foreground text-muted-foreground"
-            disabled={rodando || tirandoVarios}
-            onClick={() =>
-              setMarcadosTirar((x) => {
-                const n = new Set(x);
-                daEsteira.forEach((id) => (todosEsteira ? n.delete(id) : n.add(id)));
-                return n;
-              })
-            }
-          >
-            {todosEsteira ? "Desmarcar todos da esteira" : `Selecionar todos da esteira (${daEsteira.length})`}
-          </button>
-        )}
-        {marcadosTirar.size > 0 && (
-          <>
-            {passosDe(esteiraId).length > 1 && (
-              <select
-                className="h-7 rounded-md border bg-background px-1.5 text-xs font-semibold ml-auto"
-                value=""
-                disabled={rodando || tirandoVarios}
-                aria-label="Mandar os selecionados para outro dia da esteira"
-                onChange={(ev) => ev.target.value !== "" && moverMarcados(esteiraId, Number(ev.target.value))}
-              >
-                <option value="">Mandar {marcadosTirar.size} para o dia…</option>
-                {passosDe(esteiraId).map((p, k) => (
-                  <option key={p.id} value={k}>
-                    {p.titulo || `D${k + 1}`}
-                  </option>
-                ))}
-              </select>
-            )}
-            <Button
-              size="sm"
-              variant="destructive"
-              className={`h-7 text-xs ${passosDe(esteiraId).length > 1 ? "" : "ml-auto"}`}
-              disabled={rodando || tirandoVarios}
-              onClick={() => tirarMarcados(nomeEsteira)}
             >
-              {tirandoVarios ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <XIcon className="w-3.5 h-3.5 mr-1" />}
-              Tirar {marcadosTirar.size} da esteira
-            </Button>
-            <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setMarcadosTirar(new Set())}>
-              Limpar seleção
+              {todosEsteira ? "Desmarcar a esteira" : `Toda a esteira (${daEsteira.length})`}
             </button>
-          </>
+          )}
+        </div>
+        {/* ações para os selecionados */}
+        {marcadosTirar.size > 0 && (
+          <div className="rounded-xl border border-primary/30 bg-primary/[0.05] p-2.5 space-y-2">
+            <div className="flex items-center justify-between text-xs">
+              <b>
+                {marcadosTirar.size} selecionado{marcadosTirar.size === 1 ? "" : "s"}
+              </b>
+              <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setMarcadosTirar(new Set())}>
+                Limpar
+              </button>
+            </div>
+            <div className="flex gap-2">
+              {ps.length > 1 && (
+                <select
+                  className="h-8 flex-1 min-w-0 rounded-md border bg-background px-2 text-xs font-semibold"
+                  value=""
+                  disabled={ocupado}
+                  aria-label="Mandar os selecionados para outro dia da esteira"
+                  onChange={(ev) => ev.target.value !== "" && moverMarcados(esteiraId, Number(ev.target.value))}
+                >
+                  <option value="">📅 Mandar para o dia…</option>
+                  {ps.map((p, k) => (
+                    <option key={p.id} value={k}>
+                      {p.titulo || `D${k + 1}`}
+                    </option>
+                  ))}
+                </select>
+              )}
+              <Button
+                size="sm"
+                variant="outline"
+                className="h-8 text-xs shrink-0 border-destructive/40 text-destructive hover:bg-destructive/10 hover:text-destructive"
+                disabled={ocupado}
+                onClick={() => tirarMarcados(nomeEsteira)}
+              >
+                {tirandoVarios ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <XIcon className="w-3.5 h-3.5 mr-1" />}
+                Tirar
+              </Button>
+            </div>
+          </div>
         )}
       </div>
     );
@@ -1699,7 +1711,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     const limite = fimDeHoje();
     return (
       <div className="flex flex-col lg:flex-row gap-4">
-        <div className="lg:w-72 shrink-0 space-y-2">
+        <div className="lg:w-80 shrink-0 space-y-2">
           <div>
             <div className="flex items-center gap-2 text-sm font-extrabold">
               <span className="w-2.5 h-2.5 rounded-full" style={{ background: corDaEsteira(esteiras, e.id) }} />
