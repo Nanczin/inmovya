@@ -229,6 +229,17 @@
 
   announceReady();
 
+  // ---------- Anexos das esteiras: arquivo ORIGINAL do computador (igual ao Scale, pelo aplicativo auxiliar) ----------
+  window.addEventListener('INMOVYA_ESCOLHER_ORIGINAIS', event => {
+    const d = event.detail || {};
+    chrome.runtime.sendMessage({ action: 'native_pick_files' }, response => {
+      const error = chrome.runtime.lastError?.message;
+      window.dispatchEvent(new CustomEvent('INMOVYA_ESCOLHER_ORIGINAIS_RESULT', {
+        detail: { token: d.token, ok: !!response?.ok && !error, error: error || response?.error || '', files: Array.isArray(response?.files) ? response.files : [] }
+      }));
+    });
+  });
+
   // ---------- Anexos das esteiras: guardados NA EXTENSÃO (igual aos anexos do Scale) ----------
   // chrome.storage.local com "unlimitedStorage": o Chrome não apaga, mesmo com pouco espaço ou limpeza de site.
   const chaveAnexo = (id) => 'esteiraAnexo:' + id;

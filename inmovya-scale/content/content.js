@@ -64,13 +64,14 @@ window.IS.enviarCampanhaNaAba = async (request) => {
           : [];
         // anexos das esteiras do Inmovya: PDF, vídeo, imagem, áudio, documentos (vão depois do texto)
         (Array.isArray(request.attachments) ? request.attachments : []).forEach(item => {
-          if (!item || !item.data) return;
+          if (!item || (!item.data && !item.nativePath)) return;
           attachments.push({
             id: item.id || window.IS.generateUUID(),
             name: item.name || 'anexo',
             type: item.type || 'application/octet-stream',
             size: item.size || 0,
-            data: item.data,
+            // arquivo original do computador (lido na hora pelo aplicativo auxiliar, igual ao Scale)
+            ...(item.nativePath ? { nativePath: item.nativePath } : { data: item.data }),
             caption: String(item.caption || ''),
             // depois de qual mensagem (parte separada por ===) o anexo vai
             ...(Number.isInteger(item.messageIndex) ? { messageIndex: item.messageIndex } : {}),
@@ -207,12 +208,12 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         let input = await dom.waitForMessageInput(8000);
         if (!input) throw new Error('A caixa de mensagem não abriu.');
         // mídias do passo: vão ENVIADAS na hora (o WhatsApp não guarda arquivo como rascunho); o texto fica colado
-        const arquivos = (Array.isArray(item.attachments) ? item.attachments : []).filter(a => a && a.data).map(a => ({
+        const arquivos = (Array.isArray(item.attachments) ? item.attachments : []).filter(a => a && (a.data || a.nativePath)).map(a => ({
           id: a.id || window.IS.generateUUID(),
           name: a.name || 'anexo',
           type: a.type || 'application/octet-stream',
           size: a.size || 0,
-          data: a.data,
+          ...(a.nativePath ? { nativePath: a.nativePath } : { data: a.data }),
           caption: '',
           messageIndex: 0,
           useCaption: false

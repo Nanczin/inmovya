@@ -47,6 +47,7 @@ export interface EsteiraPasso {
 export interface EsteiraAnexo {
   local_id?: string; // atalho do arquivo guardado neste computador
   path?: string; // cópia na nuvem (Storage), usada se o arquivo sumir do navegador
+  native_path?: string; // arquivo ORIGINAL no computador (igual ao Scale): lido na hora do envio pelo aplicativo auxiliar
   name: string;
   type: string;
   size: number;
@@ -170,6 +171,38 @@ async function temNaExtensao(ids: string[]): Promise<Record<string, boolean>> {
   return r?.ok && r.tem ? r.tem : {};
 }
 
+/**
+ * Escolhe arquivos ORIGINAIS do computador pelo aplicativo auxiliar do Inmovya Scale (igual aos anexos do Scale):
+ * guarda só o caminho; na hora do envio a extensão lê o arquivo do disco. Devolve null se o auxiliar não estiver disponível.
+ */
+export async function escolherArquivosOriginais(): Promise<EsteiraAnexo[] | null> {
+  // só a extensão 1.37.1+ tem essa ponte; sem ela, volta na hora para a janela do navegador
+  if (!(await checarExtensao(1500)) || !extensaoAtualizada("1.37.1")) return null;
+  return new Promise((resolve) => {
+    const token = crypto.randomUUID();
+    let fim = 0;
+    const ouvir = (ev: Event) => {
+      const d = (ev as CustomEvent).detail || {};
+      if (d.token !== token) return;
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_ESCOLHER_ORIGINAIS_RESULT", ouvir);
+      if (!d.ok) return resolve(/cancel/i.test(String(d.error || "")) ? [] : null);
+      resolve(
+        (Array.isArray(d.files) ? d.files : [])
+          .filter((f: any) => f && f.path)
+          .map((f: any) => ({ local_id: crypto.randomUUID(), native_path: String(f.path), name: f.name || String(f.path).split(/[\\/]/).pop() || "arquivo", type: f.type || "application/octet-stream", size: Number(f.size) || 0 }))
+      );
+    };
+    // a janela de escolher arquivo fica aberta enquanto a pessoa escolhe: espera bastante
+    fim = window.setTimeout(() => {
+      window.removeEventListener("INMOVYA_ESCOLHER_ORIGINAIS_RESULT", ouvir);
+      resolve(null);
+    }, 10 * 60 * 1000);
+    window.addEventListener("INMOVYA_ESCOLHER_ORIGINAIS_RESULT", ouvir);
+    window.dispatchEvent(new CustomEvent("INMOVYA_ESCOLHER_ORIGINAIS", { detail: { token } }));
+  });
+}
+
 /** Pede ao Chrome para não apagar os arquivos guardados (armazenamento persistente). */
 export function pedirArmazenamentoPersistente() {
   try {
@@ -271,6 +304,7 @@ export async function liberarArquivosLocais(anexos: EsteiraAnexo[]) {
   const faltando: string[] = [];
   const naExt = await temNaExtensao(anexos.map(idDoAnexo));
   for (const a of anexos) {
+    if (a.native_path) continue; // original no computador: a extensão lê na hora
     if (naExt[idDoAnexo(a)]) continue; // guardado na extensão: pronto para enviar
     if (!a.local_id) continue;
     const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
@@ -302,7 +336,7 @@ export async function anexosPrecisandoLiberar(anexos?: EsteiraAnexo[] | null) {
   const faltam: string[] = [];
   const naExt = await temNaExtensao((Array.isArray(anexos) ? anexos : []).map(idDoAnexo));
   for (const a of Array.isArray(anexos) ? anexos : []) {
-    if (naExt[idDoAnexo(a)]) continue;
+    if (a.native_path || naExt[idDoAnexo(a)]) continue;
     if (!a.local_id || a.path) continue; // tem cópia na nuvem: não precisa liberar nada
     const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
     if (!h || ehCopia(h)) continue;
@@ -323,9 +357,19 @@ const blobParaDataUrl = (blob: Blob) =>
 /** Lê os anexos do computador e devolve no formato que a extensão envia no WhatsApp. */
 export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, leadNome = "", totalPartes = 1, observacoes?: string | null) {
   const lista = Array.isArray(anexos) ? anexos : [];
-  const out: { id: string; name: string; type: string; size: number; data: string; useCaption: boolean; caption: string; messageIndex: number }[] = [];
+  const out: { id: string; name: string; type: string; size: number; data: string; nativePath?: string; useCaption: boolean; caption: string; messageIndex: number }[] = [];
   const partesComLegenda = new Set<number>();
   for (const a of lista) {
+    if (a.native_path) {
+      // original do computador: a extensão lê o arquivo do disco na hora de enviar (igual ao Scale)
+      const caption = (a.legenda || "").trim() ? montarMensagem(String(a.legenda), leadNome, observacoes) : "";
+      const ultima = Math.max(0, totalPartes - 1);
+      const messageIndex = Number.isInteger(a.depois_de) ? Math.min(Math.max(0, a.depois_de as number), ultima) : ultima;
+      const useCaption = !caption && !!a.legenda_texto && !partesComLegenda.has(messageIndex);
+      if (useCaption) partesComLegenda.add(messageIndex);
+      out.push({ id: a.local_id || a.native_path, name: a.name, type: a.type, size: a.size, data: "", nativePath: a.native_path, useCaption, caption, messageIndex });
+      continue;
+    }
     let blob: Blob | null = await lerDaExtensao(idDoAnexo(a));
     const veioDaExtensao = !!blob;
     if (!blob && a.local_id) {
@@ -376,7 +420,7 @@ export async function garantirCopiasNaNuvem(passos: { id: string; anexos?: Estei
   pedirArmazenamentoPersistente();
   let feitos = 0;
   // 1) todo anexo guardado também na extensão (igual ao Scale)
-  const todos = passos.flatMap((p) => (Array.isArray(p.anexos) ? p.anexos : []));
+  const todos = passos.flatMap((p) => (Array.isArray(p.anexos) ? p.anexos : [])).filter((a) => !a.native_path);
   const naExt = await temNaExtensao(todos.map(idDoAnexo));
   const extensaoRespondeu = Object.keys(naExt).length > 0;
   if (extensaoRespondeu) {
@@ -402,11 +446,11 @@ export async function garantirCopiasNaNuvem(passos: { id: string; anexos?: Estei
   // 2) reserva na nuvem
   for (const p of passos) {
     const lista = Array.isArray(p.anexos) ? p.anexos : [];
-    if (!lista.some((a) => a.local_id && !a.path)) continue;
+    if (!lista.some((a) => a.local_id && !a.path && !a.native_path)) continue;
     let mudou = false;
     const nova: EsteiraAnexo[] = [];
     for (const a of lista) {
-      if (!a.local_id || a.path) {
+      if (!a.local_id || a.path || a.native_path) {
         nova.push(a);
         continue;
       }
@@ -431,7 +475,7 @@ export async function anexosPerdidos(anexos: EsteiraAnexo[]) {
   const naExt = await temNaExtensao(anexos.map(idDoAnexo));
   const out: string[] = [];
   for (const a of anexos) {
-    if (naExt[idDoAnexo(a)] || a.path) continue;
+    if (a.native_path || naExt[idDoAnexo(a)] || a.path) continue;
     const h: any = a.local_id ? await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null) : null;
     if (!h) out.push(a.name);
   }

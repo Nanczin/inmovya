@@ -8,6 +8,7 @@ import {
   ANEXO_MAX_MB,
   escolherArquivos,
   guardarArquivoNoNavegador,
+  escolherArquivosOriginais,
   partesDaMensagem,
   tamanhoLegivel,
 } from "@/lib/esteiras";
@@ -189,8 +190,18 @@ export function ConteudoPassoEditor({ mensagem, anexos, onMensagem, onAnexos, pl
   };
 
   // clique: abre a janela de escolher arquivo (tem que ser direto no clique)
-  const anexar = () => {
-    escolherArquivos().then(adicionar);
+  // igual ao Scale: escolhe o arquivo ORIGINAL do computador pelo aplicativo auxiliar (guarda só o caminho).
+  // Sem o auxiliar, usa a janela do navegador (cópia guardada na extensão, no navegador e na nuvem).
+  const anexar = async () => {
+    setAnexando(true);
+    const originais = await escolherArquivosOriginais().catch(() => null);
+    setAnexando(false);
+    if (originais === null) return escolherArquivos().then(adicionar);
+    if (!originais.length) return; // cancelou
+    onAnexos([...anexos, ...originais]);
+    const nomes = originais.map((n) => n.name).join(", ");
+    setAviso({ ok: true, texto: `✓ Anexado (arquivo original do computador): ${nomes}. Agora clique em Salvar. Não mova nem apague o arquivo da pasta.` });
+    toast({ title: `${originais.length} anexo(s) adicionado(s)`, description: "Arquivo original do computador. Clique em Salvar." });
   };
   const mudarAnexo = (chave: string, campos: Partial<EsteiraAnexo>) =>
     onAnexos(anexos.map((a) => ((a.local_id || a.path) === chave ? { ...a, ...campos } : a)));
