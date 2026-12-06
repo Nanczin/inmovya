@@ -1028,6 +1028,114 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     }
   };
 
+  // Selecionar vários leads para tirar da esteira de uma vez
+  const [marcadosTirar, setMarcadosTirar] = useState<Set<string>>(new Set());
+  const [tirandoVarios, setTirandoVarios] = useState(false);
+  const alternarTirar = (id: string) =>
+    setMarcadosTirar((x) => {
+      const n = new Set(x);
+      if (n.has(id)) n.delete(id);
+      else n.add(id);
+      return n;
+    });
+  const caixaTirar = (id: string, nome: string) => (
+    <input
+      type="checkbox"
+      className="h-4 w-4 shrink-0 accent-primary cursor-pointer"
+      checked={marcadosTirar.has(id)}
+      disabled={rodando || tirandoVarios}
+      onChange={() => alternarTirar(id)}
+      onClick={(ev) => ev.stopPropagation()}
+      aria-label={`Selecionar ${nome}`}
+    />
+  );
+  const tirarMarcados = async (nomeEsteira: string) => {
+    const ids = [...marcadosTirar];
+    if (!ids.length) return;
+    if (
+      !(await confirmar(
+        `Tirar ${ids.length} lead(s) da esteira?`,
+        `Eles param de receber as mensagens${nomeEsteira ? ` de "${nomeEsteira}"` : ""} e ficam na etapa em que estão. Os leads não são apagados do Inmovya.`,
+        "Tirar da esteira",
+        true
+      ))
+    )
+      return;
+    setTirandoVarios(true);
+    try {
+      for (let i = 0; i < ids.length; i += 200) await tirarDaEsteira(ids.slice(i, i + 200));
+      setMarcadosTirar(new Set());
+      await refreshLeads();
+      toast({ title: `${ids.length} lead(s) tirados da esteira` });
+    } catch (err: any) {
+      toast({ title: "Erro", description: err?.message, variant: "destructive" });
+    } finally {
+      setTirandoVarios(false);
+    }
+  };
+  // barra: selecionar todos (desta lista) · todos da esteira · tirar selecionados
+  const barraTirar = (idsDaLista: string[], esteiraId: string, nomeEsteira: string, rotuloLista = "desta lista") => {
+    const daEsteira = leadsEmEsteira.filter((l) => l.esteira_id === esteiraId).map((l) => l.id);
+    const todosLista = idsDaLista.length > 0 && idsDaLista.every((id) => marcadosTirar.has(id));
+    const todosEsteira = daEsteira.length > 0 && daEsteira.every((id) => marcadosTirar.has(id));
+    if (!idsDaLista.length && !daEsteira.length) return null;
+    return (
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+        {idsDaLista.length > 0 && (
+          <label className="inline-flex items-center gap-1.5 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              className="h-4 w-4 accent-primary"
+              checked={todosLista}
+              disabled={rodando || tirandoVarios}
+              onChange={() =>
+                setMarcadosTirar((x) => {
+                  const n = new Set(x);
+                  idsDaLista.forEach((id) => (todosLista ? n.delete(id) : n.add(id)));
+                  return n;
+                })
+              }
+            />
+            Selecionar todos {rotuloLista} ({idsDaLista.length})
+          </label>
+        )}
+        {daEsteira.length > idsDaLista.length && (
+          <button
+            type="button"
+            className="underline decoration-dotted underline-offset-2 hover:text-foreground text-muted-foreground"
+            disabled={rodando || tirandoVarios}
+            onClick={() =>
+              setMarcadosTirar((x) => {
+                const n = new Set(x);
+                daEsteira.forEach((id) => (todosEsteira ? n.delete(id) : n.add(id)));
+                return n;
+              })
+            }
+          >
+            {todosEsteira ? "Desmarcar todos da esteira" : `Selecionar todos da esteira (${daEsteira.length})`}
+          </button>
+        )}
+        {marcadosTirar.size > 0 && (
+          <>
+            <Button
+              size="sm"
+              variant="destructive"
+              className="h-7 text-xs ml-auto"
+              disabled={rodando || tirandoVarios}
+              onClick={() => tirarMarcados(nomeEsteira)}
+            >
+              {tirandoVarios ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <XIcon className="w-3.5 h-3.5 mr-1" />}
+              Tirar {marcadosTirar.size} da esteira
+            </Button>
+            <button type="button" className="text-muted-foreground hover:text-foreground" onClick={() => setMarcadosTirar(new Set())}>
+              Limpar seleção
+            </button>
+          </>
+        )}
+      </div>
+    );
+  };
+
   const liberarSegundaRodada = async () => {
     const ids = segundaRodada.map((a) => a.lead.id);
     if (!ids.length) return;
@@ -1562,6 +1670,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
             </div>
             <div className="text-xs text-muted-foreground">{naParada.length ? `${naParada.length} lead${naParada.length === 1 ? "" : "s"} nesta parada` : "Ninguém nesta parada"}</div>
           </div>
+          {barraTirar(naParada.map((l) => l.id), e.id, e.nome, "desta parada")}
           {naParada.length > 0 && (
             <div className="max-h-64 overflow-y-auto divide-y rounded-xl border">
               {naParada.map((l) => {
@@ -1569,6 +1678,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 const hoje = t <= limite;
                 return (
                   <div key={l.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
+                    {caixaTirar(l.id, l.nome)}
                     <span className="flex-1 min-w-0 truncate">{l.nome}</span>
                     {seletorDia(l, e.id, Number((l as any).esteira_passo) || 0)}
                     {!fim &&
@@ -1934,11 +2044,6 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                   </Button>
                 ) : (
                   <>
-                  {segundaRodada.length > 0 && (
-                    <Button variant="outline" className="h-11" onClick={liberarSegundaRodada} title="Quem já recebeu hoje recebe o próximo passo ainda hoje">
-                      <Clock className="w-4 h-4 mr-1" /> 2ª rodada ({segundaRodada.length})
-                    </Button>
-                  )}
                   {filaAuto.length > 0 && (
                     <Button variant="outline" className="h-11" onClick={() => setVerLista((v) => !v)} aria-expanded={mostrarLista}>
                       <Users className="w-4 h-4 mr-1" /> {mostrarLista ? "Esconder lista" : "Ver quem recebe"}
@@ -2336,40 +2441,6 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 </div>
               )}
 
-              {mostrarLista && filaManual.length > 0 && (
-                <div className="space-y-2">
-                  <h3 className="text-sm font-semibold mt-2">Envio manual (passos “só colar”)</h3>
-                  {filaManual.map((item) => {
-                    const st = estado[item.lead.id]?.s;
-                    return (
-                      <div key={item.lead.id} className="rounded-2xl border bg-card p-4 flex flex-col sm:flex-row sm:items-center gap-2">
-                        <div className="flex-1 min-w-0">
-                          <div className="text-sm font-semibold truncate">
-                            {item.lead.nome} <span className="font-normal text-xs text-muted-foreground">· {item.esteira.nome} · {item.passo.titulo}</span>
-                          </div>
-                          <div className="text-xs text-slate-600 truncate">{item.mensagem}</div>
-                        </div>
-                        {st === "enviado" ? (
-                          <CheckCircle2 className="w-5 h-5 text-green-600" />
-                        ) : (
-                          <div className="flex gap-2 shrink-0">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              onClick={() => window.open(`https://web.whatsapp.com/send?phone=${item.telefone}&text=${encodeURIComponent(item.mensagem.replace(/\n*===\n*/g, "\n\n"))}`, "_blank")}
-                            >
-                              <ExternalLink className="w-3.5 h-3.5 mr-1" /> Abrir WhatsApp
-                            </Button>
-                            <Button size="sm" onClick={() => marcarManualEnviado(item)}>
-                              <Send className="w-3.5 h-3.5 mr-1" /> Marcar enviado
-                            </Button>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              )}
               <div className="flex items-center justify-between gap-2 pt-2">
                 <h2 className="text-sm font-extrabold uppercase tracking-wide text-muted-foreground">Suas esteiras</h2>
                 <Button variant="outline" className="h-10" onClick={async () => { await novaEsteira(); setConfigAberta(true); }}>
@@ -2736,12 +2807,8 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 <div className="rounded-2xl border bg-card p-4">
                   <div className="flex items-center justify-between gap-2 mb-2">
                     <h3 className="text-sm font-semibold">Leads nesta esteira ({leadsDaEsteiraSel.length})</h3>
-                    {leadsDaEsteiraSel.length > 0 && (
-                      <Button variant="ghost" size="sm" className="h-8 text-muted-foreground hover:text-destructive" onClick={limparEsteira}>
-                        <X className="w-4 h-4 mr-1" /> Limpar lista
-                      </Button>
-                    )}
                   </div>
+                  {leadsDaEsteiraSel.length > 0 && <div className="mb-2">{barraTirar(leadsDaEsteiraSel.map((l) => l.id), rascunho.esteira.id, rascunho.esteira.nome, "da esteira")}</div>}
                   <div className="mb-3">
                     <Input
                       value={buscaLead}
@@ -2791,6 +2858,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                         const passo = ps[Math.min(l.esteira_passo || 0, Math.max(ps.length - 1, 0))];
                         return (
                           <div key={l.id} className="flex items-center gap-2 py-1.5 text-sm">
+                            {caixaTirar(l.id, l.nome)}
                             <span className="flex-1 min-w-0 truncate">{l.nome}</span>
                             <Select
                               value={String(Math.min(l.esteira_passo || 0, ps.length))}
