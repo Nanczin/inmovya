@@ -646,7 +646,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const [verPiloto, setVerPiloto] = useState(false);
   const [novoHorario, setNovoHorario] = useState("");
 
-  const rodar = async (opts: { auto?: boolean; ids?: string[]; porCartao?: boolean } = {}) => {
+  const rodar = async (opts: { auto?: boolean; ids?: string[]; porCartao?: boolean; esteiras?: string[] } = {}) => {
     // retomada depois de recarregar: só quem faltava; envio manual com quantidade: só os X primeiros
     // pedido do cartão do WhatsApp: o lead vem da fila completa (os filtros da tela não valem)
     let selecionadosAgora = opts.porCartao && opts.ids
@@ -655,7 +655,9 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       ? filaAuto.filter((i) => opts.ids!.includes(i.lead.id) && i.telefone && !bloqueios[i.lead.id])
       : !opts.auto && qtdAgora > 0
         ? selecionados.slice(0, qtdAgora)
-        : [...selecionados];
+        : opts.esteiras && opts.esteiras.length
+          ? selecionados.filter((i) => opts.esteiras!.includes(i.esteira.id))
+          : [...selecionados];
     // libera a leitura dos arquivos do computador (o Chrome pede logo após o clique)
     const comAnexo = selecionadosAgora.flatMap((i) => i.passo.anexos || []);
     const unicos = Array.from(new Map(comAnexo.map((a) => [a.local_id || a.path || a.name, a])).values());
@@ -971,6 +973,39 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     await refreshLeads();
   };
 
+  // Realocar: põe o lead em outro dia (passo) da esteira, para enviar hoje
+  const realocarDia = async (leadId: string, nome: string, esteiraId: string, k: number) => {
+    const ps = passosDe(esteiraId);
+    if (k < 0 || k >= ps.length) return;
+    const { error } = await supabase.from("leads").update({ esteira_passo: k, esteira_proximo: new Date().toISOString() }).eq("id", leadId);
+    if (error) return toast({ title: "Não consegui mudar o dia", description: error.message, variant: "destructive" });
+    await refreshLeads();
+    toast({ title: `${nome} foi para o ${ps[k].titulo || `D${k + 1}`}`, description: "Ele entra na fila de hoje com a mensagem desse dia." });
+  };
+  const seletorDia = (lead: any, esteiraId: string, atualBruto: number) => {
+    const ps = passosDe(esteiraId);
+    if (ps.length < 2) return null;
+    const atual = Math.min(Math.max(atualBruto, 0), ps.length - 1);
+    return (
+      <select
+        className="h-6 rounded-md border bg-background px-1 text-[11px] font-semibold text-foreground"
+        value={atual}
+        disabled={rodando}
+        title="Mudar o lead de dia na esteira"
+        aria-label="Mudar o lead de dia na esteira"
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => realocarDia(lead.id, lead.nome, esteiraId, Number(e.target.value))}
+      >
+        {ps.map((p, k) => (
+          <option key={p.id} value={k}>
+            {k === atual ? "Dia: " : "→ "}
+            {p.titulo || `D${k + 1}`}
+          </option>
+        ))}
+      </select>
+    );
+  };
+
   const tirarLead = async (leadId: string, nome: string) => {
     try {
       await tirarDaEsteira([leadId]);
@@ -1121,9 +1156,10 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         return;
       }
       await refreshLeads();
-      // o piloto envia TODAS as esteiras (o filtro "executar só uma" é para o envio manual)
+      // o piloto envia as esteiras escolhidas nele (nenhuma escolhida = todas)
       setFiltroEsteiraRef.current("todas");
-      setTimeout(() => rodarRef.current({ auto: true }), 1500); // deixa a fila atualizar com os leads novos
+      const doPiloto = lerPiloto().esteiras || [];
+      setTimeout(() => rodarRef.current({ auto: true, esteiras: doPiloto }), 1500); // deixa a fila atualizar com os leads novos
     };
     const t = setInterval(checar, 30000);
     checar();
@@ -1924,6 +1960,9 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                   >
                     <Play className="w-4 h-4 mr-1.5" /> {jaRodouHoje && qtdAgora > 0 ? "Continuar" : "Enviar"} {qtdAgora > 0 ? Math.min(qtdAgora, selecionados.length) : selecionados.length}
                     {qtdAgora > 0 && selecionados.length > qtdAgora && <span className="ml-1 font-normal opacity-80">de {selecionados.length}</span>}
+                    {filtroEsteira !== "todas" && (
+                      <span className="ml-1 font-normal opacity-90 max-w-[10rem] truncate">· só {esteiras.find((e) => e.id === filtroEsteira)?.nome}</span>
+                    )}
                   </Button>
                   </>
                 )}
@@ -1939,7 +1978,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     <div className="text-xs text-muted-foreground">
                       {piloto.ativo
                         ? piloto.horarios.length
-                          ? `Envia sozinho às ${piloto.horarios.join(" e ")}${piloto.soDiasUteis ? " (seg a sex)" : ""} · próximo: ${proximoEnvio(piloto) || "—"}`
+                          ? `Envia sozinho às ${piloto.horarios.join(" e ")}${piloto.soDiasUteis ? " (seg a sex)" : ""} · ${piloto.esteiras.length ? `só ${piloto.esteiras.map((id) => esteiras.find((e) => e.id === id)?.nome).filter(Boolean).join(", ")}` : "todas as esteiras"} · próximo: ${proximoEnvio(piloto) || "—"}`
                           : "Escolha pelo menos um horário."
                         : "Ligue para a fila do dia ser enviada sozinha nos horários que você escolher."}
                     </div>
@@ -2000,6 +2039,34 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <Switch checked={piloto.checarResposta} onCheckedChange={(v) => mudarPiloto({ checarResposta: v })} />
                       Antes de enviar, conferir se o lead respondeu (se sim, sai da esteira e vai para Respondeu)
                     </label>
+                    <div className="space-y-1.5">
+                      <div className="text-sm font-semibold">Quais esteiras o piloto executa</div>
+                      <div className="flex flex-wrap gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => mudarPiloto({ esteiras: [] })}
+                          className={`text-xs font-semibold rounded-full px-3 py-1.5 ${!piloto.esteiras.length ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
+                        >
+                          Todas
+                        </button>
+                        {esteiras.map((e) => {
+                          const marcada = piloto.esteiras.includes(e.id);
+                          return (
+                            <button
+                              key={e.id}
+                              type="button"
+                              onClick={() =>
+                                mudarPiloto({ esteiras: marcada ? piloto.esteiras.filter((x) => x !== e.id) : [...piloto.esteiras, e.id] })
+                              }
+                              className={`text-xs font-semibold rounded-full px-3 py-1.5 ${marcada ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
+                            >
+                              {marcada ? "✓ " : ""}
+                              {e.nome}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
                     <p className="text-xs text-muted-foreground">
                       Para funcionar, deixe este Inmovya aberto numa aba do Chrome (pode ficar atrás) com o Inmovya Scale e o WhatsApp Web. O envio usa as mesmas regras
                       de sempre: intervalo de 2 a 3 min, pausas de cada esteira, variações {"{a|b}"} e ninguém recebe duas vezes no dia.
@@ -2047,7 +2114,8 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                           ? ` · ${a.passo.titulo || `Passo ${a.passo.ordem + 1}`} (${(a.lead.esteira_passo || 0) + 1}/${a.total})`
                           : ""}
                       </span>
-                      <div className="flex gap-1 shrink-0">
+                      <div className="flex items-center gap-1 shrink-0">
+                        {seletorDia(a.lead, a.esteira.id, Number(a.lead.esteira_passo) || 0)}
                         <Button size="sm" variant="ghost" className="h-7 text-xs" disabled={rodando} onClick={() => trazerParaHoje(a.lead.id)}>
                           Enviar hoje
                         </Button>
@@ -2153,6 +2221,9 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                               <span className="text-[11px] font-semibold rounded-md px-1.5 py-0.5 bg-primary/10 text-primary">
                                 {item.esteira.nome} · {item.passo.titulo || `Passo ${item.passo.ordem + 1}`} <span className="tabular-nums opacity-70">{item.passos.indexOf(item.passo) + 1}/{item.passos.length}</span>
                               </span>
+                              {st !== "enviado" && st !== "enviando" && (
+                                seletorDia(item.lead, item.esteira.id, Number(item.lead.esteira_passo) || 0)
+                              )}
                               {st === "enviando" && <Loader2 className="w-4 h-4 animate-spin text-blue-600" />}
                               {st === "enviando" && estado[item.lead.id]?.erro && (
                                 <span className="text-xs text-muted-foreground">{estado[item.lead.id]?.erro}</span>

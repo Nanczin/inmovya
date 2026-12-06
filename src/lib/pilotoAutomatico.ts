@@ -9,13 +9,14 @@ export interface ConfigPiloto {
   horarios: string[]; // "HH:MM"
   soDiasUteis: boolean;
   checarResposta: boolean; // ler a conversa antes de enviar
+  esteiras: string[]; // ids das esteiras que o piloto executa (vazio = todas)
 }
 
 const CHAVE = "inmovya_piloto_esteiras";
 const CHAVE_FEITOS = "inmovya_piloto_feitos";
 export const JANELA_MIN = 45; // começa até 45 min depois do horário (ex.: computador acordou atrasado)
 
-export const PILOTO_PADRAO: ConfigPiloto = { ativo: false, horarios: ["10:10", "13:00"], soDiasUteis: true, checarResposta: true };
+export const PILOTO_PADRAO: ConfigPiloto = { ativo: false, horarios: ["10:10", "13:00"], soDiasUteis: true, checarResposta: true, esteiras: [] };
 
 const horaValida = (h: string) => /^([01]\d|2[0-3]):[0-5]\d$/.test(h);
 
@@ -28,6 +29,7 @@ export const lerPiloto = (): ConfigPiloto => {
       horarios: Array.isArray(v.horarios) ? Array.from(new Set<string>(v.horarios.filter(horaValida))).sort() : PILOTO_PADRAO.horarios,
       soDiasUteis: v.soDiasUteis !== false,
       checarResposta: v.checarResposta !== false,
+      esteiras: Array.isArray(v.esteiras) ? v.esteiras.map(String) : [],
     };
   } catch {
     return { ...PILOTO_PADRAO };
