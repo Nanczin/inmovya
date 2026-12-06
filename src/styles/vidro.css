@@ -6,7 +6,7 @@
    ========================================================================================== */
 
 :root {
-  --vidro-cartao: 0 0% 100% / 0.58;
+  --vidro-cartao: 0 0% 100% / 0.50;
   --vidro-forte: 0 0% 100% / 0.78;
   --vidro-campo: 0 0% 100% / 0.62;
   --vidro-suave: 220 40% 96% / 0.55;
@@ -16,11 +16,12 @@
   --vidro-sombra: 0 10px 30px -12px hsl(223 60% 30% / 0.22), 0 2px 6px -2px hsl(223 60% 30% / 0.08);
   --vidro-desfoque: blur(18px) saturate(170%);
   --vidro-fundo:
-    radial-gradient(42rem 32rem at 8% 0%, hsl(222 95% 72% / 0.55), transparent 62%),
-    radial-gradient(36rem 30rem at 96% 8%, hsl(160 75% 62% / 0.42), transparent 60%),
-    radial-gradient(40rem 34rem at 78% 100%, hsl(262 85% 76% / 0.40), transparent 62%),
-    radial-gradient(30rem 26rem at 18% 92%, hsl(195 90% 70% / 0.38), transparent 60%),
-    linear-gradient(160deg, hsl(220 50% 97%), hsl(226 45% 93%));
+    radial-gradient(46rem 36rem at 12% 4%, hsl(222 95% 66% / 0.70), transparent 64%),
+    radial-gradient(40rem 32rem at 94% 6%, hsl(160 80% 55% / 0.55), transparent 62%),
+    radial-gradient(46rem 38rem at 80% 98%, hsl(268 90% 70% / 0.55), transparent 64%),
+    radial-gradient(34rem 30rem at 22% 96%, hsl(192 95% 62% / 0.50), transparent 62%),
+    radial-gradient(26rem 22rem at 52% 48%, hsl(330 90% 80% / 0.28), transparent 60%),
+    linear-gradient(160deg, hsl(222 55% 95%), hsl(230 50% 90%));
 }
 
 .dark {
