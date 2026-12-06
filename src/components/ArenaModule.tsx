@@ -445,7 +445,6 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
 
   // ---- extras da tela Hoje: quem respondeu, esteira de hoje e agenda ----
   const { leads } = useLeads();
-  const agora = Date.now();
   const responderam = useMemo(
     () =>
       (leads as any[])
@@ -455,7 +454,12 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
     [leads]
   );
   const naEsteiraHoje = useMemo(
-    () => (leads as any[]).filter((l) => l.esteira_id && l.esteira_proximo && new Date(l.esteira_proximo).getTime() <= agora).length,
+    () => {
+      // mesma regra da tela Esteiras: vence até o fim de hoje (ou ainda não tem data)
+      const fim = new Date();
+      fim.setHours(23, 59, 59, 999);
+      return (leads as any[]).filter((l) => l.esteira_id && (!l.esteira_proximo || new Date(l.esteira_proximo).getTime() <= fim.getTime())).length;
+    },
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [leads]
   );
@@ -535,7 +539,7 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
           const ok = v >= x.alvo;
           return (
             <div key={x.id} className="arena-sobe arena-card rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: `${40 + i * 40}ms` }}>
-              <div className="flex items-center justify-between">
+              <div className="flex h-7 items-center justify-between">
                 <span className="text-sm font-semibold text-muted-foreground">{x.nome}</span>
                 {COLUNA[x.m] ? (
                   <Button size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => somarUm(x.m, e)} title={`Registrar +1 ${NOMES[x.m]}`} aria-label={`Registrar +1 ${NOMES[x.m]}`}>
