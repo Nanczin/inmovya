@@ -1,47 +1,39 @@
 /* ==========================================================================================
-   Inmovya — tema "Vidro" (glassmorphism)
-   Fundo com manchas de cor suaves e fixas; cartões, menus e janelas como vidro fosco
-   (translúcidos + desfoque + borda clara + brilho fino em cima). Vale para claro e escuro.
-   Tudo por CSS: as telas continuam usando bg-card, bg-background, bg-muted… e ganham o vidro.
+   Inmovya — tema preto, branco e verde-limão (sucessor do "Vidro")
+   Leve e rápido: SEM desfoque de fundo (backdrop-filter), que travava a rolagem e as listas grandes.
+   Fundo com um brilho limão bem suave e fixo; cartões sólidos com borda fina e brilho em cima.
+   Tudo por CSS: as telas continuam usando bg-card, bg-background, bg-muted… e ganham o visual.
    ========================================================================================== */
 
 :root {
-  --vidro-cartao: 0 0% 100% / 0.50;
-  --vidro-forte: 0 0% 100% / 0.78;
-  --vidro-campo: 0 0% 100% / 0.62;
-  --vidro-suave: 220 40% 96% / 0.55;
-  --vidro-borda: 0 0% 100% / 0.65;
-  --vidro-borda-fina: 220 30% 70% / 0.28;
-  --vidro-brilho: inset 0 1px 0 0 hsl(0 0% 100% / 0.75);
-  --vidro-sombra: 0 10px 30px -12px hsl(223 60% 30% / 0.22), 0 2px 6px -2px hsl(223 60% 30% / 0.08);
-  --vidro-desfoque: blur(18px) saturate(170%);
-  --vidro-fundo:
-    radial-gradient(46rem 36rem at 12% 4%, hsl(222 95% 66% / 0.70), transparent 64%),
-    radial-gradient(40rem 32rem at 94% 6%, hsl(160 80% 55% / 0.55), transparent 62%),
-    radial-gradient(46rem 38rem at 80% 98%, hsl(268 90% 70% / 0.55), transparent 64%),
-    radial-gradient(34rem 30rem at 22% 96%, hsl(192 95% 62% / 0.50), transparent 62%),
-    radial-gradient(26rem 22rem at 52% 48%, hsl(330 90% 80% / 0.28), transparent 60%),
-    linear-gradient(160deg, hsl(222 55% 95%), hsl(230 50% 90%));
+  --t-cartao: 0 0% 100%;
+  --t-suave: 0 0% 96%;
+  --t-campo: 0 0% 100%;
+  --t-borda: 0 0% 0% / 0.08;
+  --t-borda-forte: 0 0% 0% / 0.12;
+  --t-brilho: inset 0 1px 0 0 hsl(0 0% 100% / 0.9);
+  --t-sombra: 0 1px 2px hsl(0 0% 0% / 0.04), 0 8px 24px -14px hsl(0 0% 0% / 0.18);
+  --t-fundo:
+    radial-gradient(40rem 28rem at 0% 0%, hsl(76 94% 57% / 0.16), transparent 65%),
+    radial-gradient(36rem 26rem at 100% 100%, hsl(76 94% 57% / 0.10), transparent 65%),
+    hsl(0 0% 97.5%);
 }
 
 .dark {
-  --vidro-cartao: 224 45% 14% / 0.52;
-  --vidro-forte: 224 45% 12% / 0.80;
-  --vidro-campo: 224 45% 8% / 0.55;
-  --vidro-suave: 224 40% 22% / 0.42;
-  --vidro-borda: 0 0% 100% / 0.10;
-  --vidro-borda-fina: 0 0% 100% / 0.08;
-  --vidro-brilho: inset 0 1px 0 0 hsl(0 0% 100% / 0.07);
-  --vidro-sombra: 0 14px 40px -16px hsl(0 0% 0% / 0.65), 0 2px 8px -2px hsl(0 0% 0% / 0.35);
-  --vidro-fundo:
-    radial-gradient(46rem 36rem at 10% 2%, hsl(224 95% 50% / 0.55), transparent 64%),
-    radial-gradient(40rem 32rem at 96% 8%, hsl(165 85% 38% / 0.42), transparent 62%),
-    radial-gradient(46rem 38rem at 80% 100%, hsl(270 80% 50% / 0.48), transparent 64%),
-    radial-gradient(34rem 28rem at 18% 96%, hsl(198 95% 45% / 0.38), transparent 62%),
-    linear-gradient(160deg, hsl(226 50% 7%), hsl(232 45% 5%));
+  --t-cartao: 0 0% 8%;
+  --t-suave: 0 0% 11.5%;
+  --t-campo: 0 0% 6%;
+  --t-borda: 0 0% 100% / 0.08;
+  --t-borda-forte: 0 0% 100% / 0.13;
+  --t-brilho: inset 0 1px 0 0 hsl(0 0% 100% / 0.05);
+  --t-sombra: 0 1px 2px hsl(0 0% 0% / 0.5), 0 14px 34px -18px hsl(0 0% 0% / 0.8);
+  --t-fundo:
+    radial-gradient(42rem 30rem at 0% 0%, hsl(76 94% 57% / 0.10), transparent 62%),
+    radial-gradient(36rem 28rem at 100% 100%, hsl(76 94% 57% / 0.06), transparent 62%),
+    hsl(0 0% 3.5%);
 }
 
-/* ---------- fundo ---------- */
+/* ---------- fundo (uma camada fixa, pintada uma vez) ---------- */
 html {
   background: hsl(var(--background));
 }
@@ -54,9 +46,8 @@ body::before {
   inset: 0;
   z-index: -1;
   pointer-events: none;
-  background: var(--vidro-fundo);
+  background: var(--t-fundo);
 }
-/* as telas grandes (min-h-screen bg-background) deixam o fundo aparecer */
 #root .min-h-screen.bg-background,
 #root .min-h-screen.bg-gray-100,
 #root main.bg-background,
@@ -74,21 +65,16 @@ body::before {
 .bg-white,
 .bg-white\/80,
 .bg-white\/90 {
-  background-color: hsl(var(--vidro-cartao)) !important;
-  -webkit-backdrop-filter: var(--vidro-desfoque);
-  backdrop-filter: var(--vidro-desfoque);
-  border-color: hsl(var(--vidro-borda)) !important;
-  box-shadow: var(--vidro-brilho), var(--vidro-sombra);
+  background-color: hsl(var(--t-cartao)) !important;
+  border-color: hsl(var(--t-borda)) !important;
+  box-shadow: var(--t-brilho), var(--t-sombra);
 }
-/* cartão dentro de cartão: sem sombra pesada nem desfoque dobrado (mais leve e mais limpo) */
+/* cartão dentro de cartão: mais leve */
 .bg-card .bg-card,
 .bg-card .bg-white,
 .bg-white .bg-card {
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-  background-color: hsl(var(--vidro-suave)) !important;
-  box-shadow: var(--vidro-brilho);
-  border-color: hsl(var(--vidro-borda-fina)) !important;
+  background-color: hsl(var(--t-suave)) !important;
+  box-shadow: none;
 }
 
 /* ---------- superfícies secundárias ---------- */
@@ -97,122 +83,89 @@ body::before {
 .bg-slate-50,
 .bg-gray-50,
 .bg-slate-100,
-.bg-gray-100 {
-  background-color: hsl(var(--vidro-suave)) !important;
-}
+.bg-gray-100,
 .bg-muted\/30,
 .bg-muted\/40,
 .bg-muted\/50 {
-  background-color: hsl(var(--vidro-suave)) !important;
+  background-color: hsl(var(--t-suave)) !important;
 }
 
-/* campos (inputs, selects, áreas de texto) e o que usa bg-background dentro das telas */
 .bg-background {
-  background-color: hsl(var(--vidro-campo)) !important;
-}
-input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
-textarea,
-select {
-  border-color: hsl(var(--vidro-borda-fina));
+  background-color: hsl(var(--t-campo)) !important;
 }
 
-/* bordas em geral ficam mais claras/translúcidas */
 .border,
 .border-b,
 .border-t,
 .border-r,
 .border-l,
 .border-border {
-  border-color: hsl(var(--vidro-borda-fina));
+  border-color: hsl(var(--t-borda));
+}
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+textarea,
+select {
+  border-color: hsl(var(--t-borda-forte));
 }
 
-/* ---------- janelas, menus, avisos (mais opacos para ler bem) ---------- */
+/* ---------- janelas e menus: sólidos, com sombra ---------- */
 [role="dialog"],
 [role="alertdialog"],
 [role="menu"],
 [role="listbox"],
-[data-radix-popper-content-wrapper] > *,
 .bg-popover {
-  background-color: hsl(var(--vidro-forte)) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(180%);
-  backdrop-filter: blur(28px) saturate(180%);
-  border-color: hsl(var(--vidro-borda)) !important;
-  box-shadow: var(--vidro-brilho), 0 24px 60px -20px hsl(224 60% 10% / 0.45);
+  background-color: hsl(var(--popover)) !important;
+  border-color: hsl(var(--t-borda-forte)) !important;
+  box-shadow: var(--t-brilho), 0 24px 60px -20px hsl(0 0% 0% / 0.45);
 }
-/* fundo escuro atrás das janelas: desfoca a tela */
-.fixed.inset-0.bg-black\/80,
-[data-state="open"].fixed.inset-0.z-50:not([role="dialog"]) {
-  background-color: hsl(224 50% 6% / 0.35) !important;
-  -webkit-backdrop-filter: blur(6px);
-  backdrop-filter: blur(6px);
+.fixed.inset-0.bg-black\/80 {
+  background-color: hsl(0 0% 0% / 0.55) !important;
 }
 
 /* ---------- menu lateral ---------- */
 .bg-sidebar,
 [data-sidebar="sidebar"] {
-  background-color: hsl(var(--sidebar-background) / 0.72) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(160%);
-  backdrop-filter: blur(22px) saturate(160%);
+  background-color: hsl(var(--sidebar-background)) !important;
 }
 [data-sidebar="sidebar"] {
-  border-right: 1px solid hsl(0 0% 100% / 0.08);
+  border-right: 1px solid hsl(0 0% 100% / 0.06);
 }
 
-/* cabeçalho fixo (barra de cima) */
+/* cabeçalho fixo */
 header.sticky,
-header.fixed,
 .sticky.top-0.bg-background,
 .sticky.top-0.bg-background\/95,
 .sticky.top-0.bg-background\/80 {
-  background-color: hsl(var(--vidro-cartao)) !important;
-  -webkit-backdrop-filter: var(--vidro-desfoque);
-  backdrop-filter: var(--vidro-desfoque);
-  border-color: hsl(var(--vidro-borda-fina)) !important;
+  background-color: hsl(var(--background) / 0.96) !important;
+  border-color: hsl(var(--t-borda)) !important;
 }
 
 /* ---------- botões ---------- */
 .bg-primary {
-  background-image: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary-glow)));
-  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.25), 0 6px 18px -8px hsl(var(--primary) / 0.7);
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.18), 0 6px 16px -8px hsl(var(--primary) / 0.55);
 }
-.bg-success {
-  background-image: linear-gradient(135deg, hsl(var(--success)), hsl(var(--accent-glow)));
-  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.25), 0 6px 18px -8px hsl(var(--success) / 0.7);
+.dark .bg-primary {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.35), 0 6px 20px -8px hsl(var(--primary) / 0.55);
 }
-.bg-destructive {
-  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.2), 0 6px 18px -8px hsl(var(--destructive) / 0.7);
+.bg-success,
+.bg-accent {
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.3), 0 6px 16px -8px hsl(var(--accent) / 0.6);
 }
 
-/* tabelas: cabeçalho e linhas sem fundo chapado */
+/* tabelas */
 thead,
 thead tr {
-  background-color: hsl(var(--vidro-suave));
+  background-color: hsl(var(--t-suave));
 }
 tbody tr:hover {
-  background-color: hsl(var(--vidro-suave));
+  background-color: hsl(var(--t-suave));
 }
 
-/* rolagem discreta */
 * {
   scrollbar-width: thin;
   scrollbar-color: hsl(var(--muted-foreground) / 0.35) transparent;
 }
-
-/* quem pede menos transparência no sistema: volta para cores sólidas */
-@media (prefers-reduced-transparency: reduce) {
-  body::before {
-    display: none;
-  }
-  .bg-card,
-  .bg-white,
-  [role="dialog"],
-  [role="menu"],
-  [role="listbox"],
-  .bg-popover,
-  .bg-sidebar,
-  [data-sidebar="sidebar"] {
-    -webkit-backdrop-filter: none !important;
-    backdrop-filter: none !important;
-    background-color: hsl(var(--card)) !important;
-  }
+::selection {
+  background: hsl(76 94% 57% / 0.45);
+  color: inherit;
 }

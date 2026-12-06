@@ -1,4 +1,4 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, lazy, Suspense } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PonteScale } from "@/components/PonteScale";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -8,15 +8,6 @@ import { LogOut } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Header } from "@/components/Header";
 import { Dashboard } from "@/components/Dashboard";
-import { LeadsModule } from "@/components/LeadsModule";
-import { GmailSystemModule } from "@/components/GmailSystemModule";
-import { MailingModule } from "@/components/MailingModule";
-import { LigacoesModule } from "@/components/LigacoesModule";
-import { RelatoriosModule } from "@/components/RelatoriosModule";
-import { ConfiguracoesModule } from "@/components/ConfiguracoesModule";
-import { AgendaModule } from "@/components/AgendaModule";
-import { NegociosModule } from "@/components/NegociosModule";
-import { EsteirasModule } from "@/components/EsteirasModule";
 import { EsteiraEmAndamento } from "@/components/esteiras/EsteiraEmAndamento";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { ArenaModule } from "@/components/ArenaModule";
@@ -24,6 +15,32 @@ import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
 import { LembretesPopup } from "@/components/LembretesPopup";
 import { avisarInmovyaPronto } from "@/components/SplashInmovya";
+
+// Telas carregadas sob demanda: o Inmovya abre mais rápido. Depois de abrir, elas são baixadas em segundo plano,
+// então trocar de tela continua instantâneo.
+const LeadsModule = lazy(() => import("@/components/LeadsModule").then((x) => ({ default: x.LeadsModule })));
+const GmailSystemModule = lazy(() => import("@/components/GmailSystemModule").then((x) => ({ default: x.GmailSystemModule })));
+const MailingModule = lazy(() => import("@/components/MailingModule").then((x) => ({ default: x.MailingModule })));
+const LigacoesModule = lazy(() => import("@/components/LigacoesModule").then((x) => ({ default: x.LigacoesModule })));
+const RelatoriosModule = lazy(() => import("@/components/RelatoriosModule").then((x) => ({ default: x.RelatoriosModule })));
+const ConfiguracoesModule = lazy(() => import("@/components/ConfiguracoesModule").then((x) => ({ default: x.ConfiguracoesModule })));
+const AgendaModule = lazy(() => import("@/components/AgendaModule").then((x) => ({ default: x.AgendaModule })));
+const NegociosModule = lazy(() => import("@/components/NegociosModule").then((x) => ({ default: x.NegociosModule })));
+const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
+const preCarregarTelas = () => {
+  const telas = [
+    () => import("@/components/LeadsModule"),
+    () => import("@/components/NegociosModule"),
+    () => import("@/components/EsteirasModule"),
+    () => import("@/components/LigacoesModule"),
+    () => import("@/components/AgendaModule"),
+    () => import("@/components/RelatoriosModule"),
+    () => import("@/components/MailingModule"),
+    () => import("@/components/GmailSystemModule"),
+    () => import("@/components/ConfiguracoesModule"),
+  ];
+  telas.forEach((t, i) => window.setTimeout(() => t().catch(() => {}), 600 + i * 250));
+};
 
 const Index = () => {
   // envio da esteira interrompido por recarregar a página: abre direto em Esteiras para continuar
@@ -47,7 +64,10 @@ const Index = () => {
   const { user, loading, signOut } = useAuth();
   // terminou de carregar: a abertura animada pode abrir a tela
   useEffect(() => {
-    if (!loading) avisarInmovyaPronto();
+    if (!loading) {
+      avisarInmovyaPronto();
+      preCarregarTelas();
+    }
   }, [loading]);
   const navigate = useNavigate();
   const location = useLocation();
@@ -107,7 +127,7 @@ const Index = () => {
   // Show loading or auth check
   // carregando: a abertura animada (SplashInmovya) cobre a tela; aqui só o fundo escuro dela
   if (loading) {
-    return <div className="min-h-screen" style={{ background: "linear-gradient(160deg,#0b1230,#070b1f)" }} />;
+    return <div className="min-h-screen" style={{ background: "#0a0a0a" }} />;
   }
 
   // Show login prompt if not authenticated
@@ -182,7 +202,15 @@ const Index = () => {
 
           <main className="flex-1 overflow-auto">
             <div className="h-full p-3 sm:p-4 md:p-6">
-              {renderModule()}
+              <Suspense
+                fallback={
+                  <div className="flex h-40 items-center justify-center" aria-label="Abrindo">
+                    <div className="h-7 w-7 animate-spin rounded-full border-2 border-muted-foreground/30 border-t-primary" />
+                  </div>
+                }
+              >
+                {renderModule()}
+              </Suspense>
             </div>
           </main>
         </div>

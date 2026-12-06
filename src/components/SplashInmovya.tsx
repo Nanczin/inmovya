@@ -1,5 +1,5 @@
 // Abertura do Inmovya: a logo é "desenhada" por uma linha de luz (a casa e a espiral), ganha o preenchimento,
-// o nome sobe letra por letra e a tela se abre para o sistema. Uma vez por sessão (aba), ~2,6 s.
+// o nome sobe letra por letra e a tela se abre para o sistema. Rápida (~1,6 s) e sai assim que o sistema carregou.
 import { useEffect, useState } from "react";
 
 // a logo como UMA linha só (mesmo desenho de /brand/marca-*.png), para animar o traço
@@ -11,19 +11,19 @@ const NOME = "Inmovya".split("");
 
 const CSS = `
 .spl-raiz{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  background:radial-gradient(60rem 40rem at 15% -10%,#2d4fd6 0%,rgba(45,79,214,0) 60%),radial-gradient(50rem 40rem at 110% 30%,#0f8f7a 0%,rgba(15,143,122,0) 55%),linear-gradient(160deg,#0b1230,#070b1f);
+  background:radial-gradient(50rem 36rem at 0% 0%,rgba(197,248,42,.14),rgba(197,248,42,0) 60%),radial-gradient(44rem 34rem at 100% 100%,rgba(197,248,42,.08),rgba(197,248,42,0) 60%),#0a0a0a;
 }
 .spl-raiz.spl-saindo{animation:spl-sai .7s cubic-bezier(.7,0,.2,1) forwards}
-.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(91,140,255,.55),rgba(42,209,163,.18) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 2s ease-out .2s forwards}
-.spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 2.05s cubic-bezier(.2,.7,.2,1) forwards}
+.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(197,248,42,.35),rgba(197,248,42,.08) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 1.5s ease-out .1s forwards}
+.spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 1.6s cubic-bezier(.2,.7,.2,1) forwards}
 .spl-marca{position:relative;width:112px;height:160px}
 .spl-marca svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
-.spl-traco{stroke-dasharray:1;stroke-dashoffset:1;animation:spl-desenha 1.15s cubic-bezier(.65,0,.35,1) .15s forwards,spl-some .45s ease-out 1.25s forwards}
-.spl-brilho{stroke-dasharray:.06 1;stroke-dashoffset:1.06;opacity:.95;animation:spl-cometa 1.15s cubic-bezier(.65,0,.35,1) .15s forwards}
-.spl-img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.96);animation:spl-preenche .45s ease-out 1.2s forwards}
-.spl-nome{display:flex;font-family:inherit;font-weight:800;font-size:34px;letter-spacing:-.03em;color:#eef3ff}
+.spl-traco{stroke-dasharray:1;stroke-dashoffset:1;animation:spl-desenha .9s cubic-bezier(.65,0,.35,1) .1s forwards,spl-some .4s ease-out 1s forwards}
+.spl-brilho{stroke-dasharray:.06 1;stroke-dashoffset:1.06;opacity:.95;animation:spl-cometa .9s cubic-bezier(.65,0,.35,1) .1s forwards}
+.spl-img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.96);animation:spl-preenche .4s ease-out .95s forwards}
+.spl-nome{display:flex;font-family:inherit;font-weight:800;font-size:34px;letter-spacing:-.03em;color:#ffffff}
 .spl-nome span{display:inline-block;opacity:0;transform:translateY(14px);filter:blur(6px);animation:spl-letra .5s cubic-bezier(.2,.8,.2,1) forwards}
-.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9fb3e6;opacity:0;animation:spl-sub .6s ease-out 1.55s forwards}
+.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9a9a9a;opacity:0;animation:spl-sub .5s ease-out 1.2s forwards}
 @keyframes spl-desenha{to{stroke-dashoffset:0}}
 @keyframes spl-cometa{0%{stroke-dashoffset:1.06;opacity:0}10%{opacity:1}90%{opacity:1}100%{stroke-dashoffset:.06;opacity:0}}
 @keyframes spl-some{to{opacity:0}}
@@ -72,8 +72,8 @@ export function SplashInmovya() {
     const sair = () => {
       if (feito) return;
       feito = true;
-      // a animação da logo leva ~2 s; se o Inmovya carregar antes, espera ela terminar
-      const falta = Math.max(0, 2050 - (Date.now() - inicio));
+      // a animação da logo leva ~1,6 s; se o Inmovya carregar antes, espera ela terminar
+      const falta = Math.max(0, 1600 - (Date.now() - inicio));
       window.setTimeout(() => {
         setSaindo(true);
         window.setTimeout(() => setMostrar(false), 700);
@@ -98,18 +98,18 @@ export function SplashInmovya() {
           <svg viewBox="0 0 121 173" fill="none">
             <defs>
               <linearGradient id="spl-grad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#9cc4ff" />
-                <stop offset="1" stopColor="#2ad1a3" />
+                <stop offset="0" stopColor="#ffffff" />
+                <stop offset="1" stopColor="#c5f82a" />
               </linearGradient>
             </defs>
             <path className="spl-traco" d={TRACO} pathLength={1} stroke="url(#spl-grad)" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
-            <path className="spl-brilho" d={TRACO} pathLength={1} stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 6px #9cc4ff)" }} />
+            <path className="spl-brilho" d={TRACO} pathLength={1} stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 6px #c5f82a)" }} />
           </svg>
           <img className="spl-img" src="/brand/marca-branca.png" alt="" />
         </div>
         <div className="spl-nome">
           {NOME.map((l, i) => (
-            <span key={i} style={{ animationDelay: `${1.25 + i * 0.045}s` }}>
+            <span key={i} style={{ animationDelay: `${1.0 + i * 0.04}s` }}>
               {l}
             </span>
           ))}
