@@ -101,7 +101,7 @@ export function SplashInmovya() {
             </span>
           ))}
         </div>
-        <div className="spl-sub">Vendas imobiliárias</div>
+        <div className="spl-sub">o futuro do mercado imobiliário</div>
       </div>
     </div>
   );
