@@ -228,7 +228,7 @@
     if (!c.telefone) return desenharErro('Este é um grupo (ou um contato sem número). O cartão funciona em conversas com pessoas.');
     st.chatId = c.chatId;
     st.telefone = dig(c.telefone);
-    st.confirmarDia = false;
+    st.confirmarDia = false; st.confirmarRepetir = null;
     const [r, e] = await Promise.all([inmovya('lead', { telefone: st.telefone }), loja('etiquetasConversa', { chatId: st.chatId }, 6000)]);
     if (!st.aberto || st.chatId !== c.chatId) return;
     st.etq = e?.ok ? e.dados : null;
@@ -293,7 +293,10 @@
       ${htmlTarefas()}
       <div class="sec"><div class="rot">Esteira</div>
         ${est ? `<div class="caixa"><div class="linha"><b style="flex:1">${esc(est.nome)}</b><span class="mini">D${passo}${est.passos ? ` de ${est.passos}` : ''}</span></div>
-          <div class="linha">${st.confirmarDia
+          ${st.confirmarRepetir ? `<div class="aviso erro">⚠️ Este lead ${esc(st.confirmarRepetir)}. Mandar outra mensagem no mesmo dia aumenta o risco de denúncia e de bloqueio do WhatsApp.</div>` : ''}
+          <div class="linha">${st.confirmarRepetir
+            ? `<button type="button" class="btn verde" data-a="executarDiaForcar" ${st.ocupado ? 'disabled' : ''}>Enviar o D${passo} mesmo assim</button><button type="button" class="btn leve" data-a="executarDiaNao">Cancelar</button>`
+            : st.confirmarDia
             ? `<button type="button" class="btn verde" data-a="executarDiaSim" ${st.ocupado ? 'disabled' : ''}>Sim, enviar o D${passo} agora</button><button type="button" class="btn leve" data-a="executarDiaNao">Cancelar</button>`
             : `<button type="button" class="btn verde" data-a="executarDia" title="Envia agora a mensagem do D${passo} da esteira para este lead (pelo Inmovya, com as mesmas regras do envio da esteira)" ${st.ocupado || st.enviandoDia || (est.passos && passo > est.passos) ? 'disabled' : ''}>▶ Executar o D${passo} agora</button><button type="button" class="btn leve" data-a="tirarEsteira" ${st.ocupado ? 'disabled' : ''}>Tirar da esteira</button>`}</div></div>` : '<div class="mini">Não está em nenhuma esteira.</div>'}
         ${est && Array.isArray(est.dias) && est.dias.length > 1 ? `<select data-campo="esteiraDia" aria-label="Mudar o dia da esteira"><option value="">Colocar no dia certo… (agora: D${passo})</option>${est.dias.map((t, i) => `<option value="${i + 1}" ${i + 1 === passo ? 'disabled' : ''}>D${i + 1} — ${esc(t)}${i + 1 === passo ? ' (atual)' : ''}</option>`).join('')}</select>` : ''}
@@ -521,11 +524,14 @@
   });
   // roda o dia da esteira só deste lead: o Inmovya (aba Esteiras) envia com as mesmas regras do botão Enviar
   // e o cartão acompanha até o passo avançar
-  const executarDia = () => fazer(async () => {
+  const executarDia = (forcar = false) => fazer(async () => {
     const antes = Number(st.lead.esteira_passo) || 0;
     const id = st.lead.id;
     const chat = st.chatId;
-    await op('executarDia', { id });
+    const res = await op('executarDia', { id, forcar });
+    // já recebeu mensagem hoje: pergunta antes (aviso de risco) e só envia se você confirmar
+    if (res?.jaRecebeuHoje) { st.confirmarRepetir = res.jaRecebeuHoje; return; }
+    st.confirmarRepetir = null;
     const inicio = Date.now();
     const relogio = () => { const s = Math.floor((Date.now() - inicio) / 1000); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
     const naTela = () => st.aberto && st.chatId === chat && st.lead?.id === id;
@@ -632,7 +638,8 @@
     if (a === 'tirarEsteira') return colocarEsteira(null);
     if (a === 'focarInmovya') { inmovya('focarInmovya', {}); return; }
     if (a === 'executarDia') { st.confirmarDia = true; return desenhar(); }
-    if (a === 'executarDiaNao') { st.confirmarDia = false; return desenhar(); }
+    if (a === 'executarDiaNao') { st.confirmarDia = false; st.confirmarRepetir = null; return desenhar(); }
+    if (a === 'executarDiaForcar') { st.confirmarRepetir = null; return executarDia(true); }
     if (a === 'executarDiaSim') { st.confirmarDia = false; return executarDia(); }
     if (a === 'addTag') return adicionarTag(document.querySelector('#is-cartao [data-nova-tag]')?.value);
     if (a === 'salvarObs') {

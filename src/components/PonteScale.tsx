@@ -12,7 +12,7 @@ try {
 } catch {
   /* ignore */
 }
-import { colocarNaEsteira, tirarDaEsteira } from "@/lib/esteiras";
+import { colocarNaEsteira, tirarDaEsteira, enviadoHoje } from "@/lib/esteiras";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
 
 const CAMPOS = "id, nome, telefone, email, status, tags, origem, observacoes, esteira_id, esteira_passo, esteira_proximo, created_at";
@@ -129,9 +129,16 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
       if (lerExecucao().rodando) throw new Error("Já tem uma esteira enviando agora no Inmovya. Espere terminar e tente de novo.");
       const lead = await lerLead(d.id);
       if (!(lead as any)?.esteira_id) throw new Error("Este lead não está em nenhuma esteira.");
+      // já recebeu hoje? o cartão avisa do risco e só envia se você confirmar (forcar)
+      if (!d.forcar) {
+        const { data: env } = await supabase.from("leads").select("esteira_ultimo_envio, primeiro_contato_status, primeiro_contato_em").eq("id", d.id).maybeSingle();
+        const e: any = env || {};
+        if (enviadoHoje(e.esteira_ultimo_envio)) return { jaRecebeuHoje: "já recebeu mensagem da esteira hoje" };
+        if (e.primeiro_contato_status === "enviado" && enviadoHoje(e.primeiro_contato_em)) return { jaRecebeuHoje: "recebeu o 1º contato hoje" };
+      }
       const { error } = await supabase.from("leads").update({ esteira_proximo: new Date().toISOString() }).eq("id", d.id);
       if (error) throw error;
-      localStorage.setItem("inmovya_executar_dia", JSON.stringify({ id: d.id, em: Date.now() }));
+      localStorage.setItem("inmovya_executar_dia", JSON.stringify({ id: d.id, em: Date.now(), forcar: !!d.forcar }));
       localStorage.setItem("inmovya_executar_dia_status", JSON.stringify({ id: d.id, estado: "na_fila", msg: "abrindo a aba Esteiras do Inmovya", em: Date.now() }));
       window.dispatchEvent(new CustomEvent("INMOVYA_EXECUTAR_DIA", { detail: { id: d.id } }));
       return { lead, passo: (Number((lead as any).esteira_passo) || 0) + 1 };

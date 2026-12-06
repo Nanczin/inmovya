@@ -646,7 +646,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const [verPiloto, setVerPiloto] = useState(false);
   const [novoHorario, setNovoHorario] = useState("");
 
-  const rodar = async (opts: { auto?: boolean; ids?: string[]; porCartao?: boolean; esteiras?: string[] } = {}) => {
+  const rodar = async (opts: { auto?: boolean; ids?: string[]; porCartao?: boolean; esteiras?: string[]; forcarHoje?: boolean } = {}) => {
     // retomada depois de recarregar: só quem faltava; envio manual com quantidade: só os X primeiros
     // pedido do cartão do WhatsApp: o lead vem da fila completa (os filtros da tela não valem)
     let selecionadosAgora = opts.porCartao && opts.ids
@@ -740,7 +740,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       // guarda quem falta: se a página recarregar, o envio continua daqui
       salvarRodada(lista.slice(i).map((x) => x.lead.id), !!opts.auto);
       setProgressoEsteira(i, lista.length, item.lead.nome);
-      const motivo = await jaRecebeuHojeNoBanco(item, enviadosAgora).catch(() => null);
+      const motivo = opts.forcarHoje ? null : await jaRecebeuHojeNoBanco(item, enviadosAgora).catch(() => null);
       if (motivo) {
         // no 1º passo e já recebeu contato hoje: vai para amanhã (mesmo passo)
         if ((Number((item.lead as any).esteira_passo) || 0) === 0 && !/mesmo número/.test(motivo)) {
@@ -985,7 +985,8 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const seletorDia = (lead: any, esteiraId: string, atualBruto: number) => {
     const ps = passosDe(esteiraId);
     if (ps.length < 2) return null;
-    const atual = Math.min(Math.max(atualBruto, 0), ps.length - 1);
+    const terminou = atualBruto >= ps.length;
+    const atual = terminou ? -1 : Math.max(atualBruto, 0);
     return (
       <select
         className="h-6 rounded-md border bg-background px-1 text-[11px] font-semibold text-foreground"
@@ -996,6 +997,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         onClick={(e) => e.stopPropagation()}
         onChange={(e) => realocarDia(lead.id, lead.nome, esteiraId, Number(e.target.value))}
       >
+        {terminou && <option value={-1}>Dia: terminou</option>}
         {ps.map((p, k) => (
           <option key={p.id} value={k}>
             {k === atual ? "Dia: " : "→ "}
@@ -1083,10 +1085,12 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       /* ignore */
     }
   };
-  const executarPeloCartao = async (id: string) => {
+  const executarPeloCartao = async (id: string, forcar = false) => {
     if (cartaoRodandoRef.current) return;
     if (lerExecucao().rodando) return statusCartao(id, "erro", "já tem uma esteira enviando agora no Inmovya — espere terminar");
     cartaoRodandoRef.current = true;
+    // você confirmou no cartão que quer mandar de novo hoje: libera este lead (não pula o D1 nem barra por "já recebeu hoje")
+    if (forcar) setLiberados((x) => new Set(x).add(id));
     try {
       statusCartao(id, "preparando", "preparando o envio no Inmovya");
       await refreshLeads();
@@ -1104,7 +1108,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         return statusCartao(id, "aguardando", `o anexo ${travados.join(", ")} está no seu computador: na aba do Inmovya, clique em "Liberar anexo e enviar" (só precisa uma vez)`);
       }
       statusCartao(id, "enviando", `enviando o D${(Number((item.lead as any).esteira_passo) || 0) + 1} pelo WhatsApp`);
-      await rodarRef.current({ ids: [id], porCartao: true });
+      await rodarRef.current({ ids: [id], porCartao: true, forcarHoje: forcar });
       try {
         if (JSON.parse(localStorage.getItem("inmovya_executar_dia_status") || "null")?.estado === "aguardando") return;
       } catch {
@@ -1125,7 +1129,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       if (!p?.id) return;
       localStorage.removeItem("inmovya_executar_dia");
       if (Date.now() - (p.em || 0) > 3 * 60000) return; // pedido velho: ignora
-      executarPeloCartao(p.id);
+      executarPeloCartao(p.id, !!p.forcar);
     } catch {
       /* ignore */
     }
@@ -1556,6 +1560,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 return (
                   <div key={l.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
                     <span className="flex-1 min-w-0 truncate">{l.nome}</span>
+                    {seletorDia(l, e.id, Number((l as any).esteira_passo) || 0)}
                     {!fim &&
                       (hoje ? (
                         <span className="text-[11px] font-semibold text-success shrink-0">hoje</span>
