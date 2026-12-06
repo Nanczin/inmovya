@@ -23,6 +23,7 @@ import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
 import { LembretesPopup } from "@/components/LembretesPopup";
+import { avisarInmovyaPronto } from "@/components/SplashInmovya";
 
 const Index = () => {
   // envio da esteira interrompido por recarregar a página: abre direto em Esteiras para continuar
@@ -44,6 +45,10 @@ const Index = () => {
   }, []);
   const [globalViewTaskId, setGlobalViewTaskId] = useState<string | null>(null);
   const { user, loading, signOut } = useAuth();
+  // terminou de carregar: a abertura animada pode abrir a tela
+  useEffect(() => {
+    if (!loading) avisarInmovyaPronto();
+  }, [loading]);
   const navigate = useNavigate();
   const location = useLocation();
   // muda a cada link direto, para a tela abrir de novo já no lugar certo
@@ -100,15 +105,9 @@ const Index = () => {
   };
 
   // Show loading or auth check
+  // carregando: a abertura animada (SplashInmovya) cobre a tela; aqui só o fundo escuro dela
   if (loading) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-background">
-        <div className="text-center">
-          <h1 className="text-2xl font-bold mb-2">Inmovya</h1>
-          <p className="text-muted-foreground">Carregando...</p>
-        </div>
-      </div>
-    );
+    return <div className="min-h-screen" style={{ background: "linear-gradient(160deg,#0b1230,#070b1f)" }} />;
   }
 
   // Show login prompt if not authenticated

@@ -12,7 +12,8 @@ const NOME = "Inmovya".split("");
 const CSS = `
 .spl-raiz{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;
   background:radial-gradient(60rem 40rem at 15% -10%,#2d4fd6 0%,rgba(45,79,214,0) 60%),radial-gradient(50rem 40rem at 110% 30%,#0f8f7a 0%,rgba(15,143,122,0) 55%),linear-gradient(160deg,#0b1230,#070b1f);
-  animation:spl-sai .7s cubic-bezier(.7,0,.2,1) 2.05s forwards}
+}
+.spl-raiz.spl-saindo{animation:spl-sai .7s cubic-bezier(.7,0,.2,1) forwards}
 .spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(91,140,255,.55),rgba(42,209,163,.18) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 2s ease-out .2s forwards}
 .spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 2.05s cubic-bezier(.2,.7,.2,1) forwards}
 .spl-marca{position:relative;width:112px;height:160px}
@@ -33,7 +34,7 @@ const CSS = `
 @keyframes spl-respira{0%{transform:scale(.94)}100%{transform:scale(1)}}
 @keyframes spl-sai{to{opacity:0;transform:scale(1.04);filter:blur(4px);visibility:hidden}}
 @media (prefers-reduced-motion: reduce){
-  .spl-raiz{animation:spl-sai .4s ease 1s forwards}
+  .spl-raiz.spl-saindo{animation:spl-sai .3s ease forwards}
   .spl-traco,.spl-brilho{animation:none;stroke-dashoffset:0}
   .spl-brilho{display:none}
   .spl-img,.spl-nome span,.spl-sub,.spl-luz{animation:none;opacity:1;transform:none;filter:none}
@@ -41,29 +42,55 @@ const CSS = `
 }
 `;
 
+// o Inmovya avisa quando terminou de carregar (sessão + dados); a abertura só sai depois disso
+export function avisarInmovyaPronto() {
+  (window as any).__inmovyaPronto = true;
+  window.dispatchEvent(new Event("inmovya-pronto"));
+}
+
 export function SplashInmovya() {
+  // toda vez que o Inmovya é aberto (carregamento da página), mas não no recarregamento automático de versão nova
   const [mostrar, setMostrar] = useState(() => {
     try {
-      return !sessionStorage.getItem(CHAVE);
+      const ultima = Number(sessionStorage.getItem(CHAVE) || 0);
+      return Date.now() - ultima > 15000;
     } catch {
       return true;
     }
   });
+  const [saindo, setSaindo] = useState(false);
 
   useEffect(() => {
     if (!mostrar) return;
     try {
-      sessionStorage.setItem(CHAVE, "1");
+      sessionStorage.setItem(CHAVE, String(Date.now()));
     } catch {
       /* sem sessionStorage: mostra mesmo assim */
     }
-    const t = window.setTimeout(() => setMostrar(false), 2800);
-    return () => window.clearTimeout(t);
+    const inicio = Date.now();
+    let feito = false;
+    const sair = () => {
+      if (feito) return;
+      feito = true;
+      // a animação da logo leva ~2 s; se o Inmovya carregar antes, espera ela terminar
+      const falta = Math.max(0, 2050 - (Date.now() - inicio));
+      window.setTimeout(() => {
+        setSaindo(true);
+        window.setTimeout(() => setMostrar(false), 700);
+      }, falta);
+    };
+    if ((window as any).__inmovyaPronto) sair();
+    window.addEventListener("inmovya-pronto", sair);
+    const limite = window.setTimeout(sair, 9000); // nunca prende a tela
+    return () => {
+      window.removeEventListener("inmovya-pronto", sair);
+      window.clearTimeout(limite);
+    };
   }, [mostrar]);
 
   if (!mostrar) return null;
   return (
-    <div className="spl-raiz" role="presentation" aria-hidden="true" onClick={() => setMostrar(false)}>
+    <div className={`spl-raiz${saindo ? " spl-saindo" : ""}`} role="presentation" aria-hidden="true" onClick={() => setMostrar(false)}>
       <style>{CSS}</style>
       <div className="spl-luz" />
       <div className="spl-centro">
