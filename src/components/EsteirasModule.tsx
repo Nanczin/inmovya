@@ -505,6 +505,45 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   }, [filaAuto, doisHoje, liberados]);
   const selecionados = filaAuto.filter((i) => !desmarcados.has(i.lead.id) && i.telefone && estado[i.lead.id]?.s !== "enviado" && !bloqueios[i.lead.id]);
 
+  // Executar de novo no mesmo dia: libera quem já recebeu hoje e traz para hoje quem já fez a esteira hoje
+  // (eles recebem o PRÓXIMO passo). Só com aviso, porque 2 mensagens no mesmo dia aumentam o risco de bloqueio.
+  const repetiveisHoje = useMemo(() => {
+    const naFila = Object.entries(bloqueios).filter(([, motivo]) => !motivo.startsWith("mesmo número")).map(([id]) => id);
+    const agendadosHoje = agendados
+      .filter((a: any) => (filtroEsteira === "todas" || a.esteira.id === filtroEsteira) && enviadoHoje(a.lead.esteira_ultimo_envio))
+      .map((a: any) => a.lead.id as string);
+    return { naFila, agendadosHoje, total: new Set([...naFila, ...agendadosHoje]).size };
+  }, [bloqueios, agendados, filtroEsteira]);
+  const [repetindo, setRepetindo] = useState(false);
+  const executarDeNovoHoje = async () => {
+    const { naFila, agendadosHoje, total } = repetiveisHoje;
+    if (!total) return;
+    const ok = await confirmar(
+      "Executar a esteira de novo hoje?",
+      `⚠️ ${total} lead(s) já receberam mensagem hoje e vão receber OUTRA hoje (o próximo passo da esteira). ` +
+        "Mais de uma mensagem no mesmo dia para o mesmo lead aumenta o risco de denúncia e de bloqueio do WhatsApp. Use com moderação.",
+      "Executar de novo",
+      true
+    );
+    if (!ok) return;
+    setRepetindo(true);
+    let erro = "";
+    for (let i = 0; i < agendadosHoje.length; i += 200) {
+      const { error } = await supabase.from("leads").update({ esteira_proximo: new Date().toISOString() }).in("id", agendadosHoje.slice(i, i + 200));
+      if (error) erro = error.message;
+    }
+    setLiberados((x) => {
+      const n = new Set(x);
+      naFila.forEach((id) => n.add(id));
+      agendadosHoje.forEach((id) => n.add(id));
+      return n;
+    });
+    if (agendadosHoje.length) await refreshLeads();
+    setRepetindo(false);
+    if (erro) toast({ title: "Não consegui trazer todos para hoje", description: erro, variant: "destructive" });
+    else toast({ title: `${total} lead(s) liberados para hoje`, description: "Confira a lista e aperte Enviar." });
+  };
+
   // Regra: lead no 1º passo (P1/D1) que já recebeu contato hoje (1º contato, esteira ou mensagem sua no WhatsApp)
   // pula o D1: vai para o próximo passo da esteira (D2), marcado para amanhã. Assim não recebe 2 vezes no mesmo dia
   // e o contato de hoje conta como o D1.
@@ -1754,6 +1793,17 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <span className="text-xs font-semibold text-warning" title="Já receberam mensagem hoje (esteira ou 1º contato) ou têm o mesmo número de outro lead">
                         · {Object.keys(bloqueios).length} fora para não repetir hoje
                       </span>
+                    )}
+                    {repetiveisHoje.total > 0 && !rodando && (
+                      <button
+                        type="button"
+                        className="inline-flex items-center gap-1 rounded-full border border-warning/60 bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning hover:bg-warning/20 disabled:opacity-50"
+                        disabled={repetindo}
+                        onClick={executarDeNovoHoje}
+                        title="Manda de novo hoje para quem já recebeu a esteira hoje (com aviso)"
+                      >
+                        <AlertTriangle className="w-3 h-3" /> {repetindo ? "Liberando…" : `Executar de novo hoje (${repetiveisHoje.total})`}
+                      </button>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-muted-foreground">
