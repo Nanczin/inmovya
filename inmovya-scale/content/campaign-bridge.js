@@ -228,4 +228,36 @@
   });
 
   announceReady();
+
+  // ---------- Anexos das esteiras: guardados NA EXTENSÃO (igual aos anexos do Scale) ----------
+  // chrome.storage.local com "unlimitedStorage": o Chrome não apaga, mesmo com pouco espaço ou limpeza de site.
+  const chaveAnexo = (id) => 'esteiraAnexo:' + id;
+  const responderAnexo = (token, dados) => window.dispatchEvent(new CustomEvent('INMOVYA_ANEXO_RESULT', { detail: { token, ...dados } }));
+  window.addEventListener('INMOVYA_ANEXO', async event => {
+    const d = event.detail || {};
+    try {
+      if (d.op === 'guardar') {
+        if (!d.id || !d.data) throw new Error('anexo sem conteúdo');
+        await chrome.storage.local.set({ [chaveAnexo(d.id)]: { nome: d.nome || 'arquivo', tipo: d.tipo || '', data: d.data, em: Date.now() } });
+        responderAnexo(d.token, { ok: true });
+      } else if (d.op === 'ler') {
+        const r = await chrome.storage.local.get(chaveAnexo(d.id));
+        const a = r[chaveAnexo(d.id)];
+        responderAnexo(d.token, a ? { ok: true, nome: a.nome, tipo: a.tipo, data: a.data } : { ok: false, faltando: true });
+      } else if (d.op === 'tem') {
+        const ids = Array.isArray(d.ids) ? d.ids : [];
+        const r = ids.length ? await chrome.storage.local.get(ids.map(chaveAnexo)) : {};
+        const tem = {};
+        ids.forEach(id => { tem[id] = !!r[chaveAnexo(id)]; });
+        responderAnexo(d.token, { ok: true, tem });
+      } else if (d.op === 'apagar') {
+        if (d.id) await chrome.storage.local.remove(chaveAnexo(d.id));
+        responderAnexo(d.token, { ok: true });
+      } else {
+        responderAnexo(d.token, { ok: false, erro: 'operação desconhecida' });
+      }
+    } catch (e) {
+      responderAnexo(d.token, { ok: false, erro: String(e?.message || e) });
+    }
+  });
 })();

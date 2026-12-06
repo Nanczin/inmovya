@@ -42,6 +42,7 @@ import {
   prepararAnexosParaEnvio,
   removerAnexoDoStorage,
   garantirCopiasNaNuvem,
+  apagarDaExtensao,
   tamanhoLegivel,
   avancarLead,
   checarExtensao,
@@ -1488,6 +1489,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       for (const a of sairam) {
         if (a.path) await removerAnexoDoStorage(a.path).catch(() => {});
         if (a.local_id) await esquecerArquivoLocal(a.local_id);
+        if (a.local_id || a.path) await apagarDaExtensao(a.local_id || a.path || "").catch(() => {});
       }
       toast({ title: "Esteira salva" });
       await carregar();

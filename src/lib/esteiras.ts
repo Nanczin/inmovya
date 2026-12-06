@@ -41,8 +41,9 @@ export interface EsteiraPasso {
 }
 
 // ---------- Anexos (PDF, vídeo, imagem, áudio, documentos...) ----------
-// Os arquivos ficam no navegador (Chrome/Edge) E com uma cópia na nuvem do Inmovya (Storage, fora do banco).
-// O envio usa a cópia do navegador; se ela sumir (o Chrome às vezes apaga), baixa a da nuvem e guarda de novo.
+// Igual ao Inmovya Scale: o arquivo fica guardado DENTRO DA EXTENSÃO (armazenamento ilimitado que o Chrome não apaga).
+// Reservas: uma cópia no navegador e outra na nuvem do Inmovya. O envio tenta extensão → navegador → nuvem
+// e, se achar numa reserva, devolve o arquivo para a extensão.
 export interface EsteiraAnexo {
   local_id?: string; // atalho do arquivo guardado neste computador
   path?: string; // cópia na nuvem (Storage), usada se o arquivo sumir do navegador
@@ -124,6 +125,51 @@ export function escolherArquivos(accept = TIPOS_ANEXO_ACEITOS): Promise<File[]> 
   });
 }
 
+// ---- guarda na extensão (Inmovya Scale) ----
+type RespostaAnexo = { ok: boolean; erro?: string; faltando?: boolean; nome?: string; tipo?: string; data?: string; tem?: Record<string, boolean> };
+function pedirAnexoExtensao(op: string, dados: Record<string, any>, esperaMs: number): Promise<RespostaAnexo | null> {
+  return new Promise((resolve) => {
+    const token = crypto.randomUUID();
+    let fim = 0;
+    const ouvir = (ev: Event) => {
+      const d = (ev as CustomEvent).detail || {};
+      if (d.token !== token) return;
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_ANEXO_RESULT", ouvir);
+      resolve(d as RespostaAnexo);
+    };
+    fim = window.setTimeout(() => {
+      window.removeEventListener("INMOVYA_ANEXO_RESULT", ouvir);
+      resolve(null); // extensão desligada ou versão antiga
+    }, esperaMs);
+    window.addEventListener("INMOVYA_ANEXO_RESULT", ouvir);
+    window.dispatchEvent(new CustomEvent("INMOVYA_ANEXO", { detail: { token, op, ...dados } }));
+  });
+}
+const idDoAnexo = (a: EsteiraAnexo) => a.local_id || a.path || "";
+export async function guardarNaExtensao(id: string, blob: Blob, nome: string) {
+  if (!id) return false;
+  const data = await blobParaDataUrl(blob);
+  const r = await pedirAnexoExtensao("guardar", { id, nome, tipo: blob.type, data }, 30000);
+  return !!r?.ok;
+}
+async function lerDaExtensao(id: string): Promise<Blob | null> {
+  if (!id) return null;
+  const r = await pedirAnexoExtensao("ler", { id }, 8000);
+  if (!r?.ok || !r.data) return null;
+  try {
+    return await (await fetch(r.data)).blob();
+  } catch {
+    return null;
+  }
+}
+async function temNaExtensao(ids: string[]): Promise<Record<string, boolean>> {
+  const validos = ids.filter(Boolean);
+  if (!validos.length) return {};
+  const r = await pedirAnexoExtensao("tem", { ids: validos }, 5000);
+  return r?.ok && r.tem ? r.tem : {};
+}
+
 /** Pede ao Chrome para não apagar os arquivos guardados (armazenamento persistente). */
 export function pedirArmazenamentoPersistente() {
   try {
@@ -154,6 +200,7 @@ export async function guardarArquivoNoNavegador(f: File): Promise<EsteiraAnexo> 
   pedirArmazenamentoPersistente();
   const local_id = crypto.randomUUID();
   await idb("readwrite", (st) => st.put(f, local_id));
+  await guardarNaExtensao(local_id, f, f.name).catch(() => false);
   const path = await subirCopiaNaNuvem(f, local_id, f.name);
   return { local_id, ...(path ? { path } : {}), name: f.name, type: f.type || "application/octet-stream", size: f.size };
 }
@@ -187,6 +234,7 @@ export async function escolherArquivosDoComputador(): Promise<EsteiraAnexo[]> {
     const local_id = crypto.randomUUID();
     // guarda a cópia do arquivo (não o atalho): não precisa pedir permissão depois
     await idb("readwrite", (st) => st.put(f, local_id));
+    await guardarNaExtensao(local_id, f, f.name).catch(() => false);
     const path = await subirCopiaNaNuvem(f, local_id, f.name);
     out.push({ local_id, ...(path ? { path } : {}), name: f.name, type: f.type || "application/octet-stream", size: f.size });
   }
@@ -221,7 +269,9 @@ export async function esquecerArquivoLocal(local_id: string) {
 /** Pede ao Chrome a permissão de leitura (precisa ser chamado logo após um clique). */
 export async function liberarArquivosLocais(anexos: EsteiraAnexo[]) {
   const faltando: string[] = [];
+  const naExt = await temNaExtensao(anexos.map(idDoAnexo));
   for (const a of anexos) {
+    if (naExt[idDoAnexo(a)]) continue; // guardado na extensão: pronto para enviar
     if (!a.local_id) continue;
     const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
     if (!h) {
@@ -250,7 +300,9 @@ export async function liberarArquivosLocais(anexos: EsteiraAnexo[]) {
 /** Quais anexos do computador ainda precisam de um clique para liberar (não pede nada, só confere). */
 export async function anexosPrecisandoLiberar(anexos?: EsteiraAnexo[] | null) {
   const faltam: string[] = [];
+  const naExt = await temNaExtensao((Array.isArray(anexos) ? anexos : []).map(idDoAnexo));
   for (const a of Array.isArray(anexos) ? anexos : []) {
+    if (naExt[idDoAnexo(a)]) continue;
     if (!a.local_id || a.path) continue; // tem cópia na nuvem: não precisa liberar nada
     const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
     if (!h || ehCopia(h)) continue;
@@ -274,8 +326,9 @@ export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, le
   const out: { id: string; name: string; type: string; size: number; data: string; useCaption: boolean; caption: string; messageIndex: number }[] = [];
   const partesComLegenda = new Set<number>();
   for (const a of lista) {
-    let blob: Blob | null = null;
-    if (a.local_id) {
+    let blob: Blob | null = await lerDaExtensao(idDoAnexo(a));
+    const veioDaExtensao = !!blob;
+    if (!blob && a.local_id) {
       const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
       if (h) {
         try {
@@ -294,8 +347,10 @@ export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, le
       }
     }
     if (!blob && (a.local_id || a.path)) {
-      throw new Error(`O arquivo ${a.name} não está neste computador nem na nuvem. Anexe de novo na esteira.`);
+      throw new Error(`O arquivo ${a.name} não está na extensão, neste computador nem na nuvem. Anexe de novo na esteira.`);
     }
+    // achou numa reserva: devolve para a extensão (da próxima vez já sai de lá)
+    if (blob && !veioDaExtensao) guardarNaExtensao(idDoAnexo(a), blob, a.name).catch(() => false);
     if (!blob) continue;
     // JFIF (e .jpe/.pjpeg) é JPG com outro nome: o WhatsApp só manda como foto se vier como image/jpeg e .jpg
     const ehJfif = /\.(jfif|jfi|jpe|pjpeg|pjp)$/i.test(a.name || "") || /image\/(pjpeg|jfif)/i.test(blob.type || a.type || "");
@@ -320,6 +375,31 @@ export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, le
 export async function garantirCopiasNaNuvem(passos: { id: string; anexos?: EsteiraAnexo[] | null }[]) {
   pedirArmazenamentoPersistente();
   let feitos = 0;
+  // 1) todo anexo guardado também na extensão (igual ao Scale)
+  const todos = passos.flatMap((p) => (Array.isArray(p.anexos) ? p.anexos : []));
+  const naExt = await temNaExtensao(todos.map(idDoAnexo));
+  const extensaoRespondeu = Object.keys(naExt).length > 0;
+  if (extensaoRespondeu) {
+    for (const a of todos) {
+      const id = idDoAnexo(a);
+      if (!id || naExt[id]) continue;
+      let blob: Blob | null = null;
+      if (a.local_id) {
+        const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
+        if (h && ehCopia(h)) blob = h;
+        else if (h && (await h.queryPermission?.({ mode: "read" }).catch(() => "prompt")) === "granted") blob = await h.getFile().catch(() => null);
+      }
+      if (!blob && a.path) {
+        const { data } = await supabase.storage.from(ANEXOS_BUCKET).download(a.path);
+        blob = data || null;
+      }
+      if (blob && (await guardarNaExtensao(id, blob, a.name).catch(() => false))) {
+        naExt[id] = true;
+        feitos++;
+      }
+    }
+  }
+  // 2) reserva na nuvem
   for (const p of passos) {
     const lista = Array.isArray(p.anexos) ? p.anexos : [];
     if (!lista.some((a) => a.local_id && !a.path)) continue;
@@ -344,6 +424,22 @@ export async function garantirCopiasNaNuvem(passos: { id: string; anexos?: Estei
     if (mudou) await supabase.from("esteira_passos").update({ anexos: nova as any }).eq("id", p.id);
   }
   return feitos;
+}
+
+/** Quais anexos não estão guardados em lugar nenhum (nem extensão, nem navegador, nem nuvem). */
+export async function anexosPerdidos(anexos: EsteiraAnexo[]) {
+  const naExt = await temNaExtensao(anexos.map(idDoAnexo));
+  const out: string[] = [];
+  for (const a of anexos) {
+    if (naExt[idDoAnexo(a)] || a.path) continue;
+    const h: any = a.local_id ? await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null) : null;
+    if (!h) out.push(a.name);
+  }
+  return out;
+}
+
+export async function apagarDaExtensao(id: string) {
+  if (id) await pedirAnexoExtensao("apagar", { id }, 5000);
 }
 
 export async function removerAnexoDoStorage(path: string) {
