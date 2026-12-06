@@ -342,8 +342,8 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
 
   // Forçar hoje: quem está agendado para outro dia (na esteira escolhida, ou em todas) vai para a fila de hoje
   const [forcando, setForcando] = useState(false);
-  const forcarHoje = async (esteiraId: string) => {
-    const alvo = agendados.filter((a) => esteiraId === "todas" || a.esteira.id === esteiraId);
+  const forcarHoje = async (sel: string[]) => {
+    const alvo = agendados.filter((a) => !sel.length || sel.includes(a.esteira.id));
     if (!alvo.length) return;
     setForcando(true);
     const ids = alvo.map((a) => a.lead.id);
@@ -412,11 +412,21 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   };
 
   // Bloco do dia: rodar uma esteira por vez (ex.: 70% de manhã, 50% à tarde)
-  const [filtroEsteira, setFiltroEsteiraState] = useState<string>("todas");
+  // pode escolher VÁRIAS esteiras (um grupo): [] = todas
+  const [esteirasSel, setEsteirasSel] = useState<string[]>([]);
+  // "todas" | id de uma esteira | "grupo" (2 ou mais escolhidas)
+  const filtroEsteira = esteirasSel.length === 0 ? "todas" : esteirasSel.length === 1 ? esteirasSel[0] : "grupo";
+  const naSelecao = (esteiraId: string) => esteirasSel.length === 0 || esteirasSel.includes(esteiraId);
+  const nomesSel = esteirasSel.map((id) => esteiras.find((e) => e.id === id)?.nome).filter(Boolean).join(", ");
   // Momento (passo) dentro da esteira escolhida: "todos" ou o id do passo (ex.: D1 Manhã)
   const [filtroPasso, setFiltroPasso] = useState<string>("todos");
   const setFiltroEsteira = (v: string) => {
-    setFiltroEsteiraState(v);
+    setEsteirasSel(v === "todas" ? [] : [v]);
+    setFiltroPasso("todos");
+  };
+  // clicar numa esteira marca/desmarca ela no grupo
+  const alternarEsteira = (id: string) => {
+    setEsteirasSel((x) => (x.includes(id) ? x.filter((y) => y !== id) : [...x, id]));
     setFiltroPasso("todos");
   };
   const setFiltroEsteiraRef = useRef(setFiltroEsteira);
@@ -427,7 +437,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     (a) =>
       a.lead.esteira_ultimo_envio &&
       new Date(a.lead.esteira_ultimo_envio).getTime() >= inicioDeHoje() &&
-      (filtroEsteira === "todas" || a.esteira.id === filtroEsteira)
+      naSelecao(a.esteira.id)
   );
   const contagemPorEsteira = useMemo(() => {
     const c: Record<string, number> = {};
@@ -437,7 +447,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     });
     return c;
   }, [fila, estado]);
-  const filaDaEsteira = filtroEsteira === "todas" ? fila : fila.filter((i) => i.esteira.id === filtroEsteira);
+  const filaDaEsteira = filtroEsteira === "todas" ? fila : fila.filter((i) => naSelecao(i.esteira.id));
   // momentos (passos) da esteira escolhida que têm envio hoje, na ordem da esteira
   // posição do passo dentro da esteira (0 = D1, 1 = D2…)
   const posicaoDoPasso = (esteiraId: string, passoId: string) => passosDe(esteiraId).findIndex((p) => p.id === passoId);
@@ -445,12 +455,12 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   // ou, em "Todas as esteiras", por posição (1º dia, 2º dia…)
   const momentosDaEsteira = useMemo(() => {
     const pendente = (i: ItemFila) => estado[i.lead.id]?.s !== "enviado";
-    if (filtroEsteira === "todas") {
-      const max = Math.max(0, ...esteiras.map((e) => passosDe(e.id).length));
+    if (filtroEsteira === "todas" || filtroEsteira === "grupo") {
+      const max = Math.max(0, ...esteiras.filter((e) => naSelecao(e.id)).map((e) => passosDe(e.id).length));
       return Array.from({ length: max }, (_, k) => ({
         id: `idx:${k}`,
         nome: `D${k + 1}`,
-        n: fila.filter((i) => pendente(i) && posicaoDoPasso(i.esteira.id, i.passo.id) === k).length,
+        n: filaDaEsteira.filter((i) => pendente(i) && posicaoDoPasso(i.esteira.id, i.passo.id) === k).length,
       }));
     }
     return passosDe(filtroEsteira).map((p, k) => ({
@@ -510,10 +520,10 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const repetiveisHoje = useMemo(() => {
     const naFila = Object.entries(bloqueios).filter(([, motivo]) => !motivo.startsWith("mesmo número")).map(([id]) => id);
     const agendadosHoje = agendados
-      .filter((a: any) => (filtroEsteira === "todas" || a.esteira.id === filtroEsteira) && enviadoHoje(a.lead.esteira_ultimo_envio))
+      .filter((a: any) => naSelecao(a.esteira.id) && enviadoHoje(a.lead.esteira_ultimo_envio))
       .map((a: any) => a.lead.id as string);
     return { naFila, agendadosHoje, total: new Set([...naFila, ...agendadosHoje]).size };
-  }, [bloqueios, agendados, filtroEsteira]);
+  }, [bloqueios, agendados, esteirasSel]);
   const [repetindo, setRepetindo] = useState(false);
   const executarDeNovoHoje = async () => {
     const { naFila, agendadosHoje, total } = repetiveisHoje;
@@ -1769,16 +1779,17 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                         key={e.id}
                         type="button"
                         disabled={rodando}
-                        onClick={() => setFiltroEsteira(e.id)}
+                        onClick={() => alternarEsteira(e.id)}
                         title={`${contagemPorEsteira[e.id] || 0} para hoje · ${ag} agendado(s) para outros dias`}
-                        className={`text-xs font-semibold rounded-full px-3 py-1.5 transition-colors ${filtroEsteira === e.id ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
+                        className={`text-xs font-semibold rounded-full px-3 py-1.5 transition-colors ${esteirasSel.includes(e.id) ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
                       >
+                        {esteirasSel.includes(e.id) ? "✓ " : ""}
                         {e.nome} ({contagemPorEsteira[e.id] || 0})
                       </button>
                     );
                   })}
                   {(() => {
-                    const n = agendados.filter((a) => filtroEsteira === "todas" || a.esteira.id === filtroEsteira).length;
+                    const n = agendados.filter((a) => naSelecao(a.esteira.id)).length;
                     if (!n) return null;
                     return (
                       <Button
@@ -1786,7 +1797,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                         size="sm"
                         className="h-8 ml-auto"
                         disabled={rodando || forcando}
-                        onClick={() => forcarHoje(filtroEsteira)}
+                        onClick={() => forcarHoje(esteirasSel)}
                         title="Quem está agendado para outro dia nesta esteira passa a receber hoje (o passo em que está)"
                       >
                         {forcando ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Zap className="w-4 h-4 mr-1" />}
@@ -1827,7 +1838,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     <span className="text-3xl font-extrabold tabular-nums tracking-tight">{selecionados.length}</span>
                     <span className="text-sm text-muted-foreground">
                       de {filaAuto.length} mensage{filaAuto.length === 1 ? "m" : "ns"} prontas para hoje
-                      {filtroEsteira !== "todas" && <> · só <b className="text-foreground">{esteiras.find((e) => e.id === filtroEsteira)?.nome}</b></>}
+                      {filtroEsteira !== "todas" && <> · só <b className="text-foreground">{nomesSel}</b></>}
                       {filtroPasso !== "todos" && <> · só <b className="text-foreground">{momentosDaEsteira.find((m) => m.id === filtroPasso)?.nome}</b></>}
                     </span>
                     {Object.keys(bloqueios).length > 0 && (
@@ -1966,7 +1977,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     <Play className="w-4 h-4 mr-1.5" /> {jaRodouHoje && qtdAgora > 0 ? "Continuar" : "Enviar"} {qtdAgora > 0 ? Math.min(qtdAgora, selecionados.length) : selecionados.length}
                     {qtdAgora > 0 && selecionados.length > qtdAgora && <span className="ml-1 font-normal opacity-80">de {selecionados.length}</span>}
                     {filtroEsteira !== "todas" && (
-                      <span className="ml-1 font-normal opacity-90 max-w-[10rem] truncate">· só {esteiras.find((e) => e.id === filtroEsteira)?.nome}</span>
+                      <span className="ml-1 font-normal opacity-90 max-w-[12rem] truncate">· só {nomesSel}</span>
                     )}
                   </Button>
                   </>
