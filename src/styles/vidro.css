@@ -234,14 +234,48 @@ main h1 {
 }
 
 /* ---------- animações ---------- */
-/* troca de aba: a tela nova entra subindo e aparecendo */
+/* troca de aba: a tela nova entra deslizando da direita e os blocos dela aparecem em cascata */
 @keyframes troca-tela {
-  from { opacity: 0; transform: translateY(10px) scale(0.995); filter: blur(3px); }
+  from { opacity: 0; transform: translateX(28px) scale(0.985); filter: blur(6px); }
   to { opacity: 1; transform: none; filter: none; }
 }
-.troca-tela {
-  animation: troca-tela 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+@keyframes troca-bloco {
+  from { opacity: 0; transform: translateY(16px); }
+  to { opacity: 1; transform: none; }
 }
+@keyframes troca-faixa {
+  0% { transform: scaleX(0); opacity: 1; transform-origin: left; }
+  70% { transform: scaleX(1); opacity: 1; transform-origin: left; }
+  100% { transform: scaleX(1); opacity: 0; transform-origin: left; }
+}
+.troca-tela {
+  position: relative;
+  animation: troca-tela 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+/* faixa de luz âmbar que corre no topo a cada troca */
+.troca-tela::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: -10px;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #5db2ea, #f5a142, #ff7b54);
+  box-shadow: 0 0 12px rgba(245, 161, 66, 0.8);
+  pointer-events: none;
+  animation: troca-faixa 0.7s ease-out forwards;
+}
+/* cascata: os blocos da tela entram um depois do outro */
+.troca-tela > * > * {
+  animation: troca-bloco 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+.troca-tela > * > *:nth-child(1) { animation-delay: 0.06s; }
+.troca-tela > * > *:nth-child(2) { animation-delay: 0.12s; }
+.troca-tela > * > *:nth-child(3) { animation-delay: 0.18s; }
+.troca-tela > * > *:nth-child(4) { animation-delay: 0.24s; }
+.troca-tela > * > *:nth-child(5) { animation-delay: 0.30s; }
+.troca-tela > * > *:nth-child(n + 6) { animation-delay: 0.34s; }
 
 /* menu lateral: o item desliza, o ícone cresce e o fundo acende ao passar o mouse */
 [data-sidebar="menu-button"] {
@@ -293,6 +327,8 @@ main button:not([role="checkbox"]):not([role="switch"]):not(:disabled):active {
 
 @media (prefers-reduced-motion: reduce) {
   .troca-tela,
+  .troca-tela::before,
+  .troca-tela > * > *,
   [role="tab"][data-state="active"] {
     animation: none !important;
   }
