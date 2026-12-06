@@ -1,0 +1,94 @@
+// Abertura do Inmovya: a logo é "desenhada" por uma linha de luz (a casa e a espiral), ganha o preenchimento,
+// o nome sobe letra por letra e a tela se abre para o sistema. Uma vez por sessão (aba), ~2,6 s.
+import { useEffect, useState } from "react";
+
+// a logo como UMA linha só (mesmo desenho de /brand/marca-*.png), para animar o traço
+const TRACO =
+  "M43,104 L43,80 C43,70 50,64 59,64 C68,64 75,70 75,80 L75,100 C75,118 50,128 30,139 C16,147 7,157 4,168 C30,165 62,160 86,146 C106,134 115,116 115,96 L115,52 L60,6 L4,52 L4,98 C4,102 6,106 10,106 L73,106";
+
+const CHAVE = "inmovya_abertura_vista";
+const NOME = "Inmovya".split("");
+
+const CSS = `
+.spl-raiz{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;
+  background:radial-gradient(60rem 40rem at 15% -10%,#2d4fd6 0%,rgba(45,79,214,0) 60%),radial-gradient(50rem 40rem at 110% 30%,#0f8f7a 0%,rgba(15,143,122,0) 55%),linear-gradient(160deg,#0b1230,#070b1f);
+  animation:spl-sai .7s cubic-bezier(.7,0,.2,1) 2.05s forwards}
+.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(91,140,255,.55),rgba(42,209,163,.18) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 2s ease-out .2s forwards}
+.spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 2.05s cubic-bezier(.2,.7,.2,1) forwards}
+.spl-marca{position:relative;width:112px;height:160px}
+.spl-marca svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+.spl-traco{stroke-dasharray:1;stroke-dashoffset:1;animation:spl-desenha 1.15s cubic-bezier(.65,0,.35,1) .15s forwards,spl-some .45s ease-out 1.25s forwards}
+.spl-brilho{stroke-dasharray:.06 1;stroke-dashoffset:1.06;opacity:.95;animation:spl-cometa 1.15s cubic-bezier(.65,0,.35,1) .15s forwards}
+.spl-img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.96);animation:spl-preenche .45s ease-out 1.2s forwards}
+.spl-nome{display:flex;font-family:inherit;font-weight:800;font-size:34px;letter-spacing:-.03em;color:#eef3ff}
+.spl-nome span{display:inline-block;opacity:0;transform:translateY(14px);filter:blur(6px);animation:spl-letra .5s cubic-bezier(.2,.8,.2,1) forwards}
+.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9fb3e6;opacity:0;animation:spl-sub .6s ease-out 1.55s forwards}
+@keyframes spl-desenha{to{stroke-dashoffset:0}}
+@keyframes spl-cometa{0%{stroke-dashoffset:1.06;opacity:0}10%{opacity:1}90%{opacity:1}100%{stroke-dashoffset:.06;opacity:0}}
+@keyframes spl-some{to{opacity:0}}
+@keyframes spl-preenche{to{opacity:1;transform:scale(1)}}
+@keyframes spl-letra{to{opacity:1;transform:none;filter:blur(0)}}
+@keyframes spl-sub{to{opacity:1}}
+@keyframes spl-luz{0%{opacity:0;transform:scale(.6)}60%{opacity:1}100%{opacity:.75;transform:scale(1.15)}}
+@keyframes spl-respira{0%{transform:scale(.94)}100%{transform:scale(1)}}
+@keyframes spl-sai{to{opacity:0;transform:scale(1.04);filter:blur(4px);visibility:hidden}}
+@media (prefers-reduced-motion: reduce){
+  .spl-raiz{animation:spl-sai .4s ease 1s forwards}
+  .spl-traco,.spl-brilho{animation:none;stroke-dashoffset:0}
+  .spl-brilho{display:none}
+  .spl-img,.spl-nome span,.spl-sub,.spl-luz{animation:none;opacity:1;transform:none;filter:none}
+  .spl-centro{animation:none}
+}
+`;
+
+export function SplashInmovya() {
+  const [mostrar, setMostrar] = useState(() => {
+    try {
+      return !sessionStorage.getItem(CHAVE);
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    if (!mostrar) return;
+    try {
+      sessionStorage.setItem(CHAVE, "1");
+    } catch {
+      /* sem sessionStorage: mostra mesmo assim */
+    }
+    const t = window.setTimeout(() => setMostrar(false), 2800);
+    return () => window.clearTimeout(t);
+  }, [mostrar]);
+
+  if (!mostrar) return null;
+  return (
+    <div className="spl-raiz" role="presentation" aria-hidden="true" onClick={() => setMostrar(false)}>
+      <style>{CSS}</style>
+      <div className="spl-luz" />
+      <div className="spl-centro">
+        <div className="spl-marca">
+          <svg viewBox="0 0 121 173" fill="none">
+            <defs>
+              <linearGradient id="spl-grad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stopColor="#9cc4ff" />
+                <stop offset="1" stopColor="#2ad1a3" />
+              </linearGradient>
+            </defs>
+            <path className="spl-traco" d={TRACO} pathLength={1} stroke="url(#spl-grad)" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
+            <path className="spl-brilho" d={TRACO} pathLength={1} stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 6px #9cc4ff)" }} />
+          </svg>
+          <img className="spl-img" src="/brand/marca-branca.png" alt="" />
+        </div>
+        <div className="spl-nome">
+          {NOME.map((l, i) => (
+            <span key={i} style={{ animationDelay: `${1.25 + i * 0.045}s` }}>
+              {l}
+            </span>
+          ))}
+        </div>
+        <div className="spl-sub">Vendas imobiliárias</div>
+      </div>
+    </div>
+  );
+}

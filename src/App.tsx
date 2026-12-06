@@ -15,6 +15,7 @@ import { TaskNotificationPoller } from "./components/TaskNotificationPoller";
 import { NewLeadNotifier } from "./components/NewLeadNotifier";
 import { PrimeiroContatoRunner } from "./components/PrimeiroContatoRunner";
 import { ConferenciaRunner } from "./components/ConferenciaRunner";
+import { SplashInmovya } from "./components/SplashInmovya";
 
 
 const queryClient = new QueryClient();
@@ -26,6 +27,7 @@ const App = () => (
       <NotificationsProvider>
         <TooltipProvider>
           <LeadsProvider>
+              <SplashInmovya />
               <Toaster />
               <Sonner />
               <TaskNotificationPoller />
