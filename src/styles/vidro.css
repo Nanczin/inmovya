@@ -34,10 +34,10 @@
   --vidro-brilho: inset 0 1px 0 0 hsl(0 0% 100% / 0.07);
   --vidro-sombra: 0 14px 40px -16px hsl(0 0% 0% / 0.65), 0 2px 8px -2px hsl(0 0% 0% / 0.35);
   --vidro-fundo:
-    radial-gradient(44rem 34rem at 6% 0%, hsl(224 90% 45% / 0.42), transparent 62%),
-    radial-gradient(38rem 30rem at 98% 10%, hsl(165 80% 35% / 0.32), transparent 60%),
-    radial-gradient(42rem 36rem at 80% 100%, hsl(268 75% 45% / 0.34), transparent 62%),
-    radial-gradient(30rem 26rem at 15% 95%, hsl(200 90% 40% / 0.28), transparent 60%),
+    radial-gradient(46rem 36rem at 10% 2%, hsl(224 95% 50% / 0.55), transparent 64%),
+    radial-gradient(40rem 32rem at 96% 8%, hsl(165 85% 38% / 0.42), transparent 62%),
+    radial-gradient(46rem 38rem at 80% 100%, hsl(270 80% 50% / 0.48), transparent 64%),
+    radial-gradient(34rem 28rem at 18% 96%, hsl(198 95% 45% / 0.38), transparent 62%),
     linear-gradient(160deg, hsl(226 50% 7%), hsl(232 45% 5%));
 }
 
