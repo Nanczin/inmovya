@@ -7,131 +7,129 @@ All colors MUST be HSL.
 */
 
 @layer base {
-  /* Inmovya — preto, branco e verde-limão. */
+  /* Inmovya — azul #013459 + âmbar complementar + céu. */
   :root {
-    --background: 0 0% 98%;
-    --foreground: 0 0% 7%;
+    /* base #013459 (azul-petróleo) + complementar âmbar (#F5A142) + céu (#5DB2EA) */
+    --background: 206 50% 96%;
+    --foreground: 206 85% 12%;
 
     --card: 0 0% 100%;
-    --card-foreground: 0 0% 7%;
+    --card-foreground: 206 85% 12%;
 
     --popover: 0 0% 100%;
-    --popover-foreground: 0 0% 7%;
+    --popover-foreground: 206 85% 12%;
 
-    /* claro: preto é o principal, verde-limão o destaque */
-    --primary: 0 0% 7%;
+    --primary: 205 98% 18%;
     --primary-foreground: 0 0% 100%;
-    --primary-glow: 0 0% 22%;
+    --primary-glow: 204 80% 38%;
 
-    --secondary: 0 0% 95%;
-    --secondary-foreground: 0 0% 10%;
+    --secondary: 206 45% 92%;
+    --secondary-foreground: 206 85% 16%;
 
-    --muted: 0 0% 95.5%;
-    --muted-foreground: 0 0% 38%;
+    --muted: 206 40% 93%;
+    --muted-foreground: 206 22% 38%;
 
-    --accent: 76 94% 52%;
-    --accent-foreground: 0 0% 5%;
-    --accent-glow: 76 100% 62%;
+    --accent: 32 90% 58%;
+    --accent-foreground: 206 85% 12%;
+    --accent-glow: 38 95% 66%;
 
-    /* botões e destaques em verde-limão com texto preto (texto verde em fundo branco usa um tom escuro, abaixo) */
-    --success: 76 94% 50%;
-    --success-foreground: 0 0% 5%;
+    /* botões de ação em âmbar com texto azul-escuro */
+    --success: 32 90% 58%;
+    --success-foreground: 206 85% 12%;
 
-    --warning: 32 95% 44%;
+    --warning: 24 90% 50%;
     --warning-foreground: 0 0% 100%;
 
-    --destructive: 0 72% 50%;
+    --destructive: 2 75% 52%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 0 0% 89%;
-    --input: 0 0% 86%;
-    --ring: 84 85% 40%;
+    --border: 206 30% 86%;
+    --input: 206 28% 82%;
+    --ring: 204 77% 50%;
 
     --gradient-primary: linear-gradient(135deg, hsl(var(--primary)), hsl(var(--primary-glow)));
     --gradient-accent: linear-gradient(135deg, hsl(var(--accent)), hsl(var(--accent-glow)));
-    --gradient-hero: linear-gradient(135deg, hsl(0 0% 6%), hsl(0 0% 16%));
-    --gradient-card: linear-gradient(145deg, hsl(0 0% 100%), hsl(0 0% 97%));
+    --gradient-hero: linear-gradient(135deg, hsl(205 98% 14%), hsl(204 80% 34%));
+    --gradient-card: linear-gradient(145deg, hsl(0 0% 100%), hsl(206 50% 97%));
 
-    --shadow-elegant: 0 12px 32px -14px hsl(0 0% 0% / 0.22);
-    --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.05), 0 6px 18px -8px hsl(0 0% 0% / 0.12);
-    --shadow-glow: 0 0 40px hsl(var(--accent) / 0.30);
+    --shadow-elegant: 0 12px 32px -14px hsl(205 98% 18% / 0.3);
+    --shadow-card: 0 1px 2px hsl(205 98% 18% / 0.06), 0 6px 18px -8px hsl(205 98% 18% / 0.14);
+    --shadow-glow: 0 0 40px hsl(var(--accent) / 0.3);
 
     --transition-smooth: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
     --transition-bounce: all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 
-    --radius: 0.85rem;
+    --radius: 0.9rem;
 
-    /* menu lateral: preto nos dois temas, item ativo em verde-limão */
-    --sidebar-background: 0 0% 4%;
-    --sidebar-foreground: 0 0% 68%;
-    --sidebar-primary: 76 94% 57%;
-    --sidebar-primary-foreground: 0 0% 4%;
-    --sidebar-accent: 0 0% 12%;
+    /* menu lateral: #013459 nos dois temas, item ativo em âmbar */
+    --sidebar-background: 205 98% 14%;
+    --sidebar-foreground: 205 40% 80%;
+    --sidebar-primary: 32 90% 60%;
+    --sidebar-primary-foreground: 206 85% 10%;
+    --sidebar-accent: 205 75% 22%;
     --sidebar-accent-foreground: 0 0% 100%;
-    --sidebar-border: 0 0% 12%;
-    --sidebar-ring: 76 94% 57%;
+    --sidebar-border: 205 70% 20%;
+    --sidebar-ring: 32 90% 60%;
 
-    /* séries dos gráficos */
-    --chart-1: 0 0% 10%;
-    --chart-2: 80 85% 42%;
-    --chart-3: 32 95% 48%;
-    --chart-4: 0 0% 55%;
-    --chart-5: 160 60% 38%;
-    --chart-muted: 0 0% 82%;
+    --chart-1: 205 98% 22%;
+    --chart-2: 32 90% 55%;
+    --chart-3: 204 77% 55%;
+    --chart-4: 12 80% 60%;
+    --chart-5: 170 55% 40%;
+    --chart-muted: 206 25% 80%;
   }
 
   .dark {
-    --background: 0 0% 4%;
-    --foreground: 0 0% 96%;
+    --background: 206 90% 7%;
+    --foreground: 205 40% 94%;
 
-    --card: 0 0% 8%;
-    --card-foreground: 0 0% 96%;
+    --card: 205 80% 12%;
+    --card-foreground: 205 40% 94%;
 
-    --popover: 0 0% 9%;
-    --popover-foreground: 0 0% 96%;
+    --popover: 205 85% 11%;
+    --popover-foreground: 205 40% 94%;
 
-    /* escuro: verde-limão é o principal */
-    --primary: 76 94% 57%;
-    --primary-foreground: 0 0% 4%;
-    --primary-glow: 76 100% 70%;
+    --primary: 32 92% 60%;
+    --primary-foreground: 206 90% 9%;
+    --primary-glow: 38 96% 68%;
 
-    --secondary: 0 0% 13%;
-    --secondary-foreground: 0 0% 96%;
+    --secondary: 205 70% 16%;
+    --secondary-foreground: 205 40% 94%;
 
-    --muted: 0 0% 12%;
-    --muted-foreground: 0 0% 62%;
+    --muted: 205 65% 15%;
+    --muted-foreground: 205 25% 68%;
 
-    --accent: 76 94% 57%;
-    --accent-foreground: 0 0% 4%;
-    --accent-glow: 76 100% 70%;
+    --accent: 204 77% 64%;
+    --accent-foreground: 206 90% 9%;
+    --accent-glow: 200 85% 74%;
 
-    --success: 76 94% 57%;
-    --success-foreground: 0 0% 4%;
+    --success: 32 92% 60%;
+    --success-foreground: 206 90% 9%;
 
-    --warning: 36 95% 58%;
-    --warning-foreground: 0 0% 4%;
+    --warning: 28 95% 60%;
+    --warning-foreground: 206 90% 9%;
 
-    --destructive: 0 75% 60%;
+    --destructive: 2 80% 62%;
     --destructive-foreground: 0 0% 100%;
 
-    --border: 0 0% 16%;
-    --input: 0 0% 19%;
-    --ring: 76 94% 57%;
+    --border: 205 50% 20%;
+    --input: 205 50% 23%;
+    --ring: 32 92% 60%;
 
-    --gradient-card: linear-gradient(145deg, hsl(0 0% 9%), hsl(0 0% 7%));
-    --shadow-card: 0 1px 2px hsl(0 0% 0% / 0.4), 0 8px 24px -12px hsl(0 0% 0% / 0.6);
+    --gradient-card: linear-gradient(145deg, hsl(205 80% 13%), hsl(205 85% 10%));
+    --shadow-card: 0 1px 2px hsl(206 90% 3% / 0.4), 0 8px 24px -12px hsl(206 90% 3% / 0.6);
 
-    --sidebar-background: 0 0% 3%;
-    --sidebar-foreground: 0 0% 66%;
-    --sidebar-accent: 0 0% 11%;
-    --sidebar-border: 0 0% 11%;
+    --sidebar-background: 206 92% 8%;
+    --sidebar-foreground: 205 30% 74%;
+    --sidebar-accent: 205 75% 16%;
+    --sidebar-border: 205 70% 14%;
 
-    --chart-1: 76 94% 57%;
-    --chart-2: 0 0% 92%;
-    --chart-3: 36 95% 58%;
-    --chart-4: 0 0% 50%;
-    --chart-5: 160 60% 50%;
-    --chart-muted: 0 0% 28%;
+    --chart-1: 32 92% 60%;
+    --chart-2: 204 77% 64%;
+    --chart-3: 12 85% 64%;
+    --chart-4: 205 30% 55%;
+    --chart-5: 170 55% 50%;
+    --chart-muted: 205 40% 25%;
   }
 }
 

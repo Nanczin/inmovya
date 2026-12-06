@@ -11,10 +11,10 @@ const NOME = "Inmovya".split("");
 
 const CSS = `
 .spl-raiz{position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;overflow:hidden;
-  background:radial-gradient(50rem 36rem at 0% 0%,rgba(197,248,42,.14),rgba(197,248,42,0) 60%),radial-gradient(44rem 34rem at 100% 100%,rgba(197,248,42,.08),rgba(197,248,42,0) 60%),#0a0a0a;
+  background:radial-gradient(50rem 36rem at 0% 0%,rgba(1,80,140,.85),rgba(1,80,140,0) 62%),radial-gradient(44rem 34rem at 100% 100%,rgba(245,161,66,.20),rgba(245,161,66,0) 60%),linear-gradient(160deg,#013459,#011a2e);
 }
 .spl-raiz.spl-saindo{animation:spl-sai .7s cubic-bezier(.7,0,.2,1) forwards}
-.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(197,248,42,.35),rgba(197,248,42,.08) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 1.5s ease-out .1s forwards}
+.spl-luz{position:absolute;width:46vmin;height:46vmin;border-radius:50%;background:radial-gradient(circle,rgba(93,178,234,.45),rgba(245,161,66,.12) 45%,transparent 70%);filter:blur(30px);opacity:0;animation:spl-luz 1.5s ease-out .1s forwards}
 .spl-centro{position:relative;display:flex;flex-direction:column;align-items:center;gap:22px;animation:spl-respira 1.6s cubic-bezier(.2,.7,.2,1) forwards}
 .spl-marca{position:relative;width:112px;height:160px}
 .spl-marca svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
@@ -23,7 +23,7 @@ const CSS = `
 .spl-img{position:absolute;inset:0;width:100%;height:100%;opacity:0;transform:scale(.96);animation:spl-preenche .4s ease-out .95s forwards}
 .spl-nome{display:flex;font-family:inherit;font-weight:800;font-size:34px;letter-spacing:-.03em;color:#ffffff}
 .spl-nome span{display:inline-block;opacity:0;transform:translateY(14px);filter:blur(6px);animation:spl-letra .5s cubic-bezier(.2,.8,.2,1) forwards}
-.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9a9a9a;opacity:0;animation:spl-sub .5s ease-out 1.2s forwards}
+.spl-sub{font-family:inherit;font-size:12px;letter-spacing:.32em;text-transform:uppercase;color:#9cc3e0;opacity:0;animation:spl-sub .5s ease-out 1.2s forwards}
 @keyframes spl-desenha{to{stroke-dashoffset:0}}
 @keyframes spl-cometa{0%{stroke-dashoffset:1.06;opacity:0}10%{opacity:1}90%{opacity:1}100%{stroke-dashoffset:.06;opacity:0}}
 @keyframes spl-some{to{opacity:0}}
@@ -98,12 +98,12 @@ export function SplashInmovya() {
           <svg viewBox="0 0 121 173" fill="none">
             <defs>
               <linearGradient id="spl-grad" x1="0" y1="0" x2="1" y2="1">
-                <stop offset="0" stopColor="#ffffff" />
-                <stop offset="1" stopColor="#c5f82a" />
+                <stop offset="0" stopColor="#9fd3f7" />
+                <stop offset="1" stopColor="#f5a142" />
               </linearGradient>
             </defs>
             <path className="spl-traco" d={TRACO} pathLength={1} stroke="url(#spl-grad)" strokeWidth="11" strokeLinecap="round" strokeLinejoin="round" />
-            <path className="spl-brilho" d={TRACO} pathLength={1} stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 6px #c5f82a)" }} />
+            <path className="spl-brilho" d={TRACO} pathLength={1} stroke="#ffffff" strokeWidth="13" strokeLinecap="round" strokeLinejoin="round" style={{ filter: "drop-shadow(0 0 6px #f5a142)" }} />
           </svg>
           <img className="spl-img" src="/brand/marca-branca.png" alt="" />
         </div>

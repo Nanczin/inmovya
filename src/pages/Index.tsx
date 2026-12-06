@@ -127,7 +127,7 @@ const Index = () => {
   // Show loading or auth check
   // carregando: a abertura animada (SplashInmovya) cobre a tela; aqui só o fundo escuro dela
   if (loading) {
-    return <div className="min-h-screen" style={{ background: "#0a0a0a" }} />;
+    return <div className="min-h-screen" style={{ background: "linear-gradient(160deg,#013459,#011a2e)" }} />;
   }
 
   // Show login prompt if not authenticated
