@@ -152,6 +152,14 @@ header.sticky,
   box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.3), 0 6px 16px -8px hsl(var(--accent) / 0.6);
 }
 
+/* no claro, verde-limão como TEXTO fica ilegível no branco: usa um verde escuro */
+:root:not(.dark) .text-success,
+:root:not(.dark) .text-accent,
+:root:not(.dark) .text-green-600,
+:root:not(.dark) .text-emerald-600 {
+  color: hsl(88 75% 28%) !important;
+}
+
 /* tabelas */
 thead,
 thead tr {

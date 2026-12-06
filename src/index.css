@@ -33,9 +33,9 @@ All colors MUST be HSL.
     --accent-foreground: 0 0% 5%;
     --accent-glow: 76 100% 62%;
 
-    /* verde-limão escurecido para texto em fundo branco (legível) */
-    --success: 88 75% 30%;
-    --success-foreground: 0 0% 100%;
+    /* botões e destaques em verde-limão com texto preto (texto verde em fundo branco usa um tom escuro, abaixo) */
+    --success: 76 94% 50%;
+    --success-foreground: 0 0% 5%;
 
     --warning: 32 95% 44%;
     --warning-foreground: 0 0% 100%;
