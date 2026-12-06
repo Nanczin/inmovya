@@ -41,6 +41,7 @@ import {
   anexosPrecisandoLiberar,
   prepararAnexosParaEnvio,
   removerAnexoDoStorage,
+  garantirCopiasNaNuvem,
   tamanhoLegivel,
   avancarLead,
   checarExtensao,
@@ -260,6 +261,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const [parada, setParada] = useState<ParadaSelecionada>(null); // bolinha aberta
   const [configAberta, setConfigAberta] = useState(false); // painel de configurações da esteira
 
+  const copiasConferidasRef = useRef(false);
   const carregar = useCallback(async () => {
     setCarregando(true);
     const [{ data: e, error: e1 }, { data: p, error: e2 }] = await Promise.all([
@@ -273,6 +275,18 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       setSemTabelas(false);
       setEsteiras((e as Esteira[]) || []);
       setPassos((p as EsteiraPasso[]) || []);
+      // anexos que só estão no navegador ganham uma cópia na nuvem (uma vez por abertura)
+      if (!copiasConferidasRef.current) {
+        copiasConferidasRef.current = true;
+        garantirCopiasNaNuvem((p as EsteiraPasso[]) || [])
+          .then(async (n) => {
+            if (n > 0) {
+              const { data: p2 } = await supabase.from("esteira_passos").select("*").order("ordem");
+              if (p2) setPassos(p2 as EsteiraPasso[]);
+            }
+          })
+          .catch(() => {});
+      }
     }
     setCarregando(false);
   }, []);

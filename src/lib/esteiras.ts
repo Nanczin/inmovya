@@ -41,11 +41,11 @@ export interface EsteiraPasso {
 }
 
 // ---------- Anexos (PDF, vídeo, imagem, áudio, documentos...) ----------
-// Os arquivos ficam NO COMPUTADOR (não ocupam o banco do Inmovya).
-// No banco fica só o nome; o "atalho" para o arquivo fica guardado neste navegador (Chrome/Edge).
+// Os arquivos ficam no navegador (Chrome/Edge) E com uma cópia na nuvem do Inmovya (Storage, fora do banco).
+// O envio usa a cópia do navegador; se ela sumir (o Chrome às vezes apaga), baixa a da nuvem e guarda de novo.
 export interface EsteiraAnexo {
   local_id?: string; // atalho do arquivo guardado neste computador
-  path?: string; // (antigo) arquivo no Storage
+  path?: string; // cópia na nuvem (Storage), usada se o arquivo sumir do navegador
   name: string;
   type: string;
   size: number;
@@ -124,12 +124,38 @@ export function escolherArquivos(accept = TIPOS_ANEXO_ACEITOS): Promise<File[]> 
   });
 }
 
-/** Guarda a cópia do arquivo neste navegador e devolve o anexo. */
+/** Pede ao Chrome para não apagar os arquivos guardados (armazenamento persistente). */
+export function pedirArmazenamentoPersistente() {
+  try {
+    (navigator as any).storage?.persist?.().catch(() => {});
+  } catch {
+    /* ignora */
+  }
+}
+
+/** Sobe uma cópia do arquivo para a nuvem do Inmovya e devolve o caminho (ou null se não der). */
+export async function subirCopiaNaNuvem(blob: Blob, local_id: string, nome: string): Promise<string | null> {
+  try {
+    const { data } = await supabase.auth.getSession();
+    const uid = data?.session?.user?.id;
+    if (!uid) return null;
+    const seguro = String(nome || "arquivo").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^A-Za-z0-9._-]+/g, "_").slice(-80);
+    const path = `${uid}/${local_id}/${seguro}`;
+    const { error } = await supabase.storage.from(ANEXOS_BUCKET).upload(path, blob, { upsert: true, contentType: blob.type || "application/octet-stream" });
+    return error ? null : path;
+  } catch {
+    return null;
+  }
+}
+
+/** Guarda a cópia do arquivo neste navegador (e na nuvem) e devolve o anexo. */
 export async function guardarArquivoNoNavegador(f: File): Promise<EsteiraAnexo> {
   if (f.size > ANEXO_MAX_MB * 1024 * 1024) throw new Error(`${f.name} tem mais de ${ANEXO_MAX_MB} MB.`);
+  pedirArmazenamentoPersistente();
   const local_id = crypto.randomUUID();
   await idb("readwrite", (st) => st.put(f, local_id));
-  return { local_id, name: f.name, type: f.type || "application/octet-stream", size: f.size };
+  const path = await subirCopiaNaNuvem(f, local_id, f.name);
+  return { local_id, ...(path ? { path } : {}), name: f.name, type: f.type || "application/octet-stream", size: f.size };
 }
 
 /** O que está guardado pode ser a cópia (File/Blob) ou o atalho antigo para o arquivo (FileSystemFileHandle). */
@@ -159,8 +185,10 @@ export async function escolherArquivosDoComputador(): Promise<EsteiraAnexo[]> {
     const f: File = await h.getFile();
     if (f.size > ANEXO_MAX_MB * 1024 * 1024) throw new Error(`${f.name} tem mais de ${ANEXO_MAX_MB} MB.`);
     const local_id = crypto.randomUUID();
-    await idb("readwrite", (st) => st.put(h, local_id));
-    out.push({ local_id, name: f.name, type: f.type || "application/octet-stream", size: f.size });
+    // guarda a cópia do arquivo (não o atalho): não precisa pedir permissão depois
+    await idb("readwrite", (st) => st.put(f, local_id));
+    const path = await subirCopiaNaNuvem(f, local_id, f.name);
+    out.push({ local_id, ...(path ? { path } : {}), name: f.name, type: f.type || "application/octet-stream", size: f.size });
   }
   return out;
 }
@@ -197,10 +225,11 @@ export async function liberarArquivosLocais(anexos: EsteiraAnexo[]) {
     if (!a.local_id) continue;
     const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
     if (!h) {
-      faltando.push(a.name);
+      if (!a.path) faltando.push(a.name); // com cópia na nuvem, o envio baixa de lá
       continue;
     }
     if (ehCopia(h)) continue; // cópia guardada: não precisa de permissão
+    if (a.path && (await h.queryPermission?.({ mode: "read" }).catch(() => "prompt")) !== "granted") continue; // usa a da nuvem
     let p = await h.queryPermission?.({ mode: "read" });
     if (p !== "granted") p = await h.requestPermission?.({ mode: "read" });
     if (p !== "granted") {
@@ -222,7 +251,7 @@ export async function liberarArquivosLocais(anexos: EsteiraAnexo[]) {
 export async function anexosPrecisandoLiberar(anexos?: EsteiraAnexo[] | null) {
   const faltam: string[] = [];
   for (const a of Array.isArray(anexos) ? anexos : []) {
-    if (!a.local_id) continue;
+    if (!a.local_id || a.path) continue; // tem cópia na nuvem: não precisa liberar nada
     const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
     if (!h || ehCopia(h)) continue;
     const p = await h.queryPermission?.({ mode: "read" }).catch(() => "prompt");
@@ -248,16 +277,24 @@ export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, le
     let blob: Blob | null = null;
     if (a.local_id) {
       const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
-      if (!h) throw new Error(`O arquivo ${a.name} não está neste computador. Anexe de novo na esteira.`);
-      try {
-        blob = ehCopia(h) ? h : await h.getFile();
-      } catch {
-        throw new Error(`Não consegui abrir ${a.name} (foi movido, apagado ou sem permissão).`);
+      if (h) {
+        try {
+          blob = ehCopia(h) ? h : await h.getFile();
+        } catch {
+          blob = null;
+        }
       }
-    } else if (a.path) {
+    }
+    if (!blob && a.path) {
+      // sumiu do navegador (ou sem permissão): baixa a cópia da nuvem e guarda de novo aqui
       const { data, error } = await supabase.storage.from(ANEXOS_BUCKET).download(a.path);
-      if (error || !data) throw new Error(`Não foi possível baixar o anexo ${a.name}.`);
-      blob = data;
+      if (!error && data) {
+        blob = data;
+        if (a.local_id) await idb("readwrite", (st) => st.put(data, a.local_id!)).catch(() => {});
+      }
+    }
+    if (!blob && (a.local_id || a.path)) {
+      throw new Error(`O arquivo ${a.name} não está neste computador nem na nuvem. Anexe de novo na esteira.`);
     }
     if (!blob) continue;
     // JFIF (e .jpe/.pjpeg) é JPG com outro nome: o WhatsApp só manda como foto se vier como image/jpeg e .jpg
@@ -274,6 +311,39 @@ export async function prepararAnexosParaEnvio(anexos?: EsteiraAnexo[] | null, le
     out.push({ id: a.local_id || a.path || a.name, name: nomeEnvio, type: tipo, size: a.size, data, useCaption, caption, messageIndex });
   }
   return out;
+}
+
+/**
+ * Anexos antigos (só no navegador): sobe uma cópia para a nuvem e grava o caminho no passo.
+ * Roda sozinho ao abrir as Esteiras; devolve quantos anexos ganharam cópia.
+ */
+export async function garantirCopiasNaNuvem(passos: { id: string; anexos?: EsteiraAnexo[] | null }[]) {
+  pedirArmazenamentoPersistente();
+  let feitos = 0;
+  for (const p of passos) {
+    const lista = Array.isArray(p.anexos) ? p.anexos : [];
+    if (!lista.some((a) => a.local_id && !a.path)) continue;
+    let mudou = false;
+    const nova: EsteiraAnexo[] = [];
+    for (const a of lista) {
+      if (!a.local_id || a.path) {
+        nova.push(a);
+        continue;
+      }
+      const h: any = await idb("readonly", (st) => st.get(a.local_id!)).catch(() => null);
+      let blob: Blob | null = null;
+      if (h && ehCopia(h)) blob = h;
+      else if (h && (await h.queryPermission?.({ mode: "read" }).catch(() => "prompt")) === "granted") blob = await h.getFile().catch(() => null);
+      const path = blob ? await subirCopiaNaNuvem(blob, a.local_id, a.name) : null;
+      if (path) {
+        nova.push({ ...a, path });
+        mudou = true;
+        feitos++;
+      } else nova.push(a);
+    }
+    if (mudou) await supabase.from("esteira_passos").update({ anexos: nova as any }).eq("id", p.id);
+  }
+  return feitos;
 }
 
 export async function removerAnexoDoStorage(path: string) {
