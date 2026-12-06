@@ -257,7 +257,10 @@ const Index = () => {
                   </div>
                 }
               >
-                {renderModule()}
+                {/* key = tela atual: a cada troca de aba a tela entra com animação */}
+                <div key={activeModule} className="troca-tela">
+                  {renderModule()}
+                </div>
               </Suspense>
             </div>
           </main>

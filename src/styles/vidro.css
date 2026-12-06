@@ -233,6 +233,77 @@ main h1 {
   letter-spacing: -0.02em;
 }
 
+/* ---------- animações ---------- */
+/* troca de aba: a tela nova entra subindo e aparecendo */
+@keyframes troca-tela {
+  from { opacity: 0; transform: translateY(10px) scale(0.995); filter: blur(3px); }
+  to { opacity: 1; transform: none; filter: none; }
+}
+.troca-tela {
+  animation: troca-tela 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+/* menu lateral: o item desliza, o ícone cresce e o fundo acende ao passar o mouse */
+[data-sidebar="menu-button"] {
+  transition: transform 0.2s ease, background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease !important;
+}
+[data-sidebar="menu-button"] svg {
+  transition: transform 0.25s cubic-bezier(0.3, 1.6, 0.5, 1), color 0.2s ease;
+}
+[data-sidebar="menu-button"]:hover {
+  transform: translateX(4px);
+  background-color: hsl(0 0% 100% / 0.12) !important;
+  box-shadow: inset 0 1px 0 hsl(0 0% 100% / 0.15);
+}
+[data-sidebar="menu-button"]:hover svg {
+  transform: scale(1.18) rotate(-6deg);
+  color: hsl(32 90% 66%);
+}
+[data-sidebar="menu-button"]:active {
+  transform: translateX(4px) scale(0.98);
+}
+
+/* abas dentro das telas (Esteiras / 1º contato…, Ligar / Listas…) */
+[role="tab"],
+[aria-pressed] {
+  transition: transform 0.18s ease, background-color 0.2s ease, color 0.2s ease, box-shadow 0.2s ease;
+}
+[role="tab"]:hover,
+[aria-pressed]:hover {
+  transform: translateY(-1px);
+}
+[role="tab"][data-state="active"] {
+  animation: aba-ativa 0.3s ease-out;
+}
+@keyframes aba-ativa {
+  from { transform: scale(0.94); }
+  to { transform: none; }
+}
+
+/* botões: leve subida ao passar e "afundam" ao clicar */
+main button:not([role="checkbox"]):not([role="switch"]):not([role="tab"]) {
+  transition: transform 0.15s ease, box-shadow 0.2s ease, background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
+}
+main button:not([role="checkbox"]):not([role="switch"]):not(:disabled):hover {
+  transform: translateY(-1px);
+}
+main button:not([role="checkbox"]):not([role="switch"]):not(:disabled):active {
+  transform: translateY(0) scale(0.97);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .troca-tela,
+  [role="tab"][data-state="active"] {
+    animation: none !important;
+  }
+  [data-sidebar="menu-button"]:hover,
+  [data-sidebar="menu-button"]:hover svg,
+  main button:hover,
+  [role="tab"]:hover {
+    transform: none !important;
+  }
+}
+
 /* tabelas */
 thead,
 thead tr {
