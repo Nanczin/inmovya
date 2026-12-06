@@ -16,11 +16,12 @@
   --v-reflexo: 0.55;
   --v-grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.05 0 0 0 0 0.2 0 0 0 0 0.35 0 0 0 .05 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --v-fundo:
-    radial-gradient(44rem 32rem at 0% 0%, hsl(204 77% 64% / 0.40), transparent 62%),
-    radial-gradient(38rem 30rem at 100% 0%, hsl(205 98% 30% / 0.22), transparent 62%),
-    radial-gradient(40rem 32rem at 90% 100%, hsl(32 90% 60% / 0.28), transparent 62%),
-    radial-gradient(30rem 24rem at 15% 100%, hsl(200 80% 70% / 0.30), transparent 62%),
-    linear-gradient(160deg, hsl(206 55% 96%), hsl(206 45% 92%));
+    radial-gradient(46rem 34rem at 0% 0%, hsl(204 85% 60% / 0.55), transparent 62%),
+    radial-gradient(40rem 32rem at 100% 0%, hsl(205 98% 32% / 0.30), transparent 62%),
+    radial-gradient(44rem 34rem at 92% 100%, hsl(30 95% 58% / 0.42), transparent 62%),
+    radial-gradient(34rem 26rem at 12% 100%, hsl(190 85% 60% / 0.40), transparent 62%),
+    radial-gradient(26rem 20rem at 55% 45%, hsl(340 85% 75% / 0.16), transparent 62%),
+    linear-gradient(160deg, hsl(206 60% 95%), hsl(210 50% 90%));
 }
 
 .dark {
@@ -34,9 +35,9 @@
   --v-reflexo: 0.07;
   --v-grao: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 0 0 0 .045 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
   --v-fundo:
-    radial-gradient(46rem 34rem at 0% 0%, hsl(205 98% 30% / 0.75), transparent 62%),
-    radial-gradient(40rem 30rem at 100% 10%, hsl(204 77% 45% / 0.35), transparent 62%),
-    radial-gradient(42rem 34rem at 85% 100%, hsl(32 90% 55% / 0.22), transparent 62%),
+    radial-gradient(46rem 34rem at 0% 0%, hsl(205 98% 34% / 0.85), transparent 62%),
+    radial-gradient(40rem 30rem at 100% 10%, hsl(200 85% 48% / 0.45), transparent 62%),
+    radial-gradient(42rem 34rem at 85% 100%, hsl(30 95% 55% / 0.34), transparent 62%),
     radial-gradient(32rem 26rem at 10% 100%, hsl(205 98% 22% / 0.6), transparent 62%),
     linear-gradient(160deg, hsl(205 98% 11%), hsl(206 92% 6%));
 }
@@ -201,6 +202,26 @@ header.sticky:not(.vidro-barra),
 :root:not(.dark) .text-success,
 :root:not(.dark) .text-accent {
   color: hsl(28 85% 34%) !important;
+}
+
+/* vida: cartões levantam de leve ao passar o mouse (só transform: barato) */
+main .bg-card {
+  transition: transform .18s ease, box-shadow .18s ease;
+}
+main .bg-card:hover {
+  transform: translateY(-1px);
+}
+main .bg-card .bg-card:hover {
+  transform: none;
+}
+/* item ativo do menu com brilho âmbar */
+[data-sidebar="menu-button"][data-active="true"] {
+  background: linear-gradient(90deg, hsl(32 90% 60% / 0.22), hsl(32 90% 60% / 0.04)) !important;
+  color: #fff !important;
+}
+/* títulos das telas com mais presença */
+main h1 {
+  letter-spacing: -0.02em;
 }
 
 /* tabelas */

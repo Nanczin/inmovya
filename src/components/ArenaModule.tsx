@@ -5,7 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { DefinirMetasDialog } from "@/components/arena/DefinirMetasDialog";
 import { useLeads } from "@/context/LeadsContext";
-import { Flame, Lock, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
+import { Flame, Lock, MessageCircle, Phone, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
 
 // ARENA SPARTANA — transforma as métricas do dia a dia em jogo: XP, nível, missões do dia, sequência,
 // metas do mês com o ritmo necessário e conquistas. Dados: ligações (Oferta Ativa) e os registros do dia
@@ -141,7 +141,15 @@ const CSS_ARENA = `
 .arena-xp { position: fixed; z-index: 60; pointer-events: none; font-weight: 800; font-size: 1rem; color: hsl(var(--primary)); animation: arena-xp 1s ease-out forwards; }
 .arena-card { transition: box-shadow .2s ease, border-color .2s ease; }
 .arena-card:hover { box-shadow: var(--shadow-card); border-color: hsl(var(--primary) / .35); }
-@media (prefers-reduced-motion: reduce) { .arena-sobe, .arena-xp { animation: none !important; } .arena-barra { transition: none !important; } }
+.arena-card { transition: box-shadow .2s ease, border-color .2s ease, transform .2s ease; }
+.arena-card:hover { transform: translateY(-2px); }
+@keyframes arena-brilho { 0% { transform: translateX(-120%); } 60%, 100% { transform: translateX(220%); } }
+.arena-xp-barra { position: relative; overflow: hidden; }
+.arena-xp-barra::after { content: ""; position: absolute; inset: 0; width: 40%; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); animation: arena-brilho 2.8s ease-in-out infinite; }
+@keyframes arena-pulso { 0%,100% { box-shadow: 0 0 0 0 rgba(245,161,66,.55), 0 10px 30px -8px rgba(245,161,66,.6); } 50% { box-shadow: 0 0 0 8px rgba(245,161,66,0), 0 10px 30px -8px rgba(245,161,66,.6); } }
+.arena-selo-brilha { animation: arena-pulso 2.4s ease-in-out infinite; }
+.arena-xp-num { background: linear-gradient(135deg, #ffd38a, #f5a142 55%, #ff7b54); -webkit-background-clip: text; background-clip: text; color: transparent; }
+@media (prefers-reduced-motion: reduce) { .arena-sobe, .arena-xp, .arena-selo-brilha, .arena-xp-barra::after { animation: none !important; } .arena-barra { transition: none !important; } }
 `;
 
 /** Número que sobe contando até o valor. */
@@ -492,9 +500,9 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
   const saudacao = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
   const dataLonga = hoje.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
   const kpi = [
-    { ...missoes[0], nome: "Ligações", cor: "bg-primary" },
-    { ...missoes[1], nome: "Leads", cor: "bg-[hsl(var(--accent))]" },
-    { ...missoes[2], nome: "Interações", cor: "bg-[hsl(var(--chart-3))]" },
+    { ...missoes[0], nome: "Ligações", Icone: Phone, rgb: "56,152,224" },
+    { ...missoes[1], nome: "Leads", Icone: Target, rgb: "245,161,66" },
+    { ...missoes[2], nome: "Interações", Icone: MessageCircle, rgb: "34,184,160" },
   ];
 
   return (
@@ -509,27 +517,68 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
           <p className="text-sm text-muted-foreground mt-1">{frase}</p>
         </div>
         <div className="flex items-center gap-2">
-          <div
-            className="flex items-center gap-2.5 rounded-full border bg-card pl-1.5 pr-4 py-1.5"
-            title={`Nível ${nivel.nome} · ${prox ? `faltam ${(prox.xp - xpMes).toLocaleString("pt-BR")} XP para ${prox.nome}` : "nível máximo"} · recorde de ligações ${Math.max(recordeLig, dHoje.ligacoes)} · conquistas ${conquistas.filter((c) => c.ok).length}/${conquistas.length}`}
-          >
-            <SeloNivel nivel={nivelIdx} tamanho={34} />
-            <div className="leading-tight">
-              <div className="text-sm font-bold">{nivel.nome}</div>
-              <div className="text-[11px] text-muted-foreground tabular-nums">
-                <Contador valor={xpMes} /> XP no mês
-              </div>
-            </div>
-            <div className="h-7 w-px bg-border mx-1" />
-            <div className={`flex items-center gap-1 text-sm font-bold tabular-nums ${sequencia ? "text-warning" : "text-muted-foreground"}`} title="Dias seguidos batendo a meta de ligações">
-              <Flame className="w-4 h-4" /> {sequencia}
-            </div>
-          </div>
           <Button variant="outline" size="icon" className="rounded-full" onClick={() => setEditando(metas)} title="Definir metas" aria-label="Definir metas">
             <Settings2 className="w-4 h-4" />
           </Button>
         </div>
       </header>
+
+      {/* gamificação: nível, XP e sequência em destaque */}
+      <section
+        className="arena-sobe relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white"
+        style={{
+          animationDelay: "20ms",
+          background:
+            "radial-gradient(40rem 22rem at 0% 0%, rgba(10,90,143,.95), transparent 60%), radial-gradient(30rem 20rem at 100% 100%, rgba(245,161,66,.38), transparent 60%), linear-gradient(135deg, #013459, #011f36)",
+          boxShadow: "inset 0 1px 0 rgba(255,255,255,.12), 0 18px 40px -20px rgba(1,52,89,.8)",
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-5">
+          <div
+            className="arena-selo-brilha shrink-0 rounded-2xl flex flex-col items-center justify-center text-[#2a1503]"
+            style={{ width: 84, height: 84, background: "linear-gradient(145deg, #ffd38a, #f5a142 60%, #e9792c)" }}
+          >
+            <span className="text-[10px] font-extrabold uppercase tracking-widest opacity-80">nível</span>
+            <span className="text-4xl font-black leading-none">{nivelIdx + 1}</span>
+          </div>
+          <div className="min-w-[220px] flex-1">
+            <div className="text-[11px] font-bold uppercase tracking-[.2em] text-sky-200/90">Temporada de {mesNome}</div>
+            <div className="text-2xl sm:text-3xl font-black leading-tight">{nivel.nome}</div>
+            <div className="mt-3 h-3 rounded-full bg-white/15 overflow-hidden">
+              <div className="arena-xp-barra h-full">
+                <Barra pct={pctNivel} className="bg-gradient-to-r from-[#ffd38a] via-[#f5a142] to-[#ff7b54] shadow-[0_0_14px_rgba(245,161,66,.8)]" />
+              </div>
+            </div>
+            <div className="mt-1.5 flex justify-between text-xs font-semibold text-white/75">
+              <span>{nivel.nome}</span>
+              <span>{prox ? `faltam ${(prox.xp - xpMes).toLocaleString("pt-BR")} XP para ${prox.nome}` : "nível máximo!"}</span>
+            </div>
+          </div>
+          <div className="text-right">
+            <div className="arena-xp-num text-5xl sm:text-6xl font-black tabular-nums leading-none">
+              <Contador valor={xpMes} />
+            </div>
+            <div className="text-[11px] font-bold uppercase tracking-[.2em] text-white/70 mt-1">XP no mês</div>
+          </div>
+        </div>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold">
+            <Zap className="w-4 h-4 text-amber-300" /> +<Contador valor={xpDoDia(dHoje)} /> XP hoje
+          </span>
+          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-bold ${sequencia ? "bg-orange-500/20 border-orange-300/40 text-orange-100" : "bg-white/10 border-white/15"}`}>
+            <Flame className={`w-4 h-4 ${sequencia ? "text-orange-300" : "text-white/60"}`} /> {sequencia} {sequencia === 1 ? "dia" : "dias"} seguidos
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold">
+            <Swords className="w-4 h-4 text-sky-300" /> Missões {missoesFeitas}/{missoes.length}
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold" title={conquistas.filter((c) => c.ok).map((c) => c.nome).join(", ") || "nenhuma ainda"}>
+            <Trophy className="w-4 h-4 text-amber-300" /> {conquistas.filter((c) => c.ok).length}/{conquistas.length} conquistas
+          </span>
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold">
+            Recorde {Math.max(recordeLig, dHoje.ligacoes)} ligações
+          </span>
+        </div>
+      </section>
 
       {/* meta do dia */}
       <section aria-label="Meta do dia" className="grid gap-3 sm:grid-cols-3">
@@ -538,9 +587,19 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
           const pct = Math.min(100, (v / Math.max(1, x.alvo)) * 100);
           const ok = v >= x.alvo;
           return (
-            <div key={x.id} className="arena-sobe arena-card rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: `${40 + i * 40}ms` }}>
-              <div className="flex h-7 items-center justify-between">
-                <span className="text-sm font-semibold text-muted-foreground">{x.nome}</span>
+            <div
+              key={x.id}
+              className="arena-sobe arena-card relative overflow-hidden rounded-2xl border bg-card p-4 sm:p-5"
+              style={{ animationDelay: `${60 + i * 40}ms`, backgroundImage: `radial-gradient(18rem 9rem at 100% 0%, rgba(${x.rgb},.16), transparent 70%)` }}
+            >
+              <div className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, rgba(${x.rgb},1), rgba(${x.rgb},.25))` }} />
+              <div className="flex h-8 items-center justify-between">
+                <span className="flex items-center gap-2 text-sm font-bold">
+                  <span className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: `rgba(${x.rgb},.16)`, color: `rgb(${x.rgb})` }}>
+                    <x.Icone className="w-4 h-4" />
+                  </span>
+                  {x.nome}
+                </span>
                 {COLUNA[x.m] ? (
                   <Button size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => somarUm(x.m, e)} title={`Registrar +1 ${NOMES[x.m]}`} aria-label={`Registrar +1 ${NOMES[x.m]}`}>
                     <Plus className="w-4 h-4" />
@@ -553,8 +612,8 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
                 <Contador valor={v} />
                 <span className="text-lg text-muted-foreground">/{x.alvo}</span>
               </div>
-              <div className="h-1.5 mt-3 rounded-full bg-muted overflow-hidden">
-                <Barra pct={pct} className={ok ? "bg-success" : x.cor} />
+              <div className="h-2 mt-3 rounded-full bg-muted overflow-hidden">
+                <div className="h-full rounded-full arena-barra" style={{ width: `${pct}%`, background: `linear-gradient(90deg, rgba(${x.rgb},.7), rgb(${x.rgb}))`, boxShadow: `0 0 10px rgba(${x.rgb},.6)` }} />
               </div>
               <div className="text-xs text-muted-foreground mt-2">{x.dica}</div>
             </div>
