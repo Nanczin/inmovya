@@ -987,8 +987,11 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   const realocarDia = async (leadId: string, nome: string, esteiraId: string, k: number) => {
     const ps = passosDe(esteiraId);
     if (k < 0 || k >= ps.length) return;
-    const { error } = await supabase.from("leads").update({ esteira_passo: k, esteira_proximo: new Date().toISOString() }).eq("id", leadId);
-    if (error) return toast({ title: "Não consegui mudar o dia", description: error.message, variant: "destructive" });
+    try {
+      await moverParaPasso([leadId], esteiraId, k, ps);
+    } catch (err: any) {
+      return toast({ title: "Não consegui mudar o dia", description: err?.message, variant: "destructive" });
+    }
     await refreshLeads();
     toast({ title: `${nome} foi para o ${ps[k].titulo || `D${k + 1}`}`, description: "Ele entra na fila de hoje com a mensagem desse dia." });
   };
@@ -1073,7 +1076,25 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       setTirandoVarios(false);
     }
   };
-  // barra: selecionar todos (desta lista) · todos da esteira · tirar selecionados
+  const moverMarcados = async (esteiraId: string, k: number) => {
+    const ps = passosDe(esteiraId);
+    // só os marcados que estão nesta esteira
+    const daEsteira = new Set(leadsEmEsteira.filter((l) => l.esteira_id === esteiraId).map((l) => l.id));
+    const ids = [...marcadosTirar].filter((id) => daEsteira.has(id));
+    if (!ids.length || !ps[k]) return;
+    setTirandoVarios(true);
+    try {
+      await moverParaPasso(ids, esteiraId, k, ps);
+      setMarcadosTirar(new Set());
+      await refreshLeads();
+      toast({ title: `${ids.length} lead(s) foram para o ${ps[k].titulo || `D${k + 1}`}`, description: "Entram na fila de hoje com a mensagem desse dia." });
+    } catch (err: any) {
+      toast({ title: "Não consegui mudar o dia", description: err?.message, variant: "destructive" });
+    } finally {
+      setTirandoVarios(false);
+    }
+  };
+  // barra: selecionar todos (desta lista) · todos da esteira · mudar de dia · tirar selecionados
   const barraTirar = (idsDaLista: string[], esteiraId: string, nomeEsteira: string, rotuloLista = "desta lista") => {
     const daEsteira = leadsEmEsteira.filter((l) => l.esteira_id === esteiraId).map((l) => l.id);
     const todosLista = idsDaLista.length > 0 && idsDaLista.every((id) => marcadosTirar.has(id));
@@ -1117,10 +1138,26 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         )}
         {marcadosTirar.size > 0 && (
           <>
+            {passosDe(esteiraId).length > 1 && (
+              <select
+                className="h-7 rounded-md border bg-background px-1.5 text-xs font-semibold ml-auto"
+                value=""
+                disabled={rodando || tirandoVarios}
+                aria-label="Mandar os selecionados para outro dia da esteira"
+                onChange={(ev) => ev.target.value !== "" && moverMarcados(esteiraId, Number(ev.target.value))}
+              >
+                <option value="">Mandar {marcadosTirar.size} para o dia…</option>
+                {passosDe(esteiraId).map((p, k) => (
+                  <option key={p.id} value={k}>
+                    {p.titulo || `D${k + 1}`}
+                  </option>
+                ))}
+              </select>
+            )}
             <Button
               size="sm"
               variant="destructive"
-              className="h-7 text-xs ml-auto"
+              className={`h-7 text-xs ${passosDe(esteiraId).length > 1 ? "" : "ml-auto"}`}
               disabled={rodando || tirandoVarios}
               onClick={() => tirarMarcados(nomeEsteira)}
             >
