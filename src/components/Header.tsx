@@ -19,7 +19,7 @@ interface HeaderProps {
   onNavigate?: (module: string, params?: any) => void;
 }
 const moduleNames: Record<string, string> = {
-  dashboard: "Início",
+  dashboard: "Hoje",
   agenda: "Agenda",
   leads: "Leads",
   negocios: "Negócios",
@@ -28,12 +28,12 @@ const moduleNames: Record<string, string> = {
   campanhas: "Campanhas",
   materiais: "Materiais",
   vozes: "Vozes",
-  mailing: "Mailing",
+  mailing: "Oferta Ativa",
   "email-marketing": "Email Marketing",
-  ligacoes: "Ligações",
+  ligacoes: "Oferta Ativa",
   templates: "Templates",
   whatsapp: "WhatsApp",
-  arena: "Arena",
+  arena: "Hoje",
   relatorios: "Relatórios",
   settings: "Configurações"
 };

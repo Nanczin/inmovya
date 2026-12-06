@@ -112,7 +112,7 @@ export function MetasDoDia({ onAbrirArena }: { onAbrirArena: () => void }) {
       ]);
       window.setTimeout(() => vivo && setAberto(true), 600);
     };
-    carregar().catch((e) => console.warn("[Inmovya metas do dia]", e));
+    // não abre mais sozinho: os números do dia agora ficam na tela Hoje (abre só quando pedido)
     // a Arena pode pedir para abrir de novo (botão "Números do dia")
     const abrir = () => carregar().catch(() => {});
     window.addEventListener("inmovya-metas-dia", abrir);

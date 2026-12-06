@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, lazy, Suspense, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PonteScale } from "@/components/PonteScale";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { LogOut } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { Header } from "@/components/Header";
-import { Dashboard } from "@/components/Dashboard";
 import { EsteiraEmAndamento } from "@/components/esteiras/EsteiraEmAndamento";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { ArenaModule } from "@/components/ArenaModule";
@@ -27,6 +26,46 @@ const ConfiguracoesModule = lazy(() => import("@/components/ConfiguracoesModule"
 const AgendaModule = lazy(() => import("@/components/AgendaModule").then((x) => ({ default: x.AgendaModule })));
 const NegociosModule = lazy(() => import("@/components/NegociosModule").then((x) => ({ default: x.NegociosModule })));
 const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
+// Oferta Ativa: as listas (antigo Mailing) e as ligações numa tela só, em duas abas
+function OfertaAtiva({
+  abaInicial,
+  aba,
+  setAba,
+  listas,
+  ligar,
+}: {
+  abaInicial: "ligar" | "listas";
+  aba: "ligar" | "listas";
+  setAba: (a: "ligar" | "listas") => void;
+  listas: ReactNode;
+  ligar: ReactNode;
+}) {
+  useEffect(() => {
+    setAba(abaInicial);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [abaInicial]);
+  const botao = (id: "ligar" | "listas", rotulo: string) => (
+    <button
+      type="button"
+      onClick={() => setAba(id)}
+      className={`rounded-full px-4 py-1.5 text-sm font-semibold transition ${aba === id ? "bg-primary text-primary-foreground" : "text-muted-foreground hover:text-foreground"}`}
+      aria-pressed={aba === id}
+    >
+      {rotulo}
+    </button>
+  );
+  return (
+    <div className="space-y-4">
+      <div className="inline-flex items-center gap-1 rounded-full border bg-card p-1">
+        {botao("ligar", "Ligar")}
+        {botao("listas", "Listas e importação")}
+      </div>
+      <div className={aba === "ligar" ? "" : "hidden"}>{ligar}</div>
+      {aba === "listas" && listas}
+    </div>
+  );
+}
+
 const preCarregarTelas = () => {
   const telas = [
     () => import("@/components/LeadsModule"),
@@ -113,6 +152,7 @@ const Index = () => {
     }
   }, [user, loading, navigate]);
 
+  const [abaOferta, setAbaOferta] = useState<"ligar" | "listas">("ligar");
   const handleNavigation = (module: string, params?: any) => {
     if (module === 'view-task') {
       setGlobalViewTaskId(params?.id);
@@ -147,8 +187,8 @@ const Index = () => {
 
   const renderModule = () => {
     switch (activeModule) {
-      case "dashboard":
-        return <Dashboard onModuleChange={setActiveModule} />;
+      case "dashboard": // o Início virou a tela Hoje
+        return <ArenaModule onIr={handleNavigation} />;
       case "agenda":
         return <AgendaModule initialTaskId={navigationParams?.id} />;
       case "leads":
@@ -159,19 +199,27 @@ const Index = () => {
         return <NegociosModule key={navKey} onNavigate={handleNavigation} initialColuna={navigationParams?.coluna} />;
       case "esteiras":
         return <EsteirasModule key={navKey} initialEsteiraId={navigationParams?.esteira} />;
-      case "mailing":
-        return <MailingModule onModuleChange={setActiveModule} />;
+      case "mailing": // Mailing e Ligações agora são uma tela só: Oferta Ativa
       case "ligacoes":
-        return <LigacoesModule />;
+        return (
+          <OfertaAtiva
+            key={activeModule}
+            abaInicial={activeModule === "mailing" ? "listas" : "ligar"}
+            listas={<MailingModule onModuleChange={(m) => (m === "ligacoes" ? setAbaOferta("ligar") : setActiveModule(m))} />}
+            ligar={<LigacoesModule />}
+            aba={abaOferta}
+            setAba={setAbaOferta}
+          />
+        );
       case "funil": // o funil agora fica dentro de Relatórios
       case "relatorios":
         return <RelatoriosModule key={navKey} abrirRegistrar={!!navigationParams?.registrar} />;
       case "arena":
-        return <ArenaModule />;
+        return <ArenaModule onIr={handleNavigation} />;
       case "settings":
         return <ConfiguracoesModule />;
       default:
-        return <Dashboard />;
+        return <ArenaModule onIr={handleNavigation} />;
     }
   };
 

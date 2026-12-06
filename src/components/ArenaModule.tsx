@@ -3,8 +3,8 @@ import { reais, vendasNaMeta, vgvDoMes, vgvPorDiaDe } from "@/lib/vgv";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
-import { Abertura } from "@/components/arena/Abertura";
 import { DefinirMetasDialog } from "@/components/arena/DefinirMetasDialog";
+import { useLeads } from "@/context/LeadsContext";
 import { Flame, Lock, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
 
 // ARENA SPARTANA — transforma as métricas do dia a dia em jogo: XP, nível, missões do dia, sequência,
@@ -193,7 +193,7 @@ function SeloNivel({ nivel, tamanho = 64 }: { nivel: number; tamanho?: number })
   );
 }
 
-export function ArenaModule() {
+export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) => void } = {}) {
   const { toast } = useToast();
   const [dias, setDias] = useState<Record<string, Dia>>({});
   const [linhas, setLinhas] = useState<Record<string, any>>({});
@@ -443,237 +443,237 @@ export function ArenaModule() {
 
   const mesNome = hoje.toLocaleDateString("pt-BR", { month: "long" });
 
+  // ---- extras da tela Hoje: quem respondeu, esteira de hoje e agenda ----
+  const { leads } = useLeads();
+  const agora = Date.now();
+  const responderam = useMemo(
+    () =>
+      (leads as any[])
+        .filter((l) => /^respondeu$/i.test(String(l.status || "").trim()))
+        .sort((a, b) => String(b.updated_at || "").localeCompare(String(a.updated_at || "")))
+        .slice(0, 5),
+    [leads]
+  );
+  const naEsteiraHoje = useMemo(
+    () => (leads as any[]).filter((l) => l.esteira_id && l.esteira_proximo && new Date(l.esteira_proximo).getTime() <= agora).length,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [leads]
+  );
+  const [agenda, setAgenda] = useState<any[]>([]);
+  useEffect(() => {
+    let vivo = true;
+    const ler = async () => {
+      const fimHoje = new Date();
+      fimHoje.setHours(23, 59, 59, 999);
+      const { data } = await supabase
+        .from("tasks")
+        .select("id, title, due_date, status")
+        .neq("status", "completed")
+        .lte("due_date", fimHoje.toISOString())
+        .order("due_date", { ascending: true })
+        .limit(6);
+      if (vivo) setAgenda(data || []);
+    };
+    ler();
+    const t = window.setInterval(ler, 60_000);
+    return () => {
+      vivo = false;
+      window.clearInterval(t);
+    };
+  }, []);
+  const inicioDoDia = new Date();
+  inicioDoDia.setHours(0, 0, 0, 0);
+
+  const h = hoje.getHours();
+  const saudacao = h < 12 ? "Bom dia" : h < 18 ? "Boa tarde" : "Boa noite";
+  const dataLonga = hoje.toLocaleDateString("pt-BR", { weekday: "long", day: "numeric", month: "long" });
+  const kpi = [
+    { ...missoes[0], nome: "Ligações", cor: "bg-primary" },
+    { ...missoes[1], nome: "Leads", cor: "bg-[hsl(var(--accent))]" },
+    { ...missoes[2], nome: "Interações", cor: "bg-[hsl(var(--chart-3))]" },
+  ];
+
   return (
     <div className="space-y-4 max-w-6xl">
       <style>{CSS_ARENA}</style>
-      {/* cabeçalho: abertura com as imagens ao fundo, nível e XP */}
-      <section className="arena-sobe relative overflow-hidden rounded-2xl border shadow-card min-h-[260px] sm:min-h-[300px] flex flex-col justify-end p-4 sm:p-6 text-white bg-[hsl(222_47%_11%)]">
-        <div
-          className="absolute inset-y-0 right-0 w-full md:w-[70%]"
-          style={{ WebkitMaskImage: "linear-gradient(to right, transparent, #000 32%)", maskImage: "linear-gradient(to right, transparent, #000 32%)" }}
-        >
-          <Abertura />
+
+      {/* cabeçalho: saudação + selo discreto de nível/XP/sequência */}
+      <header className="arena-sobe flex flex-wrap items-end justify-between gap-3 px-1">
+        <div>
+          <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">{dataLonga}</p>
+          <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-1">{saudacao}</h1>
+          <p className="text-sm text-muted-foreground mt-1">{frase}</p>
         </div>
-        <div className="absolute inset-0 z-[4] pointer-events-none bg-[hsl(222_47%_11%/.55)] md:bg-transparent" />
-        <div className="absolute inset-0 z-[4] pointer-events-none bg-gradient-to-t from-[hsl(222_47%_11%/.9)] via-[hsl(222_47%_11%/.15)] to-transparent" />
-        <div className="relative z-10 max-w-2xl">
-          <div className="flex flex-wrap items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <SeloNivel nivel={nivelIdx} />
-              <div>
-                <div className="text-xs uppercase tracking-[.18em] text-blue-200/90 font-semibold">Arena · temporada de {mesNome}</div>
-                <div className="text-3xl sm:text-4xl font-black leading-tight">{nivel.nome}</div>
-                <div className="text-sm text-white/75 mt-0.5">{frase}</div>
+        <div className="flex items-center gap-2">
+          <div
+            className="flex items-center gap-2.5 rounded-full border bg-card pl-1.5 pr-4 py-1.5"
+            title={`Nível ${nivel.nome} · ${prox ? `faltam ${(prox.xp - xpMes).toLocaleString("pt-BR")} XP para ${prox.nome}` : "nível máximo"} · recorde de ligações ${Math.max(recordeLig, dHoje.ligacoes)} · conquistas ${conquistas.filter((c) => c.ok).length}/${conquistas.length}`}
+          >
+            <SeloNivel nivel={nivelIdx} tamanho={34} />
+            <div className="leading-tight">
+              <div className="text-sm font-bold">{nivel.nome}</div>
+              <div className="text-[11px] text-muted-foreground tabular-nums">
+                <Contador valor={xpMes} /> XP no mês
               </div>
             </div>
-            <div className="flex items-center gap-2">
-              <div className="text-right mr-1">
-                <div className="text-3xl sm:text-4xl font-black tabular-nums">
-                  <Contador valor={xpMes} />
-                </div>
-                <div className="text-[11px] text-white/60 uppercase tracking-widest">XP no mês</div>
-              </div>
-              <Button variant="outline" size="icon" className="bg-white/10 border-white/20 text-white hover:bg-white/20 hover:text-white" onClick={() => window.dispatchEvent(new Event("inmovya-metas-dia"))} title="Números do dia">
-                <Target className="w-4 h-4" />
-              </Button>
-              <Button variant="outline" size="icon" className="bg-white/10 border-white/20 text-white hover:bg-white/20 hover:text-white" onClick={() => setEditando(metas)} title="Definir metas">
-                <Settings2 className="w-4 h-4" />
-              </Button>
+            <div className="h-7 w-px bg-border mx-1" />
+            <div className={`flex items-center gap-1 text-sm font-bold tabular-nums ${sequencia ? "text-warning" : "text-muted-foreground"}`} title="Dias seguidos batendo a meta de ligações">
+              <Flame className="w-4 h-4" /> {sequencia}
             </div>
           </div>
-          <div className="mt-4">
-            <div className="flex justify-between text-xs text-white/75 mb-1.5 font-medium">
-              <span>{nivel.nome}</span>
-              <span>{prox ? `faltam ${(prox.xp - xpMes).toLocaleString("pt-BR")} XP para ${prox.nome}` : "nível máximo!"}</span>
-            </div>
-            <div className="h-2.5 rounded-full bg-white/15 overflow-hidden">
-              <Barra pct={pctNivel} className="bg-gradient-to-r from-[hsl(var(--primary-glow))] to-[hsl(var(--accent-glow))]" />
-            </div>
-            <div className="flex justify-between mt-2">
-              {NIVEIS.map((n, i) => (
-                <span key={n.nome} className={`text-[10px] font-semibold uppercase tracking-wide ${i <= nivelIdx ? "text-white" : "text-white/35"}`} title={`${n.xp} XP`}>
-                  {i <= nivelIdx ? "●" : "○"} <span className="hidden sm:inline">{n.nome}</span>
-                </span>
-              ))}
-            </div>
-          </div>
+          <Button variant="outline" size="icon" className="rounded-full" onClick={() => setEditando(metas)} title="Definir metas" aria-label="Definir metas">
+            <Settings2 className="w-4 h-4" />
+          </Button>
         </div>
+      </header>
+
+      {/* meta do dia */}
+      <section aria-label="Meta do dia" className="grid gap-3 sm:grid-cols-3">
+        {kpi.map((x, i) => {
+          const v = dHoje[x.m];
+          const pct = Math.min(100, (v / Math.max(1, x.alvo)) * 100);
+          const ok = v >= x.alvo;
+          return (
+            <div key={x.id} className="arena-sobe arena-card rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: `${40 + i * 40}ms` }}>
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-semibold text-muted-foreground">{x.nome}</span>
+                {COLUNA[x.m] ? (
+                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => somarUm(x.m, e)} title={`Registrar +1 ${NOMES[x.m]}`} aria-label={`Registrar +1 ${NOMES[x.m]}`}>
+                    <Plus className="w-4 h-4" />
+                  </Button>
+                ) : ok ? (
+                  <span className="text-xs font-bold text-success">meta batida</span>
+                ) : null}
+              </div>
+              <div className="mt-1 text-4xl font-light tracking-tight tabular-nums">
+                <Contador valor={v} />
+                <span className="text-lg text-muted-foreground">/{x.alvo}</span>
+              </div>
+              <div className="h-1.5 mt-3 rounded-full bg-muted overflow-hidden">
+                <Barra pct={pct} className={ok ? "bg-success" : x.cor} />
+              </div>
+              <div className="text-xs text-muted-foreground mt-2">{x.dica}</div>
+            </div>
+          );
+        })}
       </section>
 
       <div className="grid gap-4 lg:grid-cols-3">
-        {/* missões de hoje */}
-        <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5 shadow-card lg:col-span-2" style={{ animationDelay: "60ms" }}>
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="font-bold flex items-center gap-2">
-              <Swords className="w-4 h-4 text-primary" /> Missões de hoje
-            </h3>
-            <span className="text-sm font-semibold tabular-nums text-muted-foreground">
-              {missoesFeitas}/{missoes.length} · +<Contador valor={xpDoDia(dHoje)} /> XP hoje
-            </span>
+        {/* atividades do mês: registrar +1 e ver o ritmo */}
+        <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5 lg:col-span-2" style={{ animationDelay: "160ms" }}>
+          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+            <h2 className="font-bold flex items-center gap-2">
+              <Target className="w-4 h-4 text-primary" /> Metas de {mesNome}
+            </h2>
+            <span className="text-xs text-muted-foreground">{diasRestantes} dias úteis restantes · toque em + para registrar</span>
           </div>
-          <div className="space-y-3">
-            {missoes.map((x) => {
-              const v = dHoje[x.m];
-              const pct = Math.min(100, (v / Math.max(1, x.alvo)) * 100);
-              const ok = v >= x.alvo;
+          <div className="grid gap-3 sm:grid-cols-2">
+            {metasMes.map(({ m, alvo }) => {
+              const vgvMesAtual = m === "vendas" ? vgvDoMes(vgvPorDiaDe(metas), kHoje.slice(0, 7)) : 0;
+              const vm = m === "vendas" ? vendasNaMeta(mes[m], vgvMesAtual, metas) : null;
+              const porVgv = vm && vm.prop !== null ? vm.valor : null;
+              const v = porVgv !== null ? porVgv : mes[m];
+              const pct = Math.min(100, (v / Math.max(1, alvo)) * 100);
+              const falta = Math.max(0, alvo - v);
+              const projecaoBruta = diasUteisPassados > 0 ? (v / diasUteisPassados) * (diasUteisPassados + diasRestantes) : v;
+              const projecao = porVgv !== null ? Math.round(projecaoBruta * 10) / 10 : Math.round(projecaoBruta);
+              const noRitmo = projecao >= alvo || v >= alvo;
               return (
-                <div key={x.id} className={`arena-card rounded-xl border p-3 ${ok ? "border-success/40 bg-success/5" : "bg-card"}`}>
+                <div key={m} className={`arena-card rounded-xl border p-3 bg-card ${pulsando === m ? "ring-2 ring-primary/40" : ""}`}>
                   <div className="flex items-center justify-between gap-2">
-                    <div>
-                      <div className="font-semibold text-sm">
-                        {ok ? "✅ " : ""}
-                        {x.titulo}
-                      </div>
-                      <div className="text-xs text-muted-foreground">{x.dica}</div>
-                    </div>
+                    <span className="font-semibold text-sm">{NOMES[m]}</span>
                     <div className="flex items-center gap-2">
-                      <span className="tabular-nums font-bold">
-                        <Contador valor={v} />/{x.alvo}
+                      <span className="tabular-nums">
+                        <b className="text-lg">{porVgv !== null ? v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : <Contador valor={v} />}</b>
+                        <span className="text-muted-foreground">/{alvo}</span>
                       </span>
-                      {COLUNA[x.m] && (
-                        <Button size="sm" variant="outline" className="h-8" onClick={(e) => somarUm(x.m, e)} title={`Registrar +1 ${NOMES[x.m]}`}>
-                          <Plus className="w-3.5 h-3.5" />
-                        </Button>
-                      )}
+                      <Button size="sm" variant="outline" className="h-8 w-8 p-0" onClick={(e) => somarUm(m, e)} title={`Registrar +1 ${SINGULAR[m]}`} aria-label={`Registrar +1 ${SINGULAR[m]}`}>
+                        <Plus className="w-4 h-4" />
+                      </Button>
                     </div>
                   </div>
-                  <div className="h-2 mt-2 rounded-full bg-muted overflow-hidden">
-                    <Barra pct={pct} className={ok ? "bg-success" : "bg-primary"} />
+                  <div className="h-1.5 mt-2 rounded-full bg-muted overflow-hidden">
+                    <Barra pct={pct} className={v >= alvo ? "bg-success" : noRitmo ? "bg-primary" : "bg-warning"} />
+                  </div>
+                  <div className={`text-xs mt-1.5 ${v >= alvo ? "text-success font-semibold" : noRitmo ? "text-muted-foreground" : "text-warning font-semibold"}`}>
+                    {v >= alvo
+                      ? "Meta batida!"
+                      : noRitmo
+                        ? `No ritmo · projeção ${projecao} · hoje ${dHoje[m]}`
+                        : `Fora do ritmo (projeção ${projecao}) · precisa de ${(falta / diasRestantes).toFixed(1).replace(".", ",")}/dia`}
                   </div>
                 </div>
               );
             })}
           </div>
-          <div className="mt-3 flex flex-wrap gap-2">
-            {(["negociacoes", "visitas", "documentacoes", "vendas"] as Metrica[]).map((m) => (
-              <Button key={m} variant="secondary" size="sm" onClick={(e) => somarUm(m, e)}>
-                <Plus className="w-3.5 h-3.5 mr-1" /> {SINGULAR[m]} <span className="ml-1 text-xs text-muted-foreground">+{XP[m]} XP</span>
-              </Button>
-            ))}
-          </div>
         </section>
 
-        {/* sequência e recordes */}
-        <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5 shadow-card space-y-4" style={{ animationDelay: "120ms" }}>
-          <div className="flex items-center gap-3">
-            <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${sequencia ? "bg-warning/15 text-warning" : "bg-muted text-muted-foreground"}`}>
-              <Flame className="w-6 h-6" />
+        {/* esteira de hoje + quem respondeu */}
+        <div className="space-y-4">
+          <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "200ms" }}>
+            <h2 className="font-bold">Esteira de hoje</h2>
+            <div className="flex items-baseline gap-2 mt-1">
+              <span className="text-4xl font-light tabular-nums">{naEsteiraHoje}</span>
+              <span className="text-sm text-muted-foreground">{naEsteiraHoje === 1 ? "lead para receber hoje" : "leads para receber hoje"}</span>
             </div>
-            <div>
-              <div className="text-2xl font-black tabular-nums">
-                <Contador valor={sequencia} /> {sequencia === 1 ? "dia" : "dias"}
-              </div>
-              <div className="text-xs text-muted-foreground">seguidos batendo {metas.diaLigacoes} ligações</div>
+            <Button className="w-full mt-3 bg-success text-success-foreground hover:bg-success/90" onClick={() => onIr?.("esteiras")}>
+              Abrir Esteiras
+            </Button>
+          </section>
+          <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "240ms" }}>
+            <div className="flex items-center justify-between">
+              <h2 className="font-bold">Responderam</h2>
+              <span className="text-xs text-muted-foreground">{responderam.length ? "responder primeiro" : ""}</span>
             </div>
-          </div>
-          <div className="grid grid-cols-2 gap-2 text-center">
-            <div className="rounded-xl bg-muted/60 p-2">
-              <div className="text-xs text-muted-foreground">Recorde de ligações</div>
-              <div className="text-lg font-bold tabular-nums">
-                <Contador valor={Math.max(recordeLig, dHoje.ligacoes)} />
-              </div>
-            </div>
-            <div className="rounded-xl bg-muted/60 p-2">
-              <div className="text-xs text-muted-foreground">Melhor dia (XP)</div>
-              <div className="text-lg font-bold tabular-nums">
-                <Contador valor={Math.max(recordeXp, xpDoDia(dHoje))} />
-              </div>
-            </div>
-          </div>
-          <div>
-            <div className="text-xs font-semibold text-muted-foreground mb-1.5">XP da semana</div>
-            <div className="flex items-end gap-1.5 h-20">
-              {semana.map((s) => (
-                <div key={s.k} className="flex-1 flex flex-col items-center gap-1">
-                  <div
-                    className={`w-full rounded-md transition-all duration-700 ${s.k === kHoje ? "bg-primary" : s.bateu ? "bg-success/70" : "bg-primary/25"}`}
-                    style={{ height: `${s.futuro ? 4 : Math.max(4, (s.xp / maxSemana) * 64)}px`, opacity: s.futuro ? 0.3 : 1 }}
-                    title={`${s.xp} XP`}
-                  />
-                  <span className="text-[10px] text-muted-foreground">{s.rot}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </section>
+            {responderam.length ? (
+              <ul className="mt-2 space-y-1">
+                {responderam.map((l: any) => (
+                  <li key={l.id}>
+                    <button type="button" className="w-full flex items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-muted" onClick={() => onIr?.("leads", { id: l.id })}>
+                      <span className="w-8 h-8 shrink-0 rounded-full bg-primary/15 text-primary flex items-center justify-center text-sm font-bold">{String(l.nome || "?").trim().charAt(0).toUpperCase()}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-semibold truncate">{l.nome}</span>
+                        <span className="block text-xs text-muted-foreground truncate">{(l.observacoes || l.origem || "").toString().split("\n")[0]}</span>
+                      </span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="text-sm text-muted-foreground mt-2">Ninguém esperando resposta agora.</p>
+            )}
+          </section>
+        </div>
       </div>
 
-      {/* metas do mês com ritmo */}
-      <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5 shadow-card" style={{ animationDelay: "180ms" }}>
-        <h3 className="font-bold flex items-center gap-2 mb-3">
-          <Target className="w-4 h-4 text-primary" /> Metas de {mesNome}
-          <span className="text-xs font-normal text-muted-foreground">· {diasRestantes} dias úteis restantes</span>
-        </h3>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          {metasMes.map(({ m, alvo }) => {
-            // vendas com meta de VGV: conta proporcional ao valor vendido
-            const vgvMesAtual = m === "vendas" ? vgvDoMes(vgvPorDiaDe(metas), kHoje.slice(0, 7)) : 0;
-            // vendas: quantidade OU VGV — vale o maior (bater um dos dois = meta batida)
-            const vm = m === "vendas" ? vendasNaMeta(mes[m], vgvMesAtual, metas) : null;
-            const porVgv = vm && vm.prop !== null ? vm.valor : null;
-            const v = porVgv !== null ? porVgv : mes[m];
-            const pct = Math.min(100, (v / Math.max(1, alvo)) * 100);
-            const falta = Math.max(0, alvo - v);
-            const projecaoBruta = diasUteisPassados > 0 ? (v / diasUteisPassados) * (diasUteisPassados + diasRestantes) : v;
-            const projecao = porVgv !== null ? Math.round(projecaoBruta * 10) / 10 : Math.round(projecaoBruta);
-            const noRitmo = projecao >= alvo || v >= alvo;
-            return (
-              <div key={m} className="arena-card rounded-xl border p-3 bg-card">
-                <div className="flex items-baseline justify-between">
-                  <span className="font-semibold text-sm">{NOMES[m]}</span>
-                  <span className="tabular-nums">
-                    <b className="text-lg">{porVgv !== null ? v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : <Contador valor={v} />}</b>
-                    <span className="text-muted-foreground">/{alvo}</span>
-                  </span>
-                </div>
-                <div className="h-2 mt-2 rounded-full bg-muted overflow-hidden">
-                  <Barra pct={pct} className={v >= alvo ? "bg-success" : noRitmo ? "bg-primary" : "bg-warning"} />
-                </div>
-                <div className="text-xs mt-1.5 text-muted-foreground">
-                  {porVgv !== null && vm ? (
-                    <>
-                      {vm.qtd} {vm.qtd === 1 ? "venda" : "vendas"} · VGV <b className="text-foreground">{reais(vgvMesAtual)}</b> de {reais(metas.mesVgv)} · conta {vm.por === "vgv" ? "o VGV" : "a quantidade"}
-                    </>
-                  ) : (
-                    <>
-                      Meta diária: <b className="text-foreground">{metaPorDia(alvo)}</b> · hoje: {dHoje[m]}
-                    </>
-                  )}
-                </div>
-                <div className={`text-xs mt-0.5 ${v >= alvo ? "text-success font-semibold" : noRitmo ? "text-muted-foreground" : "text-warning font-semibold"}`}>
-                  {v >= alvo
-                    ? "Meta batida! 🏆"
-                    : noRitmo
-                      ? `No ritmo: projeção de ${projecao}`
-                      : `Fora do ritmo (projeção ${projecao}). Precisa de ${(falta / diasRestantes).toFixed(1).replace(".", ",")}/dia`}
-                </div>
-              </div>
-            );
-          })}
+      {/* agenda: atrasados e de hoje */}
+      <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "280ms" }}>
+        <div className="flex items-center justify-between mb-2">
+          <h2 className="font-bold">Agenda</h2>
+          <Button variant="ghost" size="sm" onClick={() => onIr?.("agenda")}>
+            Abrir agenda
+          </Button>
         </div>
-      </section>
-
-      {/* conquistas */}
-      <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5 shadow-card" style={{ animationDelay: "240ms" }}>
-        <h3 className="font-bold flex items-center gap-2 mb-3">
-          <Trophy className="w-4 h-4 text-primary" /> Conquistas
-          <span className="text-xs font-normal text-muted-foreground">
-            · {conquistas.filter((c) => c.ok).length}/{conquistas.length}
-          </span>
-        </h3>
-        <div className="grid gap-2 grid-cols-2 sm:grid-cols-3 lg:grid-cols-5">
-          {conquistas.map((c) => (
-            <div key={c.id} className={`arena-card rounded-xl border p-3 text-center ${c.ok ? "border-primary/30 bg-primary/5" : "opacity-55"}`} title={c.desc}>
-              <div className="text-2xl">{c.ok ? c.icone : <Lock className="w-6 h-6 mx-auto text-muted-foreground" />}</div>
-              <div className="font-semibold text-sm mt-1">{c.nome}</div>
-              <div className="text-[11px] text-muted-foreground leading-tight">{c.desc}</div>
-            </div>
-          ))}
-        </div>
-        <p className="text-[11px] text-muted-foreground mt-3 flex items-center gap-1">
-          <Zap className="w-3 h-3" /> XP: ligação 1 · lead 10 · interação 3 · negociação 25 · visita 60 · documento 120 · venda 600. Ligações vêm da
-          Oferta Ativa; o resto do botão + ou de Relatórios → Registrar.
-        </p>
+        {agenda.length ? (
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            {agenda.map((t: any) => {
+              const d = new Date(t.due_date);
+              const atrasado = d < inicioDoDia;
+              return (
+                <li key={t.id}>
+                  <button type="button" className="w-full text-left rounded-xl border px-3 py-2 hover:bg-muted" onClick={() => onIr?.("agenda", { id: t.id })}>
+                    <span className={`block text-xs font-semibold ${atrasado ? "text-destructive" : "text-muted-foreground"}`}>
+                      {atrasado ? `Atrasado · ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : `Hoje · ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
+                    </span>
+                    <span className="block text-sm font-medium truncate">{t.title}</span>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">Nada pendente para hoje.</p>
+        )}
       </section>
 
       {pops.map((p) => (
@@ -697,7 +697,6 @@ export function ArenaModule() {
         </div>
       )}
 
-      {/* metas */}
       <DefinirMetasDialog open={!!editando} onOpenChange={(v) => !v && setEditando(null)} onSalvo={setMetas} />
     </div>
   );

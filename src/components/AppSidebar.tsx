@@ -40,8 +40,7 @@ const grupos: { titulo: string; itens: Item[] }[] = [
   {
     titulo: "Dia a dia",
     itens: [
-      { id: "arena", label: "Arena", icon: Trophy },
-      { id: "dashboard", label: "Início", icon: Home },
+      { id: "arena", label: "Hoje", icon: Home },
       { id: "agenda", label: "Agenda", icon: CalendarIcon },
       { id: "leads", label: "Leads", icon: Users },
       { id: "negocios", label: "Negócios", icon: Briefcase },
@@ -51,8 +50,7 @@ const grupos: { titulo: string; itens: Item[] }[] = [
   {
     titulo: "Prospecção",
     itens: [
-      { id: "ligacoes", label: "Ligações", icon: Phone },
-      { id: "mailing", label: "Mailing", icon: Mail },
+      { id: "ligacoes", label: "Oferta Ativa", icon: Phone },
       { id: "email-marketing", label: "Email Marketing", icon: AtSign },
     ],
   },
