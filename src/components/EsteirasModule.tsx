@@ -1991,7 +1991,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 </div>
               )}
 
-              <div className="rounded-2xl border bg-card p-4 shadow-card flex flex-col lg:flex-row lg:items-center gap-4">
+              <div className="rounded-2xl border bg-card p-4 shadow-card flex flex-col xl:flex-row xl:items-center gap-4">
                 <div className="flex-1 min-w-0">
                   <div className="flex items-baseline gap-2">
                     <span className="text-3xl font-extrabold tabular-nums tracking-tight">{selecionados.length}</span>
@@ -2086,7 +2086,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     </div>
                   )}
                 </div>
-                <div className="flex flex-wrap gap-2">
+                <div className="flex flex-wrap gap-2 xl:shrink-0 xl:justify-end">
                 {rodando ? (
                   <Button variant="destructive" className="h-11" onClick={() => (pararRef.current = true)}>
                     <Square className="w-4 h-4 mr-1" /> Parar {contagem > 0 ? `(${emPausa ? "pausa — retoma" : "próximo"} em ${Math.floor(contagem / 60)}:${String(contagem % 60).padStart(2, "0")})` : ""}
