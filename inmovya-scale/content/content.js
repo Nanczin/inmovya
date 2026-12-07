@@ -62,8 +62,17 @@ window.IS.enviarCampanhaNaAba = async (request) => {
             useCaption: !!String(request.text || '').trim()
           }]
           : [];
-        // anexos das esteiras do Inmovya: PDF, vídeo, imagem, áudio, documentos (vão depois do texto)
-        (Array.isArray(request.attachments) ? request.attachments : []).forEach(item => {
+        // anexos das esteiras do Inmovya: PDF, vídeo, imagem, áudio, documentos (vão depois do texto).
+        // Arquivo ORIGINAL do computador: lê do disco pelo aplicativo auxiliar e anexa direto
+        // (a janela de escolher arquivo do Windows não funciona na janela escondida da esteira).
+        const itensEsteira = [];
+        for (const item of (Array.isArray(request.attachments) ? request.attachments : [])) {
+          if (item && item.nativePath && !item.data) {
+            const lido = await window.IS.WhatsAppDOM.resolveNativeAttachment({ name: item.name, type: item.type, nativePath: item.nativePath });
+            itensEsteira.push({ ...item, data: lido.data, type: lido.type || item.type, name: lido.name || item.name, nativePath: undefined });
+          } else itensEsteira.push(item);
+        }
+        itensEsteira.forEach(item => {
           if (!item || (!item.data && !item.nativePath)) return;
           attachments.push({
             id: item.id || window.IS.generateUUID(),
@@ -71,7 +80,7 @@ window.IS.enviarCampanhaNaAba = async (request) => {
             type: item.type || 'application/octet-stream',
             size: item.size || 0,
             // arquivo original do computador (lido na hora pelo aplicativo auxiliar, igual ao Scale)
-            ...(item.nativePath ? { nativePath: item.nativePath } : { data: item.data }),
+            data: item.data,
             caption: String(item.caption || ''),
             // depois de qual mensagem (parte separada por ===) o anexo vai
             ...(Number.isInteger(item.messageIndex) ? { messageIndex: item.messageIndex } : {}),
@@ -208,12 +217,19 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         let input = await dom.waitForMessageInput(8000);
         if (!input) throw new Error('A caixa de mensagem não abriu.');
         // mídias do passo: vão ENVIADAS na hora (o WhatsApp não guarda arquivo como rascunho); o texto fica colado
-        const arquivos = (Array.isArray(item.attachments) ? item.attachments : []).filter(a => a && (a.data || a.nativePath)).map(a => ({
+        const brutos = [];
+        for (const a of (Array.isArray(item.attachments) ? item.attachments : [])) {
+          if (a && a.nativePath && !a.data) {
+            const lido = await dom.resolveNativeAttachment({ name: a.name, type: a.type, nativePath: a.nativePath });
+            brutos.push({ ...a, data: lido.data, type: lido.type || a.type, nativePath: undefined });
+          } else brutos.push(a);
+        }
+        const arquivos = brutos.filter(a => a && (a.data || a.nativePath)).map(a => ({
           id: a.id || window.IS.generateUUID(),
           name: a.name || 'anexo',
           type: a.type || 'application/octet-stream',
           size: a.size || 0,
-          ...(a.nativePath ? { nativePath: a.nativePath } : { data: a.data }),
+          data: a.data,
           caption: '',
           messageIndex: 0,
           useCaption: false
