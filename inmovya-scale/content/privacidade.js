@@ -146,7 +146,29 @@
       const r = visivelNoTopo(n);
       if (r) { tituloCache = n; return r; }
     }
+    // o nome pode ser um desenho (logo em SVG) com o rótulo "WhatsApp"
+    for (const el of document.querySelectorAll('[aria-label], [title], svg title, h1')) {
+      const rot = el.tagName === 'title' ? el.textContent : el.getAttribute('aria-label') || el.getAttribute('title') || (el.tagName === 'H1' ? el.textContent : '');
+      if (!/^\s*WhatsApp( Business)?\s*$/i.test(rot || '')) continue;
+      const alvo = el.tagName === 'title' ? el.parentElement : el;
+      if (!alvo || alvo.closest('#is-topo, #main')) continue;
+      const r = alvo.getBoundingClientRect();
+      if (r.width && r.height && r.width < 420 && r.height < 70 && r.top < 160 && r.left < window.innerWidth * 0.6) return r;
+    }
     return null;
+  }
+  // reserva: os ícones do topo da lista (⋮ e nova conversa). Os botões ficam à esquerda deles.
+  function iconesDoTopo() {
+    let melhor = null;
+    for (const el of document.querySelectorAll('[data-icon], [role="button"][aria-label], button[aria-label]')) {
+      if (el.closest('#is-topo, #main, #pane-side, #is-cartao')) continue;
+      const r = el.getBoundingClientRect();
+      if (!r.width || r.width > 60 || r.top > 90 || r.top < 0 || r.left > window.innerWidth * 0.6 || r.left < 70) continue;
+      const rot = (el.getAttribute('data-icon') || el.getAttribute('aria-label') || '').toLowerCase();
+      if (!/menu|op[cç][õo]es|nova conversa|new-chat|new chat|mais/.test(rot)) continue;
+      if (!melhor || r.left < melhor.left) melhor = r;
+    }
+    return melhor;
   }
   // caixinha ao lado do nome "WhatsApp": olho da privacidade + botão do Disparo
   function topo() {
@@ -161,11 +183,18 @@
       box.style.left = `${Math.round(r.right + 12)}px`;
       box.style.top = `${Math.round(r.top + r.height / 2 - 16)}px`;
     } else {
-      // sem o título visível (conversa em tela cheia, etc.): canto de cima da lista
-      const side = document.getElementById('side') || document.getElementById('pane-side');
-      const rs = side ? side.getBoundingClientRect() : null;
-      box.style.left = `${Math.round((rs ? rs.left : 70) + 12)}px`;
-      box.style.top = `${Math.round((rs ? rs.top : 10) + 10)}px`;
+      const ic = iconesDoTopo();
+      if (ic) {
+        const larg = box.getBoundingClientRect().width || 76;
+        box.style.left = `${Math.round(ic.left - larg - 14)}px`;
+        box.style.top = `${Math.round(ic.top + ic.height / 2 - 16)}px`;
+      } else {
+        // sem nada para se guiar: canto de cima da lista
+        const side = document.getElementById('side') || document.getElementById('pane-side');
+        const rs = side ? side.getBoundingClientRect() : null;
+        box.style.left = `${Math.round((rs ? rs.left : 70) + 12)}px`;
+        box.style.top = `${Math.round((rs ? rs.top : 10) + 10)}px`;
+      }
     }
     box.classList.add('on');
     return box;
