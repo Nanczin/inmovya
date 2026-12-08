@@ -138,6 +138,28 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
     }
   };
 
+  // tirar o card: some na hora; dá para desfazer por alguns segundos
+  const tirarPlano = async (plano: Plano) => {
+    setPlanos((ps) => ps.filter((x) => x.id !== plano.id));
+    const { error } = await db.from("planos").delete().eq("id", plano.id);
+    if (error) {
+      toast.error("Não consegui tirar o card", { description: error.message });
+      carregar();
+      return;
+    }
+    toast.success("Card tirado", {
+      duration: 8000,
+      action: {
+        label: "Desfazer",
+        onClick: async () => {
+          const { error: e2 } = await db.from("planos").insert(plano);
+          if (e2) toast.error("Não consegui desfazer", { description: e2.message });
+          carregar();
+        },
+      },
+    });
+  };
+
   const apagarPedido = async (id: string) => {
     const { error } = await db.from("plano_pedidos").delete().eq("id", id);
     if (error) toast.error("Não consegui apagar", { description: error.message });
@@ -299,7 +321,23 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                 <span className={`ml-auto text-xs shrink-0 tabular-nums ${atrasado ? "text-destructive font-semibold" : "text-muted-foreground"}`}>
                   {p.prazo ? `até ${dataCurta(p.prazo)}` : quando(p.created_at)}
                 </span>
+                <button
+                  onClick={() => tirarPlano(p)}
+                  className="shrink-0 -my-1 -mr-1 grid place-items-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted self-center"
+                  aria-label="Tirar este card"
+                  title="Tirar este card"
+                >
+                  <X className="w-4 h-4" />
+                </button>
               </div>
+              {(p.mensagens || []).length > 0 && (p.mensagens || []).every((m) => m.status === "descartada" || m.status === "enviada") && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">Tudo resolvido neste plano.</span>
+                  <Button size="sm" variant="outline" className="h-8 rounded-full" onClick={() => tirarPlano(p)}>
+                    Tirar card
+                  </Button>
+                </div>
+              )}
 
               {p.proximo_passo && <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{p.proximo_passo}</p>}
 
