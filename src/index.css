@@ -165,23 +165,13 @@ All colors MUST be HSL.
     min-height: 100dvh;
   }
 
-  /* Touch optimizations for mobile (só celular: computador com tela de toque
-     também é "pointer: coarse" e os botões pequenos ficavam gordinhos) */
+  /* Celular: NÃO forçar altura mínima em todo botão/campo (deixava caixinhas, ícones e etiquetas
+     esticados e ovais). Os botões do sistema já têm altura boa para o dedo. Só evita o zoom do iPhone nos campos. */
   @media (pointer: coarse) and (max-width: 767px) {
-
-    button,
-    a,
-    input,
+    input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
     select,
     textarea {
-      min-height: 44px;
-    }
-
-    /* Exceção para checkboxes e chaves (liga/desliga) manterem o formato */
-    button[role="checkbox"],
-    button[role="switch"] {
-      min-height: unset;
-      min-width: unset;
+      font-size: max(16px, 1em);
     }
   }
 }

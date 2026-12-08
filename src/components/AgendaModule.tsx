@@ -348,7 +348,7 @@ export function AgendaModule({ initialTaskId }: { initialTaskId?: string }) {
           }}
           aria-label={ok ? "Reabrir" : "Concluir"}
           title={ok ? "Reabrir" : "Concluir"}
-          className={`mt-0.5 w-5 h-5 shrink-0 rounded-full border-2 flex items-center justify-center transition-colors ${
+          className={`mt-0.5 w-5 h-5 min-w-[20px] min-h-[20px] flex-none rounded-md border-2 flex items-center justify-center transition-colors ${
             ok ? "bg-success border-success text-success-foreground" : "border-muted-foreground/40 hover:border-success"
           }`}
         >
