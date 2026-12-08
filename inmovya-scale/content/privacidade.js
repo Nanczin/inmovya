@@ -51,24 +51,31 @@
     html.is-priv #main [role="listitem"] [role="row"],
     html.is-priv #main [role="row"] .message-in,
     html.is-priv #main [role="row"] .message-out { filter: none; }
+    #is-topo {
+      position: fixed; z-index: 10001; display: none; align-items: center; gap: 6px;
+    }
+    #is-topo.on { display: inline-flex; }
     #is-priv-btn {
-      position: fixed; left: 78px; bottom: 16px; z-index: 10001;
-      width: 40px; height: 40px; border-radius: 999px; border: 1px solid rgba(0,0,0,.08);
-      display: grid; place-items: center; cursor: pointer;
-      background: #ffffff; color: #013459; box-shadow: 0 6px 18px rgba(0,0,0,.18);
+      width: 32px; height: 32px; border-radius: 999px; border: 1px solid rgba(0,0,0,.08);
+      display: grid; place-items: center; cursor: pointer; padding: 0;
+      background: #ffffff; color: #013459; box-shadow: 0 2px 8px rgba(0,0,0,.12);
       transition: transform .15s ease, background .15s ease;
+    }
+    #is-topo #is-dsp-botao {
+      position: static !important; left: auto !important; bottom: auto !important;
+      height: 32px; padding: 0 12px !important; font-size: 12px !important; box-shadow: 0 2px 8px rgba(29,78,216,.25) !important;
     }
     #is-priv-btn:hover { transform: translateY(-2px); }
     html.is-priv #is-priv-btn { background: #013459; color: #fff; border-color: #013459; }
     body.dark #is-priv-btn { background: #202c33; color: #e9edef; border-color: rgba(255,255,255,.08); }
     html.is-priv body.dark #is-priv-btn { background: #f5a142; color: #2a1503; }
-    #is-priv-btn svg { width: 20px; height: 20px; }
+    #is-priv-btn svg { width: 17px; height: 17px; }
     #is-priv-aviso {
-      position: fixed; left: 126px; bottom: 22px; z-index: 10001; padding: 6px 10px; border-radius: 999px;
+      position: fixed; left: 50%; top: 14px; z-index: 10005; padding: 6px 10px; border-radius: 999px;
       background: #013459; color: #fff; font: 600 12px/1.2 -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
-      box-shadow: 0 6px 18px rgba(0,0,0,.18); opacity: 0; transform: translateX(-6px); transition: all .2s ease; pointer-events: none;
+      box-shadow: 0 6px 18px rgba(0,0,0,.18); opacity: 0; transform: translate(-50%, -6px); transition: all .2s ease; pointer-events: none;
     }
-    #is-priv-aviso.on { opacity: 1; transform: none; }
+    #is-priv-aviso.on { opacity: 1; transform: translate(-50%, 0); }
   `;
   (document.head || document.documentElement).appendChild(css);
 
@@ -110,14 +117,62 @@
     try { chrome.storage.local.set({ [CHAVE]: ativo }); } catch (_) { /* extensão recarregada */ }
   }
 
+  // título "WhatsApp" / "WhatsApp Business" no topo da lista de conversas
+  function tituloWhatsApp() {
+    const alvos = document.querySelectorAll('h1, header span, [role="heading"]');
+    for (const el of alvos) {
+      const t = (el.textContent || '').trim();
+      if (!/^WhatsApp( Business)?$/i.test(t)) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width > 0 && r.height > 0 && r.left < window.innerWidth / 2 && r.top < 140) return el;
+    }
+    return null;
+  }
+  // caixinha ao lado do nome "WhatsApp": olho da privacidade + botão do Disparo
+  function topo() {
+    let box = document.getElementById('is-topo');
+    if (!box) {
+      box = document.createElement('div');
+      box.id = 'is-topo';
+      document.body.appendChild(box);
+    }
+    const t = tituloWhatsApp();
+    if (t) {
+      const r = t.getBoundingClientRect();
+      // mede o texto (não o bloco inteiro) para ficar colado no nome
+      let direita = r.right;
+      try {
+        const range = document.createRange();
+        range.selectNodeContents(t);
+        const rr = range.getBoundingClientRect();
+        if (rr.width) direita = rr.right;
+      } catch (_) { /* usa o bloco */ }
+      box.style.left = `${Math.round(direita + 10)}px`;
+      box.style.top = `${Math.round(r.top + r.height / 2 - 16)}px`;
+    } else {
+      // sem o título visível (conversa em tela cheia, etc.): canto de cima da lista
+      const side = document.getElementById('side') || document.getElementById('pane-side');
+      const rs = side ? side.getBoundingClientRect() : null;
+      box.style.left = `${Math.round((rs ? rs.left : 70) + 12)}px`;
+      box.style.top = `${Math.round((rs ? rs.top : 10) + 10)}px`;
+    }
+    box.classList.add('on');
+    return box;
+  }
   function botao() {
-    if (document.getElementById('is-priv-btn') || !document.body) return;
-    btn = document.createElement('button');
-    btn.id = 'is-priv-btn';
-    btn.type = 'button';
-    btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); alternar(); });
-    document.body.appendChild(btn);
-    aplicar(ativo, false);
+    if (!document.body) return;
+    const box = topo();
+    if (!document.getElementById('is-priv-btn')) {
+      btn = document.createElement('button');
+      btn.id = 'is-priv-btn';
+      btn.type = 'button';
+      btn.addEventListener('click', e => { e.preventDefault(); e.stopPropagation(); alternar(); });
+      aplicar(ativo, false);
+    }
+    if (btn && btn.parentElement !== box) box.prepend(btn);
+    // o botão do Disparo vem para cá também (sai do canto de baixo)
+    const dsp = document.getElementById('is-dsp-botao');
+    if (dsp && dsp.parentElement !== box) box.appendChild(dsp);
   }
 
   // atalho Alt+P
@@ -138,5 +193,6 @@
   } catch (_) { /* segue */ }
 
   botao();
-  setInterval(botao, 3000); // o WhatsApp redesenha a página: garante o botão
+  setInterval(botao, 1000); // o WhatsApp redesenha a página: garante os botões no lugar
+  window.addEventListener('resize', botao);
 })();
