@@ -2,7 +2,7 @@
     "manifest_version": 3,
     "name": "Inmovya Scale",
     "short_name": "Inmovya Scale",
-    "version": "1.39.0",
+    "version": "1.40.0",
     "description": "Ferramentas de produtividade e respostas rápidas para WhatsApp Web.",
     "icons": {
         "16": "icons/icon16.png",
@@ -73,7 +73,8 @@
                 "content/trava.js",
                 "content/cartao-lead.js",
                 "content/disparo.js",
-                "content/respostas.js"
+                "content/respostas.js",
+                "content/privacidade.js"
             ],
             "run_at": "document_end"
         },
