@@ -160,7 +160,6 @@ button[role="radio"] {
 }
 button[role="switch"] {
   flex: none;
-  transform: none !important;
 }
 input[type="checkbox"],
 input[type="radio"] {
