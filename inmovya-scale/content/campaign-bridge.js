@@ -148,6 +148,20 @@
       window.dispatchEvent(new CustomEvent('INMOVYA_TESTE_ABRIR_RESULT', { detail: { token: detail.token, r: chrome.runtime.lastError ? { erro: chrome.runtime.lastError.message } : r } }));
     });
   });
+  // O Plano: conversas do WhatsApp Web para o time de agentes (por telefone ou etiqueta)
+  window.addEventListener('INMOVYA_LER_CONVERSAS', event => {
+    const detail = event.detail || {};
+    try {
+      chrome.runtime.sendMessage({ action: 'ler_conversas', args: detail.args || {} }, response => {
+        const error = chrome.runtime.lastError?.message || (!response?.ok && response?.error) || '';
+        window.dispatchEvent(new CustomEvent('INMOVYA_LER_CONVERSAS_RESULT', {
+          detail: { token: detail.token, ok: !!response?.ok && !error, conversas: response?.conversas || [], error }
+        }));
+      });
+    } catch (e) {
+      window.dispatchEvent(new CustomEvent('INMOVYA_LER_CONVERSAS_RESULT', { detail: { token: detail.token, ok: false, conversas: [], error: 'extensão recarregada: atualize a página' } }));
+    }
+  });
   // Varredura: quem da esteira já respondeu (o WhatsApp Web aberto confere)
   window.addEventListener('INMOVYA_VARRER_RESPOSTAS', event => {
     const detail = event.detail || {};

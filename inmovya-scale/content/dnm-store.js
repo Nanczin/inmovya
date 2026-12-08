@@ -202,6 +202,39 @@
     if (!chat) return null;
     return { chatId: idTexto(chat), etiquetas: nomesDasEtiquetas(chat) };
   }
+  // O Plano: conversas para o time de agentes ler (por telefone e/ou por etiqueta), com as últimas mensagens
+  function conversasParaPlano(args) {
+    const limite = Math.min(60, Math.max(1, Number(args?.limite) || 20));
+    const maxConversas = Math.min(150, Math.max(1, Number(args?.maxConversas) || 60));
+    const chats = lista(colecoes().Chat).filter(ehPessoa);
+    if (!chats.length) throw new Error('as conversas do WhatsApp ainda não carregaram');
+    const alvosTel = new Set((args?.telefones || []).map(ultimos8).filter(k => k.length === 8));
+    const alvosEtq = (args?.etiquetas || []).map(normal);
+    const escolhidos = chats.filter(c => {
+      if (alvosTel.size && alvosTel.has(ultimos8(telefoneDoChat(c)))) return true;
+      if (alvosEtq.length) return nomesDasEtiquetas(c).some(n => alvosEtq.includes(normal(n)));
+      return false;
+    }).sort((a, b) => (Number(pegar(b, 't')) || 0) - (Number(pegar(a, 't')) || 0)).slice(0, maxConversas);
+    return escolhidos.map(chat => {
+      const msgs = lista(pegar(chat, 'msgs')).filter(m => !TIPOS_SISTEMA.has(String(pegar(m, 'type') || ''))).slice(-limite).map(m => {
+        const id = pegar(m, 'id');
+        const t = Number(pegar(m, 't')) || 0;
+        const tipo = String(pegar(m, 'type') || 'chat');
+        let texto = String(pegar(m, 'body') || pegar(m, 'caption') || '');
+        if (/^data:|^\/9j\//.test(texto)) texto = '';
+        if (!texto && tipo !== 'chat') texto = `[${tipo === 'ptt' || tipo === 'audio' ? 'áudio' : tipo === 'image' ? 'imagem' : tipo === 'video' ? 'vídeo' : tipo === 'document' ? 'documento' : tipo}]`;
+        return { quem: id && (id.fromMe ?? pegar(id, 'fromMe')) ? 'corretor' : 'lead', texto: texto.slice(0, 600), hora: t ? new Date(t * 1000).toISOString() : null };
+      }).filter(m => m.texto);
+      return {
+        telefone: telefoneDoChat(chat) || '',
+        nome: nomeDoChat(chat),
+        etiquetas: nomesDasEtiquetas(chat),
+        ultima: Number(pegar(chat, 't')) ? new Date(Number(pegar(chat, 't')) * 1000).toISOString() : null,
+        naoLidas: Number(pegar(chat, 'unreadCount')) || 0,
+        mensagens: msgs,
+      };
+    });
+  }
   // telefone da conversa aberta agora (para o Disparo conferir que abriu a pessoa certa)
   function conversaAtiva() {
     const col = colecoes().Chat;
@@ -341,6 +374,7 @@
       else if (op === 'respondeuDesde') resposta = { ok: true, dados: respondeuDesde(args.itens) };
       else if (op === 'acks') resposta = { ok: true, dados: acks(args.itens) };
       else if (op === 'ativa') resposta = { ok: true, dados: conversaAtiva() };
+      else if (op === 'conversasParaPlano') resposta = { ok: true, dados: conversasParaPlano(args) };
       else if (op === 'acharConversa') resposta = { ok: true, dados: acharConversa(args.telefone) };
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };

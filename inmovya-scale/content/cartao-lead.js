@@ -441,7 +441,8 @@
       hora: x.hora || null,
     }));
     let d;
-    try { d = await op('gerarPlano', { telefone: st.telefone, mensagens }); } catch (e) {
+    const etiquetas = st.etq ? st.etq.todas.filter(e => st.etq.ativas.includes(e.id)).map(e => e.nome) : [];
+    try { d = await op('gerarPlano', { telefone: st.telefone, mensagens, etiquetas }); } catch (e) {
       if (/pedido desconhecido/.test(e?.message || '')) throw new Error('O Inmovya aberto ainda não tem O Plano. Publique a versão nova e aperte F5 na aba do Inmovya.');
       throw e;
     }

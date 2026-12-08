@@ -26,6 +26,12 @@
     window.addEventListener('message', ouvir);
     window.postMessage({ __isDnm: 'pedido', id, op, args }, '*');
   });
+  // O Plano: o Inmovya pede as conversas (por telefone ou por etiqueta 20/50/70) para o time de agentes ler
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.action !== 'ler_conversas_aba') return;
+    perguntar('conversasParaPlano', msg.args || {}, 25000).then(r => sendResponse(r.ok ? { ok: true, conversas: r.dados || [] } : { ok: false, error: r.erro || 'erro' }));
+    return true;
+  });
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.action !== 'varrer_respostas_aba') return;
     perguntar(msg.tipo === 'enviado' ? 'enviouDesde' : 'respondeuDesde', { itens: msg.itens || [] }).then(r => sendResponse(r.ok ? { ok: true, respondidos: r.dados || [] } : { ok: false, error: r.erro || 'erro' }));

@@ -14,7 +14,7 @@ try {
 }
 import { colocarNaEsteira, tirarDaEsteira, enviadoHoje } from "@/lib/esteiras";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
-import { contextoDoLead, criarPedido, comandoDoPedido } from "@/lib/oPlano";
+import { contextoDoLead, criarPedido, comandoDoPedido, iniciarCompletarPedidos } from "@/lib/oPlano";
 
 const CAMPOS = "id, nome, telefone, email, status, tags, origem, observacoes, esteira_id, esteira_passo, esteira_proximo, created_at";
 const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
@@ -231,6 +231,7 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
         ...ctx,
         telefone_da_conversa: String(d.telefone || ""),
         conversa_whatsapp: conversa,
+        etiquetas_whatsapp: Array.isArray(d.etiquetas) ? d.etiquetas.map(String) : [],
         leads_com_mesmo_telefone: achados.length,
       });
       window.dispatchEvent(new Event("oplano:atualizar"));
@@ -255,6 +256,8 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
 
 export function PonteScale() {
   const navigate = useNavigate();
+  // pedidos do O Plano feitos no celular: este computador completa com as conversas do WhatsApp
+  useEffect(() => iniciarCompletarPedidos(), []);
   useEffect(() => {
     const ouvir = async (ev: Event) => {
       const { token, op, dados } = ((ev as CustomEvent).detail || {}) as any;

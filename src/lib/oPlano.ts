@@ -51,6 +51,50 @@ export interface Plano {
 
 const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
 
+// ---------- conversas do WhatsApp (pelo Inmovya Scale, com o WhatsApp Web aberto) ----------
+export type ConversaWA = {
+  telefone: string;
+  nome: string;
+  etiquetas: string[];
+  ultima: string | null;
+  naoLidas: number;
+  mensagens: { quem: "lead" | "corretor"; texto: string; hora: string | null }[];
+};
+/** Lê as conversas do WhatsApp Web aberto (só leitura). null = WhatsApp/Scale indisponível. */
+export async function lerConversas(args: { telefones?: string[]; etiquetas?: string[]; limite?: number; maxConversas?: number }, timeoutMs = 30000): Promise<{ conversas: ConversaWA[] } | { erro: string }> {
+  // sem o Scale neste navegador (ex.: celular), nem tenta
+  if (!(await checarExtensao(1500))) return { erro: "o Inmovya Scale não está neste navegador (o Inmovya aberto no computador completa com o WhatsApp)" };
+  if (!extensaoAtualizada("1.39.0")) return { erro: "o Inmovya Scale está desatualizado (precisa da versão 1.39 para ler as conversas)" };
+  return lerConversasAgora(args, timeoutMs);
+}
+const lerConversasAgora = (args: { telefones?: string[]; etiquetas?: string[]; limite?: number; maxConversas?: number }, timeoutMs: number) =>
+  new Promise<{ conversas: ConversaWA[] } | { erro: string }>((resolve) => {
+    const token = crypto.randomUUID();
+    const fim = window.setTimeout(() => {
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      resolve({ erro: "o Inmovya Scale não respondeu (WhatsApp Web aberto e Scale 1.39 ou mais novo?)" });
+    }, timeoutMs);
+    const ouvir = (ev: CustomEvent) => {
+      if (ev.detail?.token !== token) return;
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      resolve(ev.detail?.ok ? { conversas: ev.detail.conversas || [] } : { erro: ev.detail?.error || "não consegui ler o WhatsApp" });
+    };
+    window.addEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+    window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args } }));
+  });
+const ult8 = (t?: string | null) => dig(t).slice(-8);
+const norm = (t: string) => String(t || "").trim().toLowerCase();
+/** Etapa pela etiqueta do WhatsApp (a etiqueta é a referência). */
+export const etapaPelasEtiquetas = (etqs: string[]) => {
+  const n = etqs.map(norm);
+  if (n.includes("fechado")) return "Fechado";
+  if (n.includes("70%") || n.includes("75%")) return "70%";
+  if (n.includes("50%")) return "50%";
+  if (n.includes("20%")) return "20%";
+  return null;
+};
+
 // ---------- contexto (foto do momento) ----------
 export async function contextoDoLead(leadId: string) {
   const [{ data: lead, error }, { data: tarefas }] = await Promise.all([
@@ -64,7 +108,18 @@ export async function contextoDoLead(leadId: string) {
   if (error) throw error;
   if (!lead) throw new Error("Lead não encontrado.");
   const l: any = lead;
+  // a conversa do WhatsApp é a fonte principal (o CRM nem sempre está atualizado)
+  const wa = ult8(l.telefone).length === 8 ? await lerConversas({ telefones: [l.telefone], limite: 40, maxConversas: 1 }, 15000) : { erro: "lead sem telefone" };
+  const conv = "conversas" in wa ? wa.conversas[0] : null;
   return {
+    fonte_principal: conv ? "whatsapp" : "crm",
+    ...(conv
+      ? { conversa_whatsapp: conv.mensagens, etiquetas_whatsapp: conv.etiquetas, etapa_whatsapp: etapaPelasEtiquetas(conv.etiquetas), ultima_mensagem_whatsapp: conv.ultima, nao_lidas: conv.naoLidas }
+      : {
+          aviso_whatsapp: "erro" in wa ? `Não li o WhatsApp: ${wa.erro}.` : "Conversa não encontrada no WhatsApp.",
+          // pedido feito no celular: o Inmovya aberto no computador completa com a conversa
+          precisa_whatsapp: "erro" in wa && /não está neste navegador/.test(wa.erro),
+        }),
     lead: {
       id: l.id,
       nome: l.nome,
@@ -138,13 +193,58 @@ export async function contextoDoDia() {
       .filter((l) => alvo.includes(String(l.status)))
       .map((l) => ({ lead_id: l.id, nome: l.nome, telefone: l.telefone, etapa: l.status, ultimo_contato: l.ultimo_contato, empreendimento: l.projeto_origem, observacoes: curta(l.observacoes) }));
 
+  // leads pelas ETIQUETAS do WhatsApp (70%, 50%, 20%) com as últimas mensagens de cada conversa
+  const wa = await lerConversas({ etiquetas: ["70%", "75%", "50%", "20%"], limite: 15, maxConversas: 150 }, 40000);
+  let porWhatsApp: { leads_70: any[]; leads_50: any[]; leads_20_ativos: any[]; total_20: number } | null = null;
+  if ("conversas" in wa) {
+    const { data: todos } = await supabase.from("leads").select("id, nome, telefone, status, projeto_origem, observacoes").eq("user_id", user.id).limit(5000);
+    const porTel = new Map<string, any>();
+    ((todos as any[]) || []).forEach((l) => {
+      const k = ult8(l.telefone);
+      if (k.length === 8 && !porTel.has(k)) porTel.set(k, l);
+    });
+    const tresDias = Date.now() - 3 * 86400000;
+    const item = (c: ConversaWA, n: number) => {
+      const l = porTel.get(ult8(c.telefone));
+      return {
+        lead_id: l?.id || null,
+        nome: l?.nome || c.nome,
+        telefone: c.telefone,
+        etapa_whatsapp: etapaPelasEtiquetas(c.etiquetas),
+        etiquetas_whatsapp: c.etiquetas,
+        etapa_crm: l?.status || null,
+        empreendimento: l?.projeto_origem || null,
+        observacoes_crm: curta(l?.observacoes),
+        ultima_mensagem: c.ultima,
+        nao_lidas: c.naoLidas,
+        conversa: c.mensagens.slice(-n).map((m) => ({ ...m, texto: m.texto.slice(0, 400) })),
+      };
+    };
+    const etapa = (c: ConversaWA) => etapaPelasEtiquetas(c.etiquetas);
+    const de20 = wa.conversas.filter((c) => etapa(c) === "20%");
+    // 20%: só quem está ativo (mensagem do lead nos últimos 3 dias ou não lida)
+    const ativos20 = de20.filter((c) => c.naoLidas > 0 || c.mensagens.some((m) => m.quem === "lead" && m.hora && new Date(m.hora).getTime() > tresDias));
+    porWhatsApp = {
+      leads_70: wa.conversas.filter((c) => etapa(c) === "70%").slice(0, 40).map((c) => item(c, 15)),
+      leads_50: wa.conversas.filter((c) => etapa(c) === "50%").slice(0, 40).map((c) => item(c, 12)),
+      leads_20_ativos: ativos20.slice(0, 25).map((c) => item(c, 8)),
+      total_20: de20.length,
+    };
+  }
+
   return {
     data: agora.toISOString(),
+    fonte_dos_leads: porWhatsApp ? "etiquetas e conversas do WhatsApp" : "CRM (o WhatsApp não foi lido)",
+    ...(porWhatsApp
+      ? {}
+      : {
+          aviso_whatsapp: `Não li o WhatsApp: ${"erro" in wa ? wa.erro : ""}. Leads e etapas vieram do CRM, que pode estar desatualizado.`,
+          precisa_whatsapp: "erro" in wa && /não está neste navegador/.test(wa.erro),
+        }),
     numeros_hoje: soma(inicioDia),
     numeros_mes: soma(inicioMes),
     metas_mes: (metas.data as any)?.metas || null,
-    leads_70: porEtapa(["70%", "70", "75%", "75"]),
-    leads_50: porEtapa(["50%", "50"]),
+    ...(porWhatsApp || { leads_70: porEtapa(["70%", "70", "75%", "75"]), leads_50: porEtapa(["50%", "50"]) }),
     agenda_hoje: (agenda.data || []).map((t: any) => ({ titulo: t.title, quando: t.due_date, lead_id: t.lead_id })),
   };
 }
@@ -351,7 +451,7 @@ export async function enviarAprovadas(fila: ItemEnvio[], aoMudar: (e: EstadoEnvi
 
 /** Para os botões "Gerar Plano" do lead: cria o pedido, abre o Claude e avisa. */
 export async function gerarPlanoComAviso(leadId: string) {
-  const t = toast.loading("Criando o pedido do plano…");
+  const t = toast.loading("Lendo a conversa no WhatsApp e criando o pedido…");
   try {
     await gerarPlanoDoLead(leadId, "crm");
     if (ehCelular()) toast.dismiss(t);
@@ -359,4 +459,53 @@ export async function gerarPlanoComAviso(leadId: string) {
   } catch (e: any) {
     toast.error("Não consegui criar o pedido", { id: t, description: e?.message });
   }
+}
+
+
+// ---------- pedido feito no celular: o computador completa com o WhatsApp ----------
+// Roda em toda aba do Inmovya (PonteScale). Se este navegador tem o Scale e o WhatsApp Web aberto,
+// pega os pedidos marcados "precisa_whatsapp", lê as conversas e atualiza o pedido antes do Claude processar.
+const completando = new Set<string>();
+async function completarPedido(p: PlanoPedido) {
+  if (completando.has(p.id) || !p.contexto?.precisa_whatsapp || p.status === "pronto" || p.status === "erro") return;
+  completando.add(p.id);
+  try {
+    if (!(await checarExtensao(1500))) return;
+    // só uma aba faz (trava de 2 min por pedido)
+    const k = `oplano_completar_${p.id}`;
+    try {
+      const v = Number(localStorage.getItem(k)) || 0;
+      if (Date.now() - v < 120000) return;
+      localStorage.setItem(k, String(Date.now()));
+    } catch {
+      /* segue */
+    }
+    const novo = p.tipo === "dia" ? await contextoDoDia() : p.lead_id ? await contextoDoLead(p.lead_id) : null;
+    if (!novo || (novo as any).precisa_whatsapp) return;
+    await db
+      .from("plano_pedidos")
+      .update({ contexto: { ...p.contexto, ...novo, precisa_whatsapp: false, completado_pelo_computador: new Date().toISOString() } })
+      .eq("id", p.id);
+  } catch (e) {
+    console.warn("[O Plano] não completei o pedido com o WhatsApp", e);
+  } finally {
+    completando.delete(p.id);
+  }
+}
+export function iniciarCompletarPedidos() {
+  let ativo = true;
+  const desde = new Date(Date.now() - 30 * 60000).toISOString();
+  db.from("plano_pedidos")
+    .select("*")
+    .in("status", ["pendente", "processando"])
+    .gte("created_at", desde)
+    .then(({ data }: any) => ativo && (data || []).forEach((p: PlanoPedido) => completarPedido(p)));
+  const canal = supabase
+    .channel("o-plano-completar")
+    .on("postgres_changes", { event: "INSERT", schema: "public", table: "plano_pedidos" }, (ev: any) => completarPedido(ev.new as PlanoPedido))
+    .subscribe();
+  return () => {
+    ativo = false;
+    supabase.removeChannel(canal);
+  };
 }

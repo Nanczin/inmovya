@@ -570,6 +570,21 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     respostaRecebida(request.telefone, request.t).then(() => sendResponse({ ok: true }));
     return true;
   }
+  // O Plano: o Inmovya pede as conversas do WhatsApp Web aberto (só leitura, não abre conversa nem envia nada)
+  if (request?.action === 'ler_conversas') {
+    (async () => {
+      const abas = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' })).filter(a => !String(a.url || '').includes('inmovya_auto'));
+      if (!abas.length) return { ok: false, error: 'O WhatsApp Web não está aberto' };
+      let ultimoErro = '';
+      for (const aba of abas) {
+        const r = await new Promise(res => chrome.tabs.sendMessage(aba.id, { action: 'ler_conversas_aba', args: request.args || {} }, x => res(chrome.runtime.lastError ? { ok: false, error: chrome.runtime.lastError.message } : x)));
+        if (r?.ok) return r;
+        ultimoErro = r?.error || ultimoErro;
+      }
+      return { ok: false, error: ultimoErro || 'não consegui ler o WhatsApp' };
+    })().then(sendResponse);
+    return true;
+  }
   // Varredura: o Inmovya manda os leads da esteira e o WhatsApp Web aberto diz quem respondeu
   if (request?.action === 'varrer_respostas') {
     (async () => {
