@@ -26,6 +26,7 @@ const moduleNames: Record<string, string> = {
   negocios: "Negócios",
   esteiras: "Esteiras",
   "o-plano": "O Plano",
+  piloto: "Piloto do dia",
   funil: "Funil",
   campanhas: "Campanhas",
   materiais: "Materiais",
