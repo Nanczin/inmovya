@@ -17,6 +17,7 @@ import { avisarInmovyaPronto } from "@/components/SplashInmovya";
 
 // Telas carregadas sob demanda: o Inmovya abre mais rápido. Depois de abrir, elas são baixadas em segundo plano,
 // então trocar de tela continua instantâneo.
+import { AvisoInstalarCelular } from "@/components/InstalarApp";
 const LeadsModule = lazy(() => import("@/components/LeadsModule").then((x) => ({ default: x.LeadsModule })));
 const GmailSystemModule = lazy(() => import("@/components/GmailSystemModule").then((x) => ({ default: x.GmailSystemModule })));
 const MailingModule = lazy(() => import("@/components/MailingModule").then((x) => ({ default: x.MailingModule })));
@@ -251,6 +252,7 @@ const Index = () => {
 
 
           <Header activeModule={activeModule} onNavigate={handleNavigation} />
+          <AvisoInstalarCelular />
 
           <main className="flex-1 overflow-auto">
             <div className="h-full p-3 sm:p-4 md:p-6">

@@ -12,7 +12,8 @@ import { EditProfileDialog } from "@/components/dialogs/EditProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { useNotifications } from "@/hooks/useNotifications";
-import { Bell, Search, User, Settings, LogOut } from "lucide-react";
+import { Bell, Search, User, Settings, LogOut, Download } from "lucide-react";
+import { useInstalarApp, PassosInstalar } from "@/components/InstalarApp";
 import { toast } from "sonner";
 interface HeaderProps {
   activeModule: string;
@@ -54,6 +55,7 @@ export function Header({
   const {
     unreadCount
   } = useNotifications();
+  const app = useInstalarApp();
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
@@ -142,6 +144,12 @@ export function Header({
               <Settings className="mr-2 h-4 w-4" />
               <span>Editar Perfil</span>
             </DropdownMenuItem>
+            {!app.instalado && (
+              <DropdownMenuItem onClick={app.instalar}>
+                <Download className="mr-2 h-4 w-4" />
+                <span>Instalar app</span>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem className="text-destructive" onClick={handleLogout}>
               <LogOut className="mr-2 h-4 w-4" />
@@ -189,6 +197,12 @@ export function Header({
               <Settings className="mr-2 h-4 w-4" />
               <span>Editar Perfil</span>
             </DropdownMenuItem>
+            {!app.instalado && (
+              <DropdownMenuItem onClick={app.instalar}>
+                <Download className="mr-2 h-4 w-4" />
+                <span>Instalar app</span>
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem className="text-destructive" onClick={handleLogout}>
               <LogOut className="mr-2 h-4 w-4" />
@@ -207,5 +221,7 @@ export function Header({
 
     {/* Edit Profile Dialog */}
     <EditProfileDialog isOpen={isEditProfileOpen} onClose={handleProfileClose} />
+
+    <PassosInstalar open={app.passos} onOpenChange={app.setPassos} />
   </>;
 }

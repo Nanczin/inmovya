@@ -47,12 +47,13 @@ export default defineConfig(({ mode }) => ({
       manifest: {
         name: 'Inmovya',
         short_name: 'Inmovya',
-        description: 'Sistema de Vendas Imobiliárias com IA',
+        description: 'Inmovya, o futuro do mercado imobiliário',
         theme_color: '#013459',
         background_color: '#013459',
         display: 'standalone',
-        orientation: 'portrait',
-        scope: 'https://inmovya.elyondigital.com.br/',
+        orientation: 'any',
+        scope: '/',
+        id: '/',
         start_url: '/',
         icons: [
           {
@@ -66,7 +67,7 @@ export default defineConfig(({ mode }) => ({
             type: 'image/png'
           },
           {
-            src: '/icons/icon-512x512.png',
+            src: '/icons/icon-maskable-512x512.png',
             sizes: '512x512',
             type: 'image/png',
             purpose: 'maskable'
