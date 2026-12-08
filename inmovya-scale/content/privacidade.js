@@ -62,9 +62,12 @@
       transition: transform .15s ease, background .15s ease;
     }
     #is-topo #is-dsp-botao {
-      position: static !important; left: auto !important; bottom: auto !important;
-      height: 32px; padding: 0 12px !important; font-size: 12px !important; box-shadow: 0 2px 8px rgba(29,78,216,.25) !important;
+      position: relative !important; left: auto !important; bottom: auto !important;
+      width: 32px; height: 32px; padding: 0 !important; border-radius: 999px !important; justify-content: center;
+      font-size: 0 !important; gap: 0 !important; box-shadow: 0 2px 8px rgba(29,78,216,.25) !important;
     }
+    #is-topo #is-dsp-botao::before { content: '📣'; font-size: 15px; line-height: 1; }
+    #is-topo #is-dsp-botao .dsp-ponto { position: absolute; top: -1px; right: -1px; width: 9px; height: 9px; }
     #is-priv-btn:hover { transform: translateY(-2px); }
     html.is-priv #is-priv-btn { background: #013459; color: #fff; border-color: #013459; }
     body.dark #is-priv-btn { background: #202c33; color: #e9edef; border-color: rgba(255,255,255,.08); }
@@ -117,14 +120,31 @@
     try { chrome.storage.local.set({ [CHAVE]: ativo }); } catch (_) { /* extensão recarregada */ }
   }
 
-  // título "WhatsApp" / "WhatsApp Business" no topo da lista de conversas
+  // título "WhatsApp" / "WhatsApp Business" no topo da lista de conversas (procura o TEXTO, guarda e reaproveita)
+  let tituloCache = null;
+  const ehTitulo = n => /^\s*WhatsApp( Business)?\s*$/i.test(n.nodeValue || '');
+  function visivelNoTopo(node) {
+    const el = node && node.parentElement;
+    if (!el || !el.isConnected) return null;
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    const r = range.getBoundingClientRect();
+    if (!r.width || !r.height || r.top > 160 || r.left > window.innerWidth * 0.6) return null;
+    return r;
+  }
   function tituloWhatsApp() {
-    const alvos = document.querySelectorAll('h1, header span, [role="heading"]');
-    for (const el of alvos) {
-      const t = (el.textContent || '').trim();
-      if (!/^WhatsApp( Business)?$/i.test(t)) continue;
-      const r = el.getBoundingClientRect();
-      if (r.width > 0 && r.height > 0 && r.left < window.innerWidth / 2 && r.top < 140) return el;
+    if (tituloCache && ehTitulo(tituloCache)) {
+      const r = visivelNoTopo(tituloCache);
+      if (r) return r;
+    }
+    tituloCache = null;
+    const raiz = document.getElementById('app') || document.body;
+    const w = document.createTreeWalker(raiz, NodeFilter.SHOW_TEXT, { acceptNode: n => (ehTitulo(n) ? NodeFilter.FILTER_ACCEPT : NodeFilter.FILTER_SKIP) });
+    let n;
+    while ((n = w.nextNode())) {
+      if (n.parentElement && n.parentElement.closest('#is-topo, #is-cartao, #main')) continue;
+      const r = visivelNoTopo(n);
+      if (r) { tituloCache = n; return r; }
     }
     return null;
   }
@@ -136,18 +156,9 @@
       box.id = 'is-topo';
       document.body.appendChild(box);
     }
-    const t = tituloWhatsApp();
-    if (t) {
-      const r = t.getBoundingClientRect();
-      // mede o texto (não o bloco inteiro) para ficar colado no nome
-      let direita = r.right;
-      try {
-        const range = document.createRange();
-        range.selectNodeContents(t);
-        const rr = range.getBoundingClientRect();
-        if (rr.width) direita = rr.right;
-      } catch (_) { /* usa o bloco */ }
-      box.style.left = `${Math.round(direita + 10)}px`;
+    const r = tituloWhatsApp();
+    if (r) {
+      box.style.left = `${Math.round(r.right + 12)}px`;
       box.style.top = `${Math.round(r.top + r.height / 2 - 16)}px`;
     } else {
       // sem o título visível (conversa em tela cheia, etc.): canto de cima da lista
