@@ -220,7 +220,10 @@ function Agora({ onIr }: { onIr?: Ir }) {
                   return (
                     <li key={k}>
                       <button onClick={() => marcar(k)} className="w-full flex items-start gap-3 rounded-xl px-2 py-1.5 text-left hover:bg-white/5">
-                        <span className={`mt-0.5 grid place-items-center w-5 h-5 shrink-0 rounded-md border ${checks[k] ? "bg-emerald-400 border-emerald-400 text-[#013459]" : "border-white/40"}`}>
+                        <span
+                          className={`mt-0.5 grid place-items-center w-5 h-5 shrink-0 rounded-md ${checks[k] ? "bg-emerald-400 text-[#013459]" : ""}`}
+                          style={{ border: `2px solid ${checks[k] ? "#34d399" : "rgba(255,255,255,.55)"}` }}
+                        >
                           {checks[k] && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
                         </span>
                         <span className={checks[k] ? "line-through text-white/50" : ""}>{p}</span>
@@ -319,7 +322,10 @@ function Agora({ onIr }: { onIr?: Ir }) {
                       const k = `${x.id}:${i}`;
                       return (
                         <button key={k} onClick={() => marcar(k)} className="flex items-start gap-2 text-sm text-left">
-                          <span className={`mt-0.5 grid place-items-center w-4 h-4 shrink-0 rounded border ${checks[k] ? "bg-emerald-500 border-emerald-500 text-white" : ""}`}>
+                          <span
+                            className={`mt-0.5 grid place-items-center w-4 h-4 shrink-0 rounded ${checks[k] ? "bg-emerald-500 text-white" : ""}`}
+                            style={{ border: `2px solid ${checks[k] ? "#10b981" : "hsl(var(--muted-foreground) / .45)"}` }}
+                          >
                             {checks[k] && <Check className="w-3 h-3" strokeWidth={3} />}
                           </span>
                           <span className={checks[k] ? "line-through text-muted-foreground" : ""}>{p}</span>
