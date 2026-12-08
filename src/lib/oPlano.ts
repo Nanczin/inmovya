@@ -179,9 +179,25 @@ async function copiar(texto: string) {
   }
 }
 
+export const ehCelular = () =>
+  typeof navigator !== "undefined" && (/Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (navigator.maxTouchPoints > 1 && window.innerWidth < 900));
+
+/** Link do Claude com o comando já escrito (no celular abre o app do Claude, se estiver instalado). */
+export const linkDoClaude = (pedidoId: string) => `https://claude.ai/new?q=${encodeURIComponent(comandoDoPedido(pedidoId))}`;
+
 /** Tenta abrir o app do Claude; se em ~1,8 s a página não perder o foco, copia o comando e abre o claude.ai. */
 export function abrirNoClaude(pedidoId: string) {
   const comando = comandoDoPedido(pedidoId);
+  if (ehCelular()) {
+    // no celular: abre o Claude (app ou site) com o comando já escrito, num toque (sem toque o celular bloqueia)
+    copiar(comando);
+    toast.success("Pedido criado", {
+      description: "Toque em Abrir no Claude e envie o comando. O plano aparece aqui quando ele terminar.",
+      duration: 20000,
+      action: { label: "Abrir no Claude", onClick: () => window.open(linkDoClaude(pedidoId), "_blank") },
+    });
+    return;
+  }
   let saiu = false;
   const marcar = () => (saiu = true);
   window.addEventListener("blur", marcar, { once: true });
@@ -245,6 +261,14 @@ const gravarUltimo = (t: number) => {
   } catch {
     /* ignore */
   }
+};
+export const ultimoEnvio = lerUltimo;
+export const registrarEnvio = () => gravarUltimo(Date.now());
+/** Texto para o WhatsApp do celular: os balões separados por === viram parágrafos. */
+export const textoParaWhatsApp = (t: string) => String(t || "").replace(/\n?\s*===\s*\n?/g, "\n\n").trim();
+export const linkWhatsApp = (telefone: string | null | undefined, texto: string) => {
+  const fone = telefoneWhatsApp(telefone);
+  return fone.replace(/\D/g, "").length >= 12 ? `https://wa.me/${fone}?text=${encodeURIComponent(textoParaWhatsApp(texto))}` : null;
 };
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
@@ -330,7 +354,8 @@ export async function gerarPlanoComAviso(leadId: string) {
   const t = toast.loading("Criando o pedido do plano…");
   try {
     await gerarPlanoDoLead(leadId, "crm");
-    toast.success("Pedido criado. Abrindo o Claude…", { id: t, description: "O plano aparece na aba O Plano quando o Claude terminar." });
+    if (ehCelular()) toast.dismiss(t);
+    else toast.success("Pedido criado. Abrindo o Claude…", { id: t, description: "O plano aparece na aba O Plano quando o Claude terminar." });
   } catch (e: any) {
     toast.error("Não consegui criar o pedido", { id: t, description: e?.message });
   }
