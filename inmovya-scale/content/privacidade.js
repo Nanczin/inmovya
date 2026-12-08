@@ -53,7 +53,9 @@
     html.is-priv #main [role="row"] .message-out { filter: none; }
     #is-topo {
       position: fixed; z-index: 10001; display: none; align-items: center; gap: 6px;
+      padding: 3px; border-radius: 999px; cursor: grab; touch-action: none; user-select: none;
     }
+    #is-topo:hover { background: rgba(0,0,0,.05); }
     #is-topo.on { display: inline-flex; }
     #is-priv-btn {
       width: 32px; height: 32px; border-radius: 999px; border: 1px solid rgba(0,0,0,.08);
@@ -179,29 +181,93 @@
     return melhor;
   }
   // caixinha ao lado do nome "WhatsApp": olho da privacidade + botão do Disparo
+  // posição escolhida arrastando (fica lembrada)
+  const CHAVE_POS = 'privTopoPos';
+  let posSalva = null;
+  try { chrome.storage.local.get(CHAVE_POS, r => { posSalva = r && r[CHAVE_POS] ? r[CHAVE_POS] : null; }); } catch (_) { /* segue */ }
+  let arrastando = false;
+  function ligarArraste(box) {
+    let ini = null;
+    box.addEventListener('pointerdown', e => {
+      if (e.button !== 0) return;
+      const r = box.getBoundingClientRect();
+      ini = { x: e.clientX, y: e.clientY, l: r.left, t: r.top, moveu: false };
+    });
+    window.addEventListener('pointermove', e => {
+      if (!ini) return;
+      const dx = e.clientX - ini.x, dy = e.clientY - ini.y;
+      if (!ini.moveu && Math.abs(dx) + Math.abs(dy) < 5) return;
+      ini.moveu = true;
+      arrastando = true;
+      box.style.left = `${Math.round(Math.min(window.innerWidth - 40, Math.max(0, ini.l + dx)))}px`;
+      box.style.top = `${Math.round(Math.min(window.innerHeight - 40, Math.max(0, ini.t + dy)))}px`;
+      box.style.cursor = 'grabbing';
+    });
+    window.addEventListener('pointerup', () => {
+      if (!ini) return;
+      if (ini.moveu) {
+        posSalva = { x: parseFloat(box.style.left), y: parseFloat(box.style.top) };
+        try { chrome.storage.local.set({ [CHAVE_POS]: posSalva }); } catch (_) { /* segue */ }
+        avisar('Posição salva');
+        // o clique que termina o arraste não liga/desliga nada
+        setTimeout(() => { arrastando = false; }, 50);
+      }
+      box.style.cursor = '';
+      ini = null;
+    });
+    box.addEventListener('click', e => { if (arrastando) { e.preventDefault(); e.stopPropagation(); } }, true);
+    box.addEventListener('dblclick', e => {
+      // duplo clique no espaço entre os botões: volta para a posição automática
+      if (e.target !== box) return;
+      posSalva = null;
+      try { chrome.storage.local.remove(CHAVE_POS); } catch (_) { /* segue */ }
+      avisar('Posição automática');
+    });
+  }
   function topo() {
     let box = document.getElementById('is-topo');
     if (!box) {
       box = document.createElement('div');
       box.id = 'is-topo';
+      box.title = 'Arraste para mudar de lugar';
       document.body.appendChild(box);
+      ligarArraste(box);
+    }
+    if (arrastando) return box;
+    if (posSalva) {
+      box.style.left = `${Math.round(Math.min(window.innerWidth - 80, Math.max(0, posSalva.x)))}px`;
+      box.style.top = `${Math.round(Math.min(window.innerHeight - 40, Math.max(0, posSalva.y)))}px`;
+      box.classList.add('on');
+      return box;
     }
     const r = tituloWhatsApp();
     if (r) {
       box.style.left = `${Math.round(r.right + 12)}px`;
       box.style.top = `${Math.round(r.top + r.height / 2 - 16)}px`;
     } else {
-      const ic = iconesDoTopo();
-      if (ic) {
-        const larg = box.getBoundingClientRect().width || 76;
-        box.style.left = `${Math.round(ic.left - larg - 14)}px`;
-        box.style.top = `${Math.round(ic.top + ic.height / 2 - 16)}px`;
+      // sem achar o nome: guia pela caixa "Pesquisar" (o nome "WhatsApp" fica logo acima dela, alinhado à esquerda)
+      const busca = document.querySelector('#side [contenteditable="true"][role="textbox"], #side input[type="text"], [aria-label*="Pesquisar" i][contenteditable], input[placeholder*="Pesquisar" i]');
+      const rb = busca && busca.getBoundingClientRect();
+      if (rb && rb.width) {
+        const caixa = busca.closest('div[class]') || busca;
+        const rc = caixa.getBoundingClientRect();
+        box.style.left = `${Math.round(Math.min(rb.left, rc.left) + 112)}px`;
+        box.style.top = `${Math.round(Math.max(6, Math.min(rb.top, rc.top) - 52))}px`;
       } else {
-        // sem nada para se guiar: canto de cima da lista
-        const side = document.getElementById('side') || document.getElementById('pane-side');
-        const rs = side ? side.getBoundingClientRect() : null;
-        box.style.left = `${Math.round((rs ? rs.left : 70) + 12)}px`;
-        box.style.top = `${Math.round((rs ? rs.top : 10) + 10)}px`;
+        const lista = document.getElementById('pane-side') || document.getElementById('side');
+        const rl = lista ? lista.getBoundingClientRect() : { left: 70, top: 110 };
+        box.style.left = `${Math.round(rl.left + 136)}px`;
+        box.style.top = `${Math.round(Math.max(8, rl.top - 140))}px`;
+      }
+    }
+    // nunca encostar nos ícones do WhatsApp (⋮ e nova conversa): reserva os últimos 110 px do topo da lista
+    {
+      const lista = document.getElementById('pane-side') || document.getElementById('side');
+      if (lista) {
+        const rl = lista.getBoundingClientRect();
+        const larg = box.getBoundingClientRect().width || 76;
+        const max = rl.right - 110 - larg;
+        if (parseFloat(box.style.left) > max) box.style.left = `${Math.round(Math.max(rl.left + 8, max))}px`;
       }
     }
     box.classList.add('on');
