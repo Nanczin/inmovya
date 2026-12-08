@@ -37,7 +37,7 @@ export function PiperTTSModule() {
   const [texto, setTexto] = useState("");
   const [voz, setVoz] = useState("pt_BR-cadu-medium");
   const [serverUrl, setServerUrl] = useState("http://192.168.0.42:8000");
-  const [connectionStatus, setConnectionStatus] = useState<string>("Verificando...");
+  const [connectionStatus, setConnectionStatus] = useState<string>("Verificando…");
   const [isGenerating, setIsGenerating] = useState(false);
   const [currentAudio, setCurrentAudio] = useState<string | null>(null);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -56,7 +56,7 @@ export function PiperTTSModule() {
 
   // Verificar status da conexão com o servidor Piper
   const verificarConexao = async () => {
-    setConnectionStatus("Verificando...");
+    setConnectionStatus("Verificando…");
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000);
@@ -219,9 +219,9 @@ export function PiperTTSModule() {
               variant="outline"
               size="sm"
               onClick={verificarConexao}
-              disabled={connectionStatus === "Verificando..."}
+              disabled={connectionStatus === "Verificando…"}
             >
-              {connectionStatus === "Verificando..." ? "Verificando..." : "Verificar"}
+              {connectionStatus === "Verificando…" ? "Verificando…" : "Verificar"}
             </Button>
           </div>
         </CardContent>

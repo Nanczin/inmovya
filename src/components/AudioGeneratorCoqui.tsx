@@ -260,7 +260,7 @@ export function AudioGeneratorCoqui() {
             ) : (
               <Zap className="w-4 h-4 mr-2" />
             )}
-            {isGenerating ? 'Gerando com Coqui TTS...' : 'Gerar Áudio Coqui TTS (Gratuito)'}
+            {isGenerating ? 'Gerando com Coqui TTS…' : 'Gerar Áudio Coqui TTS (Gratuito)'}
           </Button>
 
           <div className="p-3 rounded-lg bg-gradient-primary/10 border-l-4 border-primary">

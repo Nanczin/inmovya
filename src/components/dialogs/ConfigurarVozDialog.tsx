@@ -325,7 +325,7 @@ export function ConfigurarVozDialog({ children, voz, onVoiceUpdated }: Configura
               <Label htmlFor="descricao">Descrição</Label>
               <Textarea
                 id="descricao"
-                placeholder="Descreva o uso ideal desta voz..."
+                placeholder="Descreva o uso ideal desta voz…"
                 value={formData.descricao}
                 onChange={(e) => setFormData(prev => ({ ...prev, descricao: e.target.value }))}
                 className="min-h-[80px]"
@@ -418,7 +418,7 @@ export function ConfigurarVozDialog({ children, voz, onVoiceUpdated }: Configura
                     ) : (
                       <Play className="w-4 h-4 mr-2" />
                     )}
-                    {gerandoAudio ? "Gerando Áudio..." : "Regenerar com Novas Configurações"}
+                    {gerandoAudio ? "Gerando Áudio…" : "Regenerar com Novas Configurações"}
                   </Button>
 
                   <div className="p-3 rounded-lg bg-muted/50">

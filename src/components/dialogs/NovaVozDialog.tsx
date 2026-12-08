@@ -344,7 +344,7 @@ export function NovaVozDialog({ children, onVoiceCreated }: NovaVozDialogProps) 
               <Label htmlFor="descricao">Descrição</Label>
               <Textarea
                 id="descricao"
-                placeholder="Descreva o uso ideal desta voz..."
+                placeholder="Descreva o uso ideal desta voz…"
                 value={formData.descricao}
                 onChange={(e) => setFormData(prev => ({ ...prev, descricao: e.target.value }))}
                 className="min-h-[80px]"
@@ -437,7 +437,7 @@ export function NovaVozDialog({ children, onVoiceCreated }: NovaVozDialogProps) 
                     ) : (
                       <Play className="w-4 h-4 mr-2" />
                     )}
-                    {gerandoAudio ? "Gerando Áudio..." : "Gerar Teste"}
+                    {gerandoAudio ? "Gerando Áudio…" : "Gerar Teste"}
                   </Button>
 
                   {audioTeste && (

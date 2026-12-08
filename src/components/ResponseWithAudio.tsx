@@ -135,7 +135,7 @@ export function ResponseWithAudio({
                 ) : (
                   <VolumeX className="w-4 h-4" />
                 )}
-                {isGenerating ? 'Gerando...' : 'Tentar Áudio'}
+                {isGenerating ? 'Gerando…' : 'Tentar Áudio'}
               </Button>
             )}
           </div>

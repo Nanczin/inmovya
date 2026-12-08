@@ -1000,7 +1000,7 @@ export function EmailCampaignManager() {
                     disabled={isLoading}
                     className="flex-1"
                   >
-                    {isLoading ? "Salvando..." : "Salvar"}
+                    {isLoading ? "Salvando…" : "Salvar"}
                   </Button>
                   <Button
                     variant="outline"
@@ -1195,7 +1195,7 @@ export function EmailCampaignManager() {
           <div className="space-y-4">
             {loadingEmails ? (
               <div className="text-center py-8">
-                <div className="text-muted-foreground">Carregando emails...</div>
+                <div className="text-muted-foreground">Carregando emails…</div>
               </div>
             ) : campaignEmails.length === 0 ? (
               <div className="text-center py-8">

@@ -581,7 +581,7 @@ export function LigacoesModule() {
   const handleDownloadLista = async (lista: Lista, e?: React.MouseEvent) => {
     e?.stopPropagation();
     try {
-      toast({ title: "Preparando download", description: "Buscando contatos..." });
+      toast({ title: "Preparando download", description: "Buscando contatos…" });
       const { data: contatosData, error } = await supabase
         .from('contatos')
         .select('*')
@@ -1398,7 +1398,7 @@ export function LigacoesModule() {
         <div className="flex items-center justify-center h-64">
           <div className="text-center">
             <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto mb-4"></div>
-            <p className="text-muted-foreground">Carregando listas de contatos...</p>
+            <p className="text-muted-foreground">Carregando listas de contatos…</p>
           </div>
         </div>
       </div>
@@ -1470,7 +1470,7 @@ export function LigacoesModule() {
                     }}
                   >
                     <Mail className="w-3 h-3 sm:w-4 sm:h-4 mr-1.5 shrink-0" />
-                    <span className="truncate">{isRequestingOffer ? 'Carregando...' : 'Solicitar Oferta'}</span>
+                    <span className="truncate">{isRequestingOffer ? 'Carregando…' : 'Solicitar Oferta'}</span>
                   </Button>
                   
                   <Button
@@ -1590,7 +1590,7 @@ export function LigacoesModule() {
                     ) : (
                       <div className="flex gap-2">
                         <Button size="sm" variant="default" onClick={saveContactInfo} disabled={savingContact}>
-                          {savingContact ? 'Salvando...' : 'Salvar'}
+                          {savingContact ? 'Salvando…' : 'Salvar'}
                         </Button>
                         <Button size="sm" variant="ghost" onClick={() => setIsEditingContact(false)} disabled={savingContact}>
                           Cancelar
@@ -1688,7 +1688,7 @@ export function LigacoesModule() {
                           }}
                         >
                           <SelectTrigger className="w-full xl:w-[220px] h-8 text-xs bg-background">
-                            <SelectValue placeholder="Selecione conta de envio..." />
+                            <SelectValue placeholder="Selecione conta de envio…" />
                           </SelectTrigger>
                           <SelectContent className="z-[60]" position="popper">
                             {gmailAccounts.length === 0 && <SelectItem value="none" disabled>Nenhuma conta ativa</SelectItem>}
@@ -1720,7 +1720,7 @@ export function LigacoesModule() {
                             // Vamos simular um disparo "real" se tiver conta.
 
                             if (fromAccount && template) {
-                              toast({ title: "Processando...", description: "Preparando envio pelo sistema..." });
+                              toast({ title: "Processando…", description: "Preparando envio pelo sistema..." });
 
                               try {
                                 const { data: { user } } = await supabase.auth.getUser();

@@ -159,7 +159,7 @@ export function GlobalSearch({ isOpen, onClose, onNavigate }: GlobalSearchProps)
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Buscar leads, campanhas, materiais..."
+              placeholder="Buscar leads, campanhas, materiais…"
               className="pl-10"
               autoFocus
             />

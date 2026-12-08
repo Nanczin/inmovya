@@ -231,7 +231,7 @@ export function EmailTestModule() {
                 className="w-full gap-2"
               >
                 <Send className="w-4 h-4" />
-                {isLoading ? "Enviando via Gmail API..." : "Enviar Email de Teste"}
+                {isLoading ? "Enviando via Gmail API…" : "Enviar Email de Teste"}
               </Button>
             </CardContent>
           </Card>

@@ -289,7 +289,7 @@ export function UserManagement() {
         </Dialog>
       </div>
 
-      {loading && <div className="text-center py-4">Carregando usuários...</div>}
+      {loading && <div className="text-center py-4">Carregando usuários…</div>}
 
       <div className="grid gap-4">
         {users.map((user) => (

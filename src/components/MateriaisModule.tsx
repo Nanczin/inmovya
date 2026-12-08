@@ -1187,7 +1187,7 @@ export function MateriaisModule() {
           <DropdownMenuTrigger asChild>
             <Button variant="hero" className="shadow-elegant" disabled={uploading}>
               <Plus className="w-4 h-4 mr-2" />
-              {uploading ? "Enviando..." : "Novo Material"}
+              {uploading ? "Enviando…" : "Novo Material"}
               <ChevronDown className="w-4 h-4 ml-2" />
             </Button>
           </DropdownMenuTrigger>
@@ -1217,7 +1217,7 @@ export function MateriaisModule() {
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Buscar materiais por nome ou tags..."
+            placeholder="Buscar materiais por nome ou tags…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-10"

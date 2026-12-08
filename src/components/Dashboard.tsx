@@ -57,7 +57,7 @@ export function Dashboard({
     if (onModuleChange) {
       toast({
         title: "Redirecionando",
-        description: "Abrindo módulo de mailing...",
+        description: "Abrindo módulo de mailing…",
         variant: "default"
       });
       setTimeout(() => {
@@ -77,7 +77,7 @@ export function Dashboard({
     if (onModuleChange) {
       toast({
         title: "Redirecionando",
-        description: "Abrindo módulo de ligações...",
+        description: "Abrindo módulo de ligações…",
         variant: "default"
       });
       setTimeout(() => {
@@ -97,7 +97,7 @@ export function Dashboard({
     if (onModuleChange) {
       toast({
         title: "Redirecionando",
-        description: "Abrindo módulo de relatórios...",
+        description: "Abrindo módulo de relatórios…",
         variant: "default"
       });
       setTimeout(() => {

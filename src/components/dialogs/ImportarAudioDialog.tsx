@@ -338,7 +338,7 @@ export function ImportarAudioDialog({ children, onAudioImported }: ImportarAudio
                   <Label htmlFor="descricao">Descrição</Label>
                   <Textarea
                     id="descricao"
-                    placeholder="Descreva o uso ideal desta voz..."
+                    placeholder="Descreva o uso ideal desta voz…"
                     value={formData.descricao}
                     onChange={(e) => setFormData(prev => ({ ...prev, descricao: e.target.value }))}
                     className="min-h-[80px]"

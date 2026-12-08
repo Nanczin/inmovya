@@ -181,7 +181,7 @@ export function GmailAPIManager() {
               className="gap-2"
             >
               <Settings className="w-4 h-4" />
-              {isLoading ? "Processando..." : "Inserir Código de Autorização"}
+              {isLoading ? "Processando…" : "Inserir Código de Autorização"}
             </Button>
           </div>
         </CardContent>

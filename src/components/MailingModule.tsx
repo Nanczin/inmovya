@@ -412,7 +412,7 @@ export function MailingModule({ onModuleChange }: MailingModuleProps = {}) {
         <div className="relative flex-1">
           <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
           <Input
-            placeholder="Buscar listas por nome ou origem..."
+            placeholder="Buscar listas por nome ou origem…"
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
             className="pl-10"

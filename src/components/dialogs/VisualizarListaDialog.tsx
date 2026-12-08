@@ -464,7 +464,7 @@ export function VisualizarListaDialog({ children, lista }: VisualizarListaDialog
                 <div className="relative w-full sm:w-64">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
                   <Input
-                    placeholder="Buscar nome, tel ou email..."
+                    placeholder="Buscar nome, tel ou email…"
                     className="pl-8"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
@@ -473,7 +473,7 @@ export function VisualizarListaDialog({ children, lista }: VisualizarListaDialog
               </CardHeader>
               <CardContent>
                 {loadingContatos ? (
-                  <div className="text-center py-4">Carregando contatos...</div>
+                  <div className="text-center py-4">Carregando contatos…</div>
                 ) : contatos.length === 0 ? (
                   <div className="text-center py-4 text-muted-foreground">Nenhum contato encontrado.</div>
                 ) : (

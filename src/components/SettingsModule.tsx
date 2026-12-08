@@ -181,7 +181,7 @@ export function SettingsModule() {
     setIsLoading(true);
     toast({
       title: "🔍 Testando Conexão",
-      description: "Verificando conexão com o banco de dados...",
+      description: "Verificando conexão com o banco de dados…",
     });
 
     try {
@@ -240,7 +240,7 @@ export function SettingsModule() {
     setIsLoading(true);
     toast({
       title: "Gerenciar Usuários",
-      description: "Carregando informações do usuário atual...",
+      description: "Carregando informações do usuário atual…",
     });
     
     try {
@@ -580,7 +580,7 @@ export function SettingsModule() {
         </div>
         <Button variant="hero" className="shadow-elegant" onClick={salvarConfiguracoes} disabled={isLoading}>
           <Save className="w-4 h-4 mr-2" />
-          {isLoading ? "Salvando..." : "Salvar Configurações"}
+          {isLoading ? "Salvando…" : "Salvar Configurações"}
         </Button>
       </div>
 

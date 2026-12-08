@@ -1828,7 +1828,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
             </Button>
             {!fim && (
               <Button className="h-10 px-5" onClick={salvarEsteira} disabled={salvando || !alterado}>
-                <Save className="w-4 h-4 mr-1.5" /> {salvando ? "Salvando..." : alterado ? "Salvar" : "Salvo"}
+                <Save className="w-4 h-4 mr-1.5" /> {salvando ? "Salvando…" : alterado ? "Salvar" : "Salvo"}
               </Button>
             )}
           </div>
@@ -2859,7 +2859,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
 
                 <div className="flex flex-wrap gap-2">
                   <Button onClick={salvarEsteira} disabled={salvando}>
-                    <Save className="w-4 h-4 mr-1" /> {salvando ? "Salvando..." : "Salvar esteira"}
+                    <Save className="w-4 h-4 mr-1" /> {salvando ? "Salvando…" : "Salvar esteira"}
                   </Button>
                   <Button variant="outline" onClick={limparEsteira} disabled={!leadsDaEsteiraSel.length}>
                     <X className="w-4 h-4 mr-1" /> Limpar lista de leads ({leadsDaEsteiraSel.length})
@@ -3066,7 +3066,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
               )}
               <p className="text-xs text-muted-foreground">Importar de novo atualiza as mesmas esteiras, sem duplicar.</p>
               <Button onClick={importar} disabled={importando}>
-                {importando ? "Importando..." : "Importar agora"}
+                {importando ? "Importando…" : "Importar agora"}
               </Button>
             </div>
           )}

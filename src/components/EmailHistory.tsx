@@ -146,7 +146,7 @@ export function EmailHistory() {
       <Card>
         <CardContent className="p-6 text-center">
           <Clock className="w-8 h-8 mx-auto mb-2 animate-spin" />
-          <p>Carregando histórico...</p>
+          <p>Carregando histórico…</p>
         </CardContent>
       </Card>
     );
@@ -168,7 +168,7 @@ export function EmailHistory() {
               <div className="relative">
                 <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
                 <Input
-                  placeholder="Buscar por destinatário ou assunto..."
+                  placeholder="Buscar por destinatário ou assunto…"
                   value={searchTerm}
                   onChange={(e) => setSearchTerm(e.target.value)}
                   className="pl-10"

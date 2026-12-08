@@ -691,7 +691,7 @@ export function CallAutomationEngine({
           {statusIndividual === 'iniciando' || statusIndividual === 'audio_principal' || statusIndividual === 'processando_resposta' ? (
             <div className="flex items-center gap-2 flex-1 justify-center">
               <Loader2 className="w-4 h-4 animate-spin" />
-              <span className="text-sm">Processando ligação...</span>
+              <span className="text-sm">Processando ligação…</span>
             </div>
           ) : null}
         </div>

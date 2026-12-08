@@ -92,7 +92,7 @@ export function Header({
       <div className="hidden xl:flex items-center gap-4 flex-1 max-w-md mx-4">
         <div className="relative w-full">
           <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground pointer-events-none" />
-          <Input placeholder="Buscar leads, campanhas..." className="pl-10 w-full cursor-pointer bg-muted/50 border-0 focus-visible:bg-background text-sm" onClick={() => setIsSearchOpen(true)} readOnly />
+          <Input placeholder="Buscar leads, campanhas…" className="pl-10 w-full cursor-pointer bg-muted/50 border-0 focus-visible:bg-background text-sm" onClick={() => setIsSearchOpen(true)} readOnly />
         </div>
       </div>
 

@@ -757,7 +757,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
             </button>
           )}
         </div>
-        <div className="flex-1 overflow-y-auto overflow-x-hidden pl-2 pr-1.5 pb-2 flex flex-col gap-2 [scrollbar-gutter:stable] [scrollbar-width:thin]">
+        <div className="flex-1 overflow-y-auto overflow-x-hidden pl-2 pr-1.5 pb-2 flex flex-col gap-2 [scrollbar-gutter:stable]">
           {stageLeads.map((lead) => renderCard(lead, isValidacao))}
           {stageLeads.length === 0 && (
             <div className="h-20 flex items-center justify-center text-center text-[11px] text-muted-foreground border border-dashed rounded-xl px-2">

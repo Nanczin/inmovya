@@ -539,7 +539,7 @@ export function CampanhasModule() {
     try {
       // Verificar se o servidor Piper está acessível primeiro
       toast({
-        title: "Conectando ao servidor...",
+        title: "Conectando ao servidor…",
         description: `Tentando conectar em ${piperEndpoint}`
       });
 
@@ -768,8 +768,8 @@ export function CampanhasModule() {
 
     // Simular geração de relatório
     toast({
-      title: "Gerando relatório...",
-      description: "Processando dados da campanha...",
+      title: "Gerando relatório…",
+      description: "Processando dados da campanha…",
     });
 
     setTimeout(() => {
@@ -876,7 +876,7 @@ export function CampanhasModule() {
         {loading ? (
           <Card className="shadow-card">
             <CardContent className="p-6 text-center">
-              <div className="text-muted-foreground">Carregando campanhas...</div>
+              <div className="text-muted-foreground">Carregando campanhas…</div>
             </CardContent>
           </Card>
         ) : campanhasReais.length === 0 ? (
@@ -1143,7 +1143,7 @@ export function CampanhasModule() {
                         ) : (
                           <Volume2 className="w-4 h-4 mr-2" />
                         )}
-                        {isGeneratingAudio["config-audio-principal"] ? "Gerando..." : "Gerar Áudio"}
+                        {isGeneratingAudio["config-audio-principal"] ? "Gerando…" : "Gerar Áudio"}
                       </Button>
                     </div>
                   </div>
@@ -1299,7 +1299,7 @@ export function CampanhasModule() {
                               ) : (
                                 <Volume2 className="w-4 h-4 mr-2" />
                               )}
-                              {isGeneratingAudio[`config-resposta-${index}`] ? "Gerando..." : "Gerar"}
+                              {isGeneratingAudio[`config-resposta-${index}`] ? "Gerando…" : "Gerar"}
                             </Button>
                             {availableAudios.length > 0 && (
                               <Select
@@ -1470,7 +1470,7 @@ export function CampanhasModule() {
                         ) : (
                           <Volume2 className="w-4 h-4 mr-2" />
                         )}
-                        {isGeneratingAudio["new-audio-principal"] ? "Gerando..." : "Gerar Áudio"}
+                        {isGeneratingAudio["new-audio-principal"] ? "Gerando…" : "Gerar Áudio"}
                       </Button>
                       {availableAudios.length > 0 && (
                         <Select
@@ -1645,7 +1645,7 @@ export function CampanhasModule() {
                               ) : (
                                 <Volume2 className="w-4 h-4 mr-2" />
                               )}
-                              {isGeneratingAudio[`new-resposta-${index}`] ? "Gerando..." : "Gerar"}
+                              {isGeneratingAudio[`new-resposta-${index}`] ? "Gerando…" : "Gerar"}
                             </Button>
                             {availableAudios.length > 0 && (
                               <Select

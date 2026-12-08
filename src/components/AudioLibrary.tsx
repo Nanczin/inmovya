@@ -152,7 +152,7 @@ export function AudioLibrary() {
     return (
       <div className="text-center py-8">
         <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary mx-auto"></div>
-        <p className="text-muted-foreground mt-2">Carregando biblioteca...</p>
+        <p className="text-muted-foreground mt-2">Carregando biblioteca…</p>
       </div>
     );
   }
@@ -174,7 +174,7 @@ export function AudioLibrary() {
       <div className="relative">
         <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
         <Input
-          placeholder="Buscar áudios por texto ou voz..."
+          placeholder="Buscar áudios por texto ou voz…"
           value={searchTerm}
           onChange={(e) => setSearchTerm(e.target.value)}
           className="pl-10"

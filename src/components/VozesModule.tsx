@@ -68,7 +68,7 @@ export function VozesModule() {
   const [piperEndpoint, setPiperEndpoint] = useState(() => {
     return localStorage.getItem('piperEndpoint') || "https://0db839bdc4c3.ngrok-free.app";
   });
-  const [connectionStatus, setConnectionStatus] = useState<string>("Verificando...");
+  const [connectionStatus, setConnectionStatus] = useState<string>("Verificando…");
   const [loading, setLoading] = useState(true);
   const { toast } = useToast();
   
@@ -111,7 +111,7 @@ export function VozesModule() {
 
   // Verificar status da conexão com o servidor Piper
   const verificarConexao = async () => {
-    setConnectionStatus("Verificando...");
+    setConnectionStatus("Verificando…");
     try {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), 3000);
@@ -484,9 +484,9 @@ export function VozesModule() {
                         variant="outline"
                         size="sm"
                         onClick={verificarConexao}
-                        disabled={connectionStatus === "Verificando..."}
+                        disabled={connectionStatus === "Verificando…"}
                       >
-                        {connectionStatus === "Verificando..." ? "Verificando..." : "Verificar"}
+                        {connectionStatus === "Verificando…" ? "Verificando…" : "Verificar"}
                       </Button>
                     </div>
                   </div>
@@ -585,7 +585,7 @@ export function VozesModule() {
                 ) : (
                   <Zap className="w-4 h-4 mr-2" />
                 )}
-                {isGenerating ? 'Gerando...' : 'Gerar Áudio TTS'}
+                {isGenerating ? 'Gerando…' : 'Gerar Áudio TTS'}
               </Button>
             </CardContent>
           </Card>
@@ -809,7 +809,7 @@ export function VozesModule() {
             <Card className="shadow-card">
               <CardContent className="p-6 text-center">
                 <Loader2 className="w-8 h-8 mx-auto mb-4 animate-spin" />
-                <div className="text-muted-foreground">Carregando vozes...</div>
+                <div className="text-muted-foreground">Carregando vozes…</div>
               </CardContent>
             </Card>
           ) : vozesSupabase.length === 0 ? (

@@ -209,7 +209,7 @@ export function EmailTemplates({ onSelectTemplate }: EmailTemplatesProps) {
       <Card>
         <CardContent className="p-6 text-center">
           <FileText className="w-8 h-8 mx-auto mb-2 animate-pulse" />
-          <p>Carregando templates...</p>
+          <p>Carregando templates…</p>
         </CardContent>
       </Card>
     );

@@ -452,7 +452,7 @@ export function SMTPConfig() {
                 disabled={isLoading}
                 className="flex-1"
               >
-                {isLoading ? "Salvando..." : "Salvar"}
+                {isLoading ? "Salvando…" : "Salvar"}
               </Button>
               <Button 
                 variant="outline" 

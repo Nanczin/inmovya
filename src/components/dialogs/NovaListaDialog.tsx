@@ -215,7 +215,7 @@ export function NovaListaDialog({ children, onListaCreated }: NovaListaDialogPro
         <Label htmlFor="descricao">Descrição</Label>
         <Textarea
           id="descricao"
-          placeholder="Descreva o propósito desta lista..."
+          placeholder="Descreva o propósito desta lista…"
           value={formData.descricao}
           onChange={(e) => setFormData(prev => ({ ...prev, descricao: e.target.value }))}
           className="min-h-[80px]"

@@ -98,7 +98,7 @@ export function InmovyaIntegration() {
   const validarConfiguracaoCompleta = async () => {
     toast({
       title: "Iniciando Validação",
-      description: "Verificando todas as configurações...",
+      description: "Verificando todas as configurações…",
       variant: "default",
     });
 

@@ -246,7 +246,7 @@ export function BulkAudioGeneratorCoqui() {
               ) : (
                 <Zap className="w-4 h-4 mr-2" />
               )}
-              {isGenerating ? 'Gerando...' : `Gerar ${COQUI_VOICES.length} Áudios Coqui TTS`}
+              {isGenerating ? 'Gerando…' : `Gerar ${COQUI_VOICES.length} Áudios Coqui TTS`}
             </Button>
 
             {audiosLote.some(a => a.status === 'sucesso') && (
@@ -291,7 +291,7 @@ export function BulkAudioGeneratorCoqui() {
                       }
                     >
                       {audio.status === 'pendente' && 'Aguardando'}
-                      {audio.status === 'gerando' && 'Gerando...'}
+                      {audio.status === 'gerando' && 'Gerando…'}
                       {audio.status === 'sucesso' && 'Pronto'}
                       {audio.status === 'erro' && 'Erro'}
                     </Badge>

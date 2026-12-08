@@ -586,7 +586,7 @@ export function ImportarListaDialog({ children, onListaImportada }: ImportarList
             </div>
 
             <div>
-              <h3 className="text-lg font-semibold mb-2">Importando contatos...</h3>
+              <h3 className="text-lg font-semibold mb-2">Importando contatos…</h3>
               <p className="text-muted-foreground text-sm mb-4">
                 Processando arquivo e validando dados
               </p>

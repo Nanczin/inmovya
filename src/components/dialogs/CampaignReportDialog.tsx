@@ -52,7 +52,7 @@ export function CampaignReportDialog({ open, onOpenChange, campaign }: { open: b
         </DialogHeader>
 
         {loading ? (
-          <div className="py-8 text-center text-muted-foreground">Carregando relatório...</div>
+          <div className="py-8 text-center text-muted-foreground">Carregando relatório…</div>
         ) : (
           <div className="space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

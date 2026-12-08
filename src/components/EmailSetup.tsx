@@ -138,7 +138,7 @@ export function EmailSetup() {
                   disabled={isLoading}
                   className="flex-1"
                 >
-                  {isLoading ? "Salvando..." : "Salvar Configuração"}
+                  {isLoading ? "Salvando…" : "Salvar Configuração"}
                 </Button>
                 <Button 
                   variant="outline" 

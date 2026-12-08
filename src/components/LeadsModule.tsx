@@ -1374,7 +1374,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                   <div className="flex gap-2">
                     <Select value={newLead.possuiEntrada} onValueChange={(value) => setNewLead({ ...newLead, possuiEntrada: value })}>
                       <SelectTrigger className="w-[140px]">
-                        <SelectValue placeholder="Selecione..." />
+                        <SelectValue placeholder="Selecione…" />
                       </SelectTrigger>
                       <SelectContent>
                         <SelectItem value="sim">Sim</SelectItem>
@@ -1409,7 +1409,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                     id="observacoes"
                     value={newLead.observacoes}
                     onChange={(e) => setNewLead({ ...newLead, observacoes: e.target.value })}
-                    placeholder="Observações adicionais..."
+                    placeholder="Observações adicionais…"
                     rows={3}
                   />
                 </div>
@@ -1560,7 +1560,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
           <div className="relative flex-1 lg:flex-initial">
             <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
             <Input
-              placeholder="Buscar leads..."
+              placeholder="Buscar leads…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
               className="pl-10 w-full lg:w-80"
@@ -2017,7 +2017,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
               <div className="flex gap-2">
                 <Select value={editLead.possuiEntrada} onValueChange={(value) => setEditLead({ ...editLead, possuiEntrada: value })}>
                   <SelectTrigger className="w-[140px]">
-                    <SelectValue placeholder="Selecione..." />
+                    <SelectValue placeholder="Selecione…" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="sim">Sim</SelectItem>
@@ -2052,7 +2052,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 id="edit-observacoes"
                 value={editLead.observacoes}
                 onChange={(e) => setEditLead({ ...editLead, observacoes: e.target.value })}
-                placeholder="Observações adicionais..."
+                placeholder="Observações adicionais…"
                 rows={3}
               />
             </div>

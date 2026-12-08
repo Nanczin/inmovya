@@ -406,7 +406,7 @@ export function TemplatesModule() {
                         <div className="relative flex-1">
                             <Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" />
                             <Input
-                                placeholder="Buscar templates..."
+                                placeholder="Buscar templates…"
                                 className="pl-9 bg-background/50"
                                 value={searchTerm}
                                 onChange={(e) => setSearchTerm(e.target.value)}
@@ -520,7 +520,7 @@ export function TemplatesModule() {
                                     onValueChange={(val) => setFormData({ ...formData, categoria: val })}
                                 >
                                     <SelectTrigger>
-                                        <SelectValue placeholder="Selecione..." />
+                                        <SelectValue placeholder="Selecione…" />
                                     </SelectTrigger>
                                     <SelectContent>
                                         {categorias.map(cat => (

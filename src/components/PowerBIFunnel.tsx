@@ -256,7 +256,7 @@ export function PowerBIFunnel({ leadsCount, interacoesCount, periodo, onPeriodoC
               </SelectContent>
             </Select>
             <Button onClick={handleSave} disabled={saving} size="sm" className="bg-blue-600 hover:bg-blue-700">
-              <Save className="w-4 h-4 mr-2" /> {saving ? 'Salvando...' : 'Salvar Métricas'}
+              <Save className="w-4 h-4 mr-2" /> {saving ? 'Salvando…' : 'Salvar Métricas'}
             </Button>
           </div>
         </div>

@@ -413,7 +413,7 @@ Equipe Inmovya`
               disabled={isLoading}
             >
               <Send className="w-4 h-4 mr-2" />
-              {isLoading ? "Enviando..." : "Enviar Email"}
+              {isLoading ? "Enviando…" : "Enviar Email"}
             </Button>
             <Button variant="outline" onClick={handleSaveDraft}>
               <Save className="w-4 h-4 mr-2" />
