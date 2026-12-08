@@ -36,9 +36,9 @@ const dataCurta = (d: string) => new Date(d + "T12:00:00").toLocaleDateString("p
 const temPendente = (p: Plano) => (p.mensagens || []).some((m) => m.status === "pendente");
 
 const STATUS: Record<string, { rotulo: string; cor: string }> = {
-  pendente: { rotulo: "Aguardando você", cor: "bg-amber-500" },
+  pendente: { rotulo: "Pendente", cor: "bg-amber-500" },
   aprovada: { rotulo: "Aprovada", cor: "bg-emerald-500" },
-  editada: { rotulo: "Editada e aprovada", cor: "bg-sky-500" },
+  editada: { rotulo: "Editada", cor: "bg-sky-500" },
   descartada: { rotulo: "Descartada", cor: "bg-muted-foreground/40" },
   enviada: { rotulo: "Enviada", cor: "bg-primary" },
 };
