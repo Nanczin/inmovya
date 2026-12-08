@@ -296,7 +296,7 @@ function Agora({ onIr }: { onIr?: Ir }) {
             return (
               <li key={x.id} className={`rounded-xl ${atual ? "bg-primary/5 ring-1 ring-primary/20" : ""}`}>
                 <button
-                  className="w-full flex items-center gap-3 px-2 sm:px-3 py-2.5 text-left"
+                  className="w-full flex items-center gap-2 sm:gap-3 px-2 sm:px-3 py-2.5 text-left"
                   onClick={() =>
                     setAbertos((s) => {
                       const n = new Set(s);
@@ -309,8 +309,11 @@ function Agora({ onIr }: { onIr?: Ir }) {
                   <span className={`grid place-items-center w-7 h-7 shrink-0 rounded-full text-xs ${feito ? "bg-emerald-500 text-white" : atual ? "bg-primary text-primary-foreground" : passou ? "bg-muted text-muted-foreground" : "border"}`}>
                     {feito ? <Check className="w-4 h-4" /> : x.pausa ? <Coffee className="w-3.5 h-3.5" /> : <Clock className="w-3.5 h-3.5" />}
                   </span>
-                  <span className="w-[86px] shrink-0 text-xs tabular-nums text-muted-foreground">
-                    {x.inicio}–{x.fim}
+                  <span className="w-11 sm:w-[86px] shrink-0 text-xs tabular-nums text-muted-foreground">
+                    <span className="sm:hidden">{x.inicio}</span>
+                    <span className="hidden sm:inline">
+                      {x.inicio}–{x.fim}
+                    </span>
                   </span>
                   <span className={`flex-1 min-w-0 ${passou && !atual ? "text-muted-foreground" : ""}`}>
                     <span className="font-semibold block truncate">{x.titulo}</span>
@@ -319,7 +322,7 @@ function Agora({ onIr }: { onIr?: Ir }) {
                   {(x.passos.length > 0 || x.acoes.length > 0) && <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${aberto ? "rotate-180" : ""}`} />}
                 </button>
                 {aberto && !atual && (x.passos.length > 0 || x.acoes.length > 0) && (
-                  <div className="pl-12 sm:pl-[136px] pr-3 pb-3 space-y-2">
+                  <div className="pl-3 sm:pl-[136px] pr-3 pb-3 space-y-2">
                     {x.passos.map((p, i) => {
                       const k = `${x.id}:${i}`;
                       return (
