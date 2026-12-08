@@ -811,11 +811,11 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
 
       {/* Fases + indicadores */}
       <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
-        <div className="flex flex-wrap gap-1 bg-muted/70 rounded-lg p-1 w-fit">
+        <div className="flex gap-1 bg-muted/70 rounded-lg p-1 max-w-full overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:flex-wrap sm:w-fit">
           <button
             type="button"
             onClick={() => setActivePhase("all")}
-            className={`text-xs px-3 py-1.5 rounded-md font-semibold ${activePhase === "all" ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            className={`shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-md font-semibold ${activePhase === "all" ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
           >
             Todas as fases
           </button>
@@ -824,7 +824,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
               key={p.id}
               type="button"
               onClick={() => setActivePhase(p.id)}
-              className={`text-xs px-3 py-1.5 rounded-md flex items-center gap-1.5 font-semibold ${activePhase === p.id ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+              className={`shrink-0 whitespace-nowrap text-xs px-3 py-1.5 rounded-md flex items-center gap-1.5 font-semibold ${activePhase === p.id ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
             >
               {p.tab}
               <span className="text-[10px] text-muted-foreground">{phaseCounts[p.id] || 0}</span>

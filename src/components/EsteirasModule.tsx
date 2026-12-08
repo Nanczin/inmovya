@@ -1940,13 +1940,13 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 </div>
               )}
               {esteiras.length > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5">
-                  <span className="text-xs font-semibold text-muted-foreground mr-1">Executar:</span>
+                <div className="flex items-center gap-1.5 -mx-3 px-3 sm:mx-0 sm:px-0 overflow-x-auto flex-nowrap sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <span className="shrink-0 text-xs font-semibold text-muted-foreground mr-1">Executar:</span>
                   <button
                     type="button"
                     disabled={rodando}
                     onClick={() => setFiltroEsteira("todas")}
-                    className={`text-xs font-semibold rounded-full px-3 py-1.5 transition-colors ${filtroEsteira === "todas" ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
+                    className={`shrink-0 whitespace-nowrap text-xs font-semibold rounded-full px-3 py-1.5 transition-colors ${filtroEsteira === "todas" ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
                   >
                     Todas as esteiras ({Object.values(contagemPorEsteira).reduce((a: number, b: number) => a + b, 0)})
                   </button>
@@ -1959,7 +1959,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                         disabled={rodando}
                         onClick={() => alternarEsteira(e.id)}
                         title={`${contagemPorEsteira[e.id] || 0} para hoje · ${ag} agendado(s) para outros dias`}
-                        className={`text-xs font-semibold rounded-full px-3 py-1.5 transition-colors ${esteirasSel.includes(e.id) ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
+                        className={`shrink-0 whitespace-nowrap text-xs font-semibold rounded-full px-3 py-1.5 transition-colors ${esteirasSel.includes(e.id) ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
                       >
                         {esteirasSel.includes(e.id) ? "✓ " : ""}
                         {e.nome} ({contagemPorEsteira[e.id] || 0})
@@ -1973,7 +1973,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <Button
                         variant="outline"
                         size="sm"
-                        className="h-8 ml-auto"
+                        className="h-8 ml-auto shrink-0"
                         disabled={rodando || forcando}
                         onClick={() => forcarHoje(esteirasSel)}
                         title="Quem está agendado para outro dia nesta esteira passa a receber hoje (o passo em que está)"
@@ -1986,13 +1986,13 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 </div>
               )}
               {momentosDaEsteira.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5 pl-3 border-l-2 border-primary/30">
-                  <span className="text-xs font-semibold text-muted-foreground mr-1">Dia:</span>
+                <div className="flex items-center gap-1.5 pl-3 border-l-2 border-primary/30 overflow-x-auto flex-nowrap sm:flex-wrap [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+                  <span className="shrink-0 text-xs font-semibold text-muted-foreground mr-1">Dia:</span>
                   <button
                     type="button"
                     disabled={rodando}
                     onClick={() => setFiltroPasso("todos")}
-                    className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ${filtroPasso === "todos" ? "bg-primary/15 text-primary" : "bg-card border hover:bg-muted"}`}
+                    className={`shrink-0 whitespace-nowrap text-[11px] font-semibold rounded-full px-2.5 py-1 ${filtroPasso === "todos" ? "bg-primary/15 text-primary" : "bg-card border hover:bg-muted"}`}
                   >
                     Todos os dias ({momentosDaEsteira.reduce((a, m) => a + m.n, 0)})
                   </button>
@@ -2002,7 +2002,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       type="button"
                       disabled={rodando}
                       onClick={() => setFiltroPasso(m.id)}
-                      className={`text-[11px] font-semibold rounded-full px-2.5 py-1 ${filtroPasso === m.id ? "bg-primary/15 text-primary" : "bg-card border hover:bg-muted"} ${m.n === 0 ? "opacity-60" : ""}`}
+                      className={`shrink-0 whitespace-nowrap text-[11px] font-semibold rounded-full px-2.5 py-1 ${filtroPasso === m.id ? "bg-primary/15 text-primary" : "bg-card border hover:bg-muted"} ${m.n === 0 ? "opacity-60" : ""}`}
                     >
                       {m.nome} ({m.n})
                     </button>
@@ -2012,7 +2012,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
 
               <div className="rounded-2xl border bg-card p-4 shadow-card flex flex-col xl:flex-row xl:items-center gap-4">
                 <div className="flex-1 min-w-0">
-                  <div className="flex items-baseline gap-2">
+                  <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
                     <span className="text-3xl font-extrabold tabular-nums tracking-tight">{selecionados.length}</span>
                     <span className="text-sm text-muted-foreground">
                       de {filaAuto.length} mensage{filaAuto.length === 1 ? "m" : "ns"} prontas para hoje
@@ -2509,8 +2509,8 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 </div>
               )}
 
-              <div className="flex items-center justify-between gap-2 pt-2">
-                <h2 className="text-sm font-extrabold uppercase tracking-wide text-muted-foreground">Suas esteiras</h2>
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+                <h2 className="text-sm font-extrabold uppercase tracking-wide text-muted-foreground whitespace-nowrap">Suas esteiras</h2>
                 <div className="flex flex-wrap gap-2">
                   <Button className="h-10" onClick={() => setAddLeads(true)}>
                     <UserPlus className="w-4 h-4 mr-1" /> Adicionar leads

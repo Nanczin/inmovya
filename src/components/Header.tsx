@@ -161,7 +161,7 @@ export function Header({
     </header>
 
     {/* Mobile-only Header */}
-    <header className="md:hidden flex h-14 items-center justify-between border-b bg-card px-3 sticky top-0 z-30">
+    <header className="md:hidden flex h-14 items-center justify-between border-b bg-card/85 backdrop-blur-xl supports-[backdrop-filter]:bg-card/70 px-3 sticky top-0 z-30">
       <div className="flex items-center gap-3 flex-1 min-w-0">
         <SidebarTrigger />
         <h2 className="text-lg font-semibold text-foreground truncate">

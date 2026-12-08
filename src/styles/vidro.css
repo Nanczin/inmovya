@@ -412,3 +412,20 @@ body::-webkit-scrollbar {
     background-color: hsl(var(--card)) !important;
   }
 }
+
+/* ---------- Celular ---------- */
+/* item de grade não estica a tela: o conteúdo quebra linha em vez de empurrar para o lado */
+main .grid > * {
+  min-width: 0;
+}
+@media (max-width: 767px) {
+  /* nada de rolagem para o lado na página inteira */
+  main {
+    overflow-x: clip;
+  }
+  /* toque confortável: botões pequenos ganham área mínima */
+  main button,
+  main [role="tab"] {
+    touch-action: manipulation;
+  }
+}

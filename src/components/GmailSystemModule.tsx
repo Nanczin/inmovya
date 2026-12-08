@@ -12,23 +12,23 @@ export function GmailSystemModule() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Sistema de Disparo Gmail</h1>
+        <h1 className="text-2xl sm:text-3xl font-bold">Sistema de Disparo Gmail</h1>
         <p className="text-muted-foreground">
           Gerencie contas Gmail, campanhas e monitore disparos com alternância automática e controle inteligente
         </p>
       </div>
 
       <Tabs defaultValue="campaigns" className="space-y-6">
-        <TabsList className="grid w-full grid-cols-1 sm:grid-cols-3 h-auto">
-          <TabsTrigger value="campaigns" className="gap-2 py-2 sm:py-1.5">
+        <TabsList className="grid w-full grid-cols-3 h-auto">
+          <TabsTrigger value="campaigns" className="gap-1.5 sm:gap-2 py-2 sm:py-1.5 text-xs sm:text-sm px-1.5 sm:px-3">
             <Send className="w-4 h-4" />
-            Campanhas & Monitor
+            <span className="sm:hidden">Campanhas</span><span className="hidden sm:inline">Campanhas & Monitor</span>
           </TabsTrigger>
-          <TabsTrigger value="accounts" className="gap-2 py-2 sm:py-1.5">
+          <TabsTrigger value="accounts" className="gap-1.5 sm:gap-2 py-2 sm:py-1.5 text-xs sm:text-sm px-1.5 sm:px-3">
             <Settings className="w-4 h-4" />
-            Contas Gmail
+            <span className="sm:hidden">Contas</span><span className="hidden sm:inline">Contas Gmail</span>
           </TabsTrigger>
-          <TabsTrigger value="reports" className="gap-2 py-2 sm:py-1.5">
+          <TabsTrigger value="reports" className="gap-1.5 sm:gap-2 py-2 sm:py-1.5 text-xs sm:text-sm px-1.5 sm:px-3">
             <BarChart3 className="w-4 h-4" />
             Relatórios
           </TabsTrigger>

@@ -474,8 +474,8 @@ export function AgendaModule({ initialTaskId }: { initialTaskId?: string }) {
             Hoje
           </Button>
         </div>
-        <div className="flex items-center gap-2">
-          <div className="flex rounded-lg border bg-card p-0.5">
+        <div className="flex items-center gap-2 w-full sm:w-auto">
+          <div className="flex rounded-lg border bg-card p-0.5 shrink-0">
             <button
               type="button"
               onClick={() => mudarVisao("lista")}
@@ -491,8 +491,8 @@ export function AgendaModule({ initialTaskId }: { initialTaskId?: string }) {
               <CalendarDays className="w-4 h-4" /> Mês
             </button>
           </div>
-          <Button className="h-9" onClick={() => novo(diaEscolhido)}>
-            <Plus className="w-4 h-4 mr-1" /> Novo compromisso
+          <Button className="h-9 flex-1 sm:flex-none min-w-0" onClick={() => novo(diaEscolhido)}>
+            <Plus className="w-4 h-4 mr-1 shrink-0" /> <span className="truncate">Novo<span className="hidden min-[400px]:inline"> compromisso</span></span>
           </Button>
         </div>
       </div>

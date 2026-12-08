@@ -1473,7 +1473,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 <Button
                   variant="outline"
                   onClick={() => setIsBulkTagDialogOpen(true)}
-                  className="col-span-2 sm:col-span-1 w-full sm:w-auto animate-in fade-in border-primary text-primary hover:bg-primary/10"
+                  className="col-span-1 w-full sm:w-auto animate-in fade-in border-primary text-primary hover:bg-primary/10"
                 >
                   <Tag className="w-4 h-4 mr-2" />
                   Etiquetar ({selectedLeadsIds.length})
@@ -1481,7 +1481,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 <Button
                   variant="outline"
                   onClick={() => setNaEsteira([...selectedLeadsIds])}
-                  className="col-span-2 sm:col-span-1 w-full sm:w-auto animate-in fade-in border-primary text-primary hover:bg-primary/10"
+                  className="col-span-1 w-full sm:w-auto animate-in fade-in border-primary text-primary hover:bg-primary/10"
                 >
                   <Workflow className="w-4 h-4 mr-2" />
                   Pôr na esteira ({selectedLeadsIds.length})
@@ -1489,7 +1489,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 <Button
                   variant="destructive"
                   onClick={() => setIsBulkDeleteDialogOpen(true)}
-                  className="col-span-2 sm:col-span-1 w-full sm:w-auto animate-in fade-in"
+                  className="col-span-1 w-full sm:w-auto animate-in fade-in"
                 >
                   <Trash2 className="w-4 h-4 mr-2" />
                   Excluir ({selectedLeadsIds.length})
@@ -1506,7 +1506,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
             />
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <Button variant="outline" className="col-span-2 sm:col-span-1 w-full sm:w-auto">
+                <Button variant="outline" className="col-span-1 w-full sm:w-auto">
                   <Download className="w-4 h-4 mr-2" />
                   <span className="inline">Exportar</span>
                 </Button>
@@ -1520,7 +1520,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>
-            <Button variant="outline" className="col-span-2 sm:col-span-1 w-full sm:w-auto" onClick={() => setVerDuplicados(true)}>
+            <Button variant="outline" className="col-span-1 w-full sm:w-auto" onClick={() => setVerDuplicados(true)}>
               <Users className="w-4 h-4 mr-2" />
               Duplicados{gruposDuplicados.length ? ` (${gruposDuplicados.length})` : ""}
             </Button>
