@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Check, ChevronDown, Clock, Coffee, Plus, Sparkles, ArrowRight, BookOpen, Compass } from "lucide-react";
 import { PLAYBOOK, ROTINA_SEMANA, minutos, agoraMin, situacao, type Acao, type Bloco, type Metrica } from "@/lib/playbook";
 import { lerChecks, numerosDeHoje, registrarMais1, salvarChecks, type NumerosHoje } from "@/lib/piloto";
-import { gerarPlanoDoDia } from "@/lib/oPlano";
+import { ehCelular, gerarPlanoDoDia } from "@/lib/oPlano";
 
 type Ir = (modulo: string, params?: any) => void;
 
@@ -22,6 +22,8 @@ export async function executarAcao(a: Acao, onIr?: Ir) {
     }
     return;
   }
+  // no celular, esteira e 1º contato saem pela Fila do WhatsApp
+  if (a.ir === "esteiras" && ehCelular()) return onIr?.("whatsapp");
   onIr?.(a.ir, a.params);
 }
 

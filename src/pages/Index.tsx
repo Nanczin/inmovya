@@ -27,6 +27,7 @@ const RelatoriosModule = lazy(() => import("@/components/RelatoriosModule").then
 const ConfiguracoesModule = lazy(() => import("@/components/ConfiguracoesModule").then((x) => ({ default: x.ConfiguracoesModule })));
 const AgendaModule = lazy(() => import("@/components/AgendaModule").then((x) => ({ default: x.AgendaModule })));
 const NegociosModule = lazy(() => import("@/components/NegociosModule").then((x) => ({ default: x.NegociosModule })));
+const FilaWhatsAppModule = lazy(() => import("@/components/FilaWhatsAppModule").then((x) => ({ default: x.FilaWhatsAppModule })));
 const PilotoModule = lazy(() => import("@/components/PilotoModule").then((x) => ({ default: x.PilotoModule })));
 const OPlanoModule = lazy(() => import("@/components/OPlanoModule").then((x) => ({ default: x.OPlanoModule })));
 const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
@@ -77,6 +78,7 @@ const preCarregarTelas = () => {
     () => import("@/components/EsteirasModule"),
     () => import("@/components/OPlanoModule"),
     () => import("@/components/PilotoModule"),
+    () => import("@/components/FilaWhatsAppModule"),
     () => import("@/components/LigacoesModule"),
     () => import("@/components/AgendaModule"),
     () => import("@/components/RelatoriosModule"),
@@ -122,7 +124,7 @@ const Index = () => {
   // Links diretos: /leads?lead=ID · /negocios?coluna=p2 · /esteiras?esteira=ID · /ligacoes · /relatorios?registrar=1 · /agenda
   useEffect(() => {
     const seg = location.pathname.replace(/^\/+/, "").split("/")[0];
-    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", "o-plano": "o-plano", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
+    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", "o-plano": "o-plano", piloto: "piloto", whatsapp: "whatsapp", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
     const mod = modulos[seg];
     if (!mod) return;
     const p = new URLSearchParams(location.search);
@@ -205,6 +207,8 @@ const Index = () => {
         return <NegociosModule key={navKey} onNavigate={handleNavigation} initialColuna={navigationParams?.coluna} />;
       case "esteiras":
         return <EsteirasModule key={navKey} initialEsteiraId={navigationParams?.esteira} />;
+      case "whatsapp":
+        return <FilaWhatsAppModule onIr={handleNavigation} />;
       case "piloto":
         return <PilotoModule onIr={handleNavigation} />;
       case "o-plano":

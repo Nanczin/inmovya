@@ -27,6 +27,7 @@ const moduleNames: Record<string, string> = {
   esteiras: "Esteiras",
   "o-plano": "O Plano",
   piloto: "Piloto do dia",
+  whatsapp: "Fila do WhatsApp",
   funil: "Funil",
   campanhas: "Campanhas",
   materiais: "Materiais",

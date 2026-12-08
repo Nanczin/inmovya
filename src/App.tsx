@@ -38,7 +38,7 @@ const App = () => (
                 <Routes>
                   <Route path="/" element={<Index />} />
                   {/* links diretos (só IDs na URL): /leads?lead=ID, /negocios?coluna=p2, /esteiras?esteira=ID… */}
-                  {["/leads", "/negocios", "/esteiras", "/ligacoes", "/relatorios", "/agenda", "/o-plano", "/piloto"].map((p) => (
+                  {["/leads", "/negocios", "/esteiras", "/ligacoes", "/relatorios", "/agenda", "/o-plano", "/piloto", "/whatsapp"].map((p) => (
                     <Route key={p} path={p} element={<Index />} />
                   ))}
                   <Route path="/auth" element={<Auth />} />
