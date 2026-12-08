@@ -146,6 +146,12 @@
       const r = visivelNoTopo(n);
       if (r) { tituloCache = n; return r; }
     }
+    // o nome "WhatsApp" do WhatsApp novo é um desenho (data-icon="wa-wordmark…")
+    for (const el of document.querySelectorAll('[data-icon*="wordmark" i], [data-icon*="wa-logo" i], [data-icon="wa-wordmark-refreshed"]')) {
+      if (el.closest('#is-topo, #main')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height && r.top < 160 && r.left < window.innerWidth * 0.6) return r;
+    }
     // o nome pode ser um desenho (logo em SVG) com o rótulo "WhatsApp"
     for (const el of document.querySelectorAll('[aria-label], [title], svg title, h1')) {
       const rot = el.tagName === 'title' ? el.textContent : el.getAttribute('aria-label') || el.getAttribute('title') || (el.tagName === 'H1' ? el.textContent : '');
@@ -159,13 +165,15 @@
   }
   // reserva: os ícones do topo da lista (⋮ e nova conversa). Os botões ficam à esquerda deles.
   function iconesDoTopo() {
+    const side = document.getElementById('side') || document.getElementById('pane-side');
+    const rs = side ? side.getBoundingClientRect() : { left: 70, right: window.innerWidth * 0.45 };
     let melhor = null;
-    for (const el of document.querySelectorAll('[data-icon], [role="button"][aria-label], button[aria-label]')) {
+    for (const el of document.querySelectorAll('[data-icon], [role="button"], button')) {
       if (el.closest('#is-topo, #main, #pane-side, #is-cartao')) continue;
       const r = el.getBoundingClientRect();
-      if (!r.width || r.width > 60 || r.top > 90 || r.top < 0 || r.left > window.innerWidth * 0.6 || r.left < 70) continue;
-      const rot = (el.getAttribute('data-icon') || el.getAttribute('aria-label') || '').toLowerCase();
-      if (!/menu|op[cç][õo]es|nova conversa|new-chat|new chat|mais/.test(rot)) continue;
+      if (!r.width || r.width > 48 || r.height > 48 || r.top > 90 || r.top < 0) continue;
+      // só os ícones da metade direita do topo da lista (⋮ e nova conversa)
+      if (r.left < rs.left + (rs.right - rs.left) * 0.5 || r.right > rs.right + 4) continue;
       if (!melhor || r.left < melhor.left) melhor = r;
     }
     return melhor;
