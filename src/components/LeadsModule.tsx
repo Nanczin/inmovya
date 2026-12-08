@@ -52,8 +52,10 @@ import {
   Tag,
   Users,
   Sparkles as SparklesIcon,
+  Workflow,
 } from "lucide-react";
 import { gerarPlanoComAviso } from "@/lib/oPlano";
+import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 
 /** DDD + últimos 8 dígitos: o mesmo número com ou sem 55 e com ou sem o 9 da frente. */
 const chaveTelefone = (tel?: string | null) => {
@@ -110,6 +112,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
   const [isImportHelpOpen, setIsImportHelpOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [selectedLeadsIds, setSelectedLeadsIds] = useState<string[]>([]);
+  const [naEsteira, setNaEsteira] = useState<string[] | null>(null); // "Colocar na esteira"
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
   const [isBulkTagDialogOpen, setIsBulkTagDialogOpen] = useState(false);
   const [bulkTagsRaw, setBulkTagsRaw] = useState("");
@@ -1247,6 +1250,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
 
   return (
     <div className="space-y-4 md:space-y-6">
+      <ColocarNaEsteiraDialog open={!!naEsteira} onOpenChange={(v) => !v && setNaEsteira(null)} leadIds={naEsteira || []} aoConcluir={() => setSelectedLeadsIds([])} />
       {/* Header Actions */}
       <div className="flex flex-col space-y-4 lg:space-y-0 lg:flex-row lg:gap-4 lg:justify-between">
         <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
@@ -1475,6 +1479,14 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                   Etiquetar ({selectedLeadsIds.length})
                 </Button>
                 <Button
+                  variant="outline"
+                  onClick={() => setNaEsteira([...selectedLeadsIds])}
+                  className="col-span-2 sm:col-span-1 w-full sm:w-auto animate-in fade-in border-primary text-primary hover:bg-primary/10"
+                >
+                  <Workflow className="w-4 h-4 mr-2" />
+                  Pôr na esteira ({selectedLeadsIds.length})
+                </Button>
+                <Button
                   variant="destructive"
                   onClick={() => setIsBulkDeleteDialogOpen(true)}
                   className="col-span-2 sm:col-span-1 w-full sm:w-auto animate-in fade-in"
@@ -1660,6 +1672,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                               <DropdownMenuItem onClick={() => handleEmail(lead)}>
                                 <Mail className="w-4 h-4 mr-2" />
                                 Email
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => setNaEsteira([lead.id])}>
+                                <Workflow className="w-4 h-4 mr-2" />
+                                Colocar na esteira
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => gerarPlanoComAviso(lead.id)}>
                                 <SparklesIcon className="w-4 h-4 mr-2" />
@@ -1881,6 +1897,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                               <DropdownMenuItem onClick={() => handleWhatsApp(lead)}>
                                 <MessageCircle className="w-4 h-4 mr-2" />
                                 WhatsApp
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => setNaEsteira([lead.id])}>
+                                <Workflow className="w-4 h-4 mr-2" />
+                                Colocar na esteira
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => gerarPlanoComAviso(lead.id)}>
                                 <SparklesIcon className="w-4 h-4 mr-2" />
@@ -2129,6 +2149,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 >
                   <SparklesIcon className="w-4 h-4 mr-2" />
                   Gerar Plano
+                </Button>
+                <Button variant="outline" className="w-full justify-start" onClick={() => setNaEsteira([selectedLead.id])}>
+                  <Workflow className="w-4 h-4 mr-2" />
+                  Colocar na esteira
                 </Button>
               </div>
             </div>

@@ -131,7 +131,9 @@ import {
   Settings2,
   Users,
   Bot,
+  UserPlus,
 } from "lucide-react";
+import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 
 type LeadEsteira = Lead & {
   esteira_id?: string | null;
@@ -1355,6 +1357,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
 
   // ---------------- EDITOR ----------------
   const [esteiraSel, setEsteiraSel] = useState<string | null>(null);
+  const [addLeads, setAddLeads] = useState(false); // "Adicionar leads" (escolhe esteira, dia e leads)
   const [rascunho, setRascunho] = useState<{ esteira: Esteira; passos: EsteiraPasso[] } | null>(null);
   const [salvando, setSalvando] = useState(false);
 
@@ -2508,9 +2511,15 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
 
               <div className="flex items-center justify-between gap-2 pt-2">
                 <h2 className="text-sm font-extrabold uppercase tracking-wide text-muted-foreground">Suas esteiras</h2>
-                <Button variant="outline" className="h-10" onClick={async () => { await novaEsteira(); setConfigAberta(true); }}>
-                  <Plus className="w-4 h-4 mr-1" /> Nova esteira
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                  <Button className="h-10" onClick={() => setAddLeads(true)}>
+                    <UserPlus className="w-4 h-4 mr-1" /> Adicionar leads
+                  </Button>
+                  <Button variant="outline" className="h-10" onClick={async () => { await novaEsteira(); setConfigAberta(true); }}>
+                    <Plus className="w-4 h-4 mr-1" /> Nova esteira
+                  </Button>
+                </div>
+                <ColocarNaEsteiraDialog open={addLeads} onOpenChange={setAddLeads} esteiraId={parada?.esteiraId || (esteirasSel.length === 1 ? esteirasSel[0] : null)} aoConcluir={() => refreshLeads()} />
               </div>
               <LinhasEsteiras
                 esteiras={esteiras}
