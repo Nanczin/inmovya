@@ -5,7 +5,8 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { MessageCircle, Phone, Mail, Building2, CalendarClock, History, Plus, ExternalLink, Tag, Archive } from "lucide-react";
+import { MessageCircle, Phone, Mail, Building2, CalendarClock, History, Plus, ExternalLink, Tag, Archive, Sparkles } from "lucide-react";
+import { gerarPlanoComAviso } from "@/lib/oPlano";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { useLeads, Lead } from "@/context/LeadsContext";
@@ -123,6 +124,9 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
                   </a>
                 </Button>
               )}
+              <Button size="sm" variant="outline" className="border-amber-500/40 text-amber-700 dark:text-amber-300 hover:bg-amber-500/10" onClick={() => gerarPlanoComAviso(lead.id)}>
+                <Sparkles className="w-4 h-4 mr-1" /> Gerar Plano
+              </Button>
               <Button size="sm" variant="outline" onClick={() => setHistorico(true)}>
                 <History className="w-4 h-4 mr-1" /> Histórico
               </Button>

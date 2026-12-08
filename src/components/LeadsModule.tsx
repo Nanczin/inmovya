@@ -50,8 +50,10 @@ import {
   Phone,
   Loader2,
   Tag,
-  Users
+  Users,
+  Sparkles as SparklesIcon,
 } from "lucide-react";
+import { gerarPlanoComAviso } from "@/lib/oPlano";
 
 /** DDD + últimos 8 dígitos: o mesmo número com ou sem 55 e com ou sem o 9 da frente. */
 const chaveTelefone = (tel?: string | null) => {
@@ -1659,6 +1661,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                                 <Mail className="w-4 h-4 mr-2" />
                                 Email
                               </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => gerarPlanoComAviso(lead.id)}>
+                                <SparklesIcon className="w-4 h-4 mr-2" />
+                                Gerar Plano
+                              </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleEditLead(lead)}>
                                 <Edit className="w-4 h-4 mr-2" />
                                 Editar
@@ -1875,6 +1881,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                               <DropdownMenuItem onClick={() => handleWhatsApp(lead)}>
                                 <MessageCircle className="w-4 h-4 mr-2" />
                                 WhatsApp
+                              </DropdownMenuItem>
+                              <DropdownMenuItem onClick={() => gerarPlanoComAviso(lead.id)}>
+                                <SparklesIcon className="w-4 h-4 mr-2" />
+                                Gerar Plano
                               </DropdownMenuItem>
                               <DropdownMenuItem onClick={() => handleEditLead(lead)}>
                                 <Edit className="w-4 h-4 mr-2" />
@@ -2112,7 +2122,14 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                   <Mail className="w-4 h-4 mr-2" />
                   Email
                 </Button>
-
+                <Button
+                  variant="outline"
+                  className="w-full justify-start text-amber-700 dark:text-amber-300 hover:bg-amber-500/10 border-amber-500/40"
+                  onClick={() => gerarPlanoComAviso(selectedLead.id)}
+                >
+                  <SparklesIcon className="w-4 h-4 mr-2" />
+                  Gerar Plano
+                </Button>
               </div>
             </div>
           </div>

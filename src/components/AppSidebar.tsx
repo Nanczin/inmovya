@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/sidebar";
 import {
   Home,
+  Sparkles,
   Users,
   FileText,
   Mail,
@@ -45,6 +46,7 @@ const grupos: { titulo: string; itens: Item[] }[] = [
       { id: "leads", label: "Leads", icon: Users },
       { id: "negocios", label: "Negócios", icon: Briefcase },
       { id: "esteiras", label: "Esteiras", icon: Workflow },
+      { id: "o-plano", label: "O Plano", icon: Sparkles },
     ],
   },
   {

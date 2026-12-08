@@ -136,6 +136,7 @@
       return {
         texto: String(pegar(m, 'body') || pegar(m, 'caption') || '').slice(0, 1500),
         deMim: !!(id && (id.fromMe ?? pegar(id, 'fromMe'))),
+        hora: (() => { const t = Number(pegar(m, 't')) || 0; return t ? new Date(t * 1000).toISOString() : null; })(),
         anuncio: ctwa ? {
           titulo: String(ctwa.title || pegar(ctwa, 'title') || ''),
           descricao: String(ctwa.description || pegar(ctwa, 'description') || ctwa.body || ''),

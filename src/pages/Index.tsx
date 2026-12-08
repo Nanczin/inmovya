@@ -25,6 +25,7 @@ const RelatoriosModule = lazy(() => import("@/components/RelatoriosModule").then
 const ConfiguracoesModule = lazy(() => import("@/components/ConfiguracoesModule").then((x) => ({ default: x.ConfiguracoesModule })));
 const AgendaModule = lazy(() => import("@/components/AgendaModule").then((x) => ({ default: x.AgendaModule })));
 const NegociosModule = lazy(() => import("@/components/NegociosModule").then((x) => ({ default: x.NegociosModule })));
+const OPlanoModule = lazy(() => import("@/components/OPlanoModule").then((x) => ({ default: x.OPlanoModule })));
 const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
 // Oferta Ativa: as listas (antigo Mailing) e as ligações numa tela só, em duas abas
 function OfertaAtiva({
@@ -71,6 +72,7 @@ const preCarregarTelas = () => {
     () => import("@/components/LeadsModule"),
     () => import("@/components/NegociosModule"),
     () => import("@/components/EsteirasModule"),
+    () => import("@/components/OPlanoModule"),
     () => import("@/components/LigacoesModule"),
     () => import("@/components/AgendaModule"),
     () => import("@/components/RelatoriosModule"),
@@ -116,7 +118,7 @@ const Index = () => {
   // Links diretos: /leads?lead=ID · /negocios?coluna=p2 · /esteiras?esteira=ID · /ligacoes · /relatorios?registrar=1 · /agenda
   useEffect(() => {
     const seg = location.pathname.replace(/^\/+/, "").split("/")[0];
-    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
+    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", "o-plano": "o-plano", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
     const mod = modulos[seg];
     if (!mod) return;
     const p = new URLSearchParams(location.search);
@@ -199,6 +201,8 @@ const Index = () => {
         return <NegociosModule key={navKey} onNavigate={handleNavigation} initialColuna={navigationParams?.coluna} />;
       case "esteiras":
         return <EsteirasModule key={navKey} initialEsteiraId={navigationParams?.esteira} />;
+      case "o-plano":
+        return <OPlanoModule onIr={handleNavigation} />;
       case "mailing": // Mailing e Ligações agora são uma tela só: Oferta Ativa
       case "ligacoes":
         return (

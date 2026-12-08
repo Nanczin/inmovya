@@ -78,6 +78,8 @@
       #is-cartao .btn.leve{background:transparent;color:#1e40af;border:1px solid var(--inmovya-border,#d1d7db)}
       body.dark #is-cartao .btn.leve{color:#93c5fd}
       #is-cartao .btn:disabled{opacity:.55;cursor:default}
+      #is-cartao .btn.plano{width:100%;background:linear-gradient(90deg,#f5a142,#ff7b54);color:#2a1503}
+      #is-cartao .plano-ok{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
       #is-cartao .aviso{font-size:12px;padding:8px 10px;border-radius:10px;background:rgba(10,143,78,.1);color:inherit}
       #is-cartao .aviso.erro{background:rgba(220,38,38,.1)}
       #is-cartao .mini{font-size:11.5px;color:var(--inmovya-text-secondary,#667781)}
@@ -274,6 +276,7 @@
             <div class="mini">Cadastra com este telefone, origem "WhatsApp", e põe a etiqueta da etapa aqui no WhatsApp.</div>
           </div>
         </div>
+        ${htmlPlano()}
         ${htmlEtiquetas()}
       </div>`;
       return;
@@ -286,6 +289,7 @@
     const sugestoes = (d.tags || []).filter(t => !tags.includes(t));
     el.innerHTML = `${topo}<div class="corpo">${aviso}
       ${outras.length ? `<div class="aviso erro">Há ${outras.length + 1} leads com este telefone no Inmovya. Mostrando o mais recente.</div>` : ''}
+      ${htmlPlano()}
       <div class="sec"><div class="rot">Etapa</div>
         <div class="chips"><button type="button" class="chip" data-etapa="__tirar" title="Tira a etapa no Inmovya e a etiqueta de etapa (20/50/70/Fechado) do WhatsApp" ${st.ocupado ? 'disabled' : ''}>✕ Sem etapa</button>${ETAPAS_RAPIDAS.map(x => `<button type="button" class="chip${x === 'Fechado' ? ' verde' : ''}${norm(l.status) === norm(x) ? ' on' : ''}" data-etapa="${esc(x)}" title="${norm(l.status) === norm(x) ? 'Clique de novo para desmarcar' : `Mudar para ${esc(x)}`}" ${st.ocupado ? 'disabled' : ''}>${esc(x)}</button>`).join('')}</div>
         <select data-campo="etapaOutra" aria-label="Outra etapa"><option value="">Outra etapa…${!ETAPAS_RAPIDAS.some(x => norm(x) === norm(l.status)) && l.status ? ` (agora: ${esc(l.status)})` : ''}</option>${(d.etapas || []).filter(x => !ETAPAS_RAPIDAS.some(y => norm(y) === norm(x.valor))).map(x => `<option value="${esc(x.valor)}" ${norm(x.valor) === norm(l.status) ? 'selected' : ''}>${esc(x.nome)}</option>`).join('')}</select>
@@ -391,6 +395,62 @@
   }
 
   // ---------- ações ----------
+  // ---------- O Plano (time de agentes no Claude) ----------
+  function htmlPlano() {
+    const p = st.planoPedido && st.planoPedido.chatId === st.chatId ? st.planoPedido : null;
+    return `<div class="sec"><button type="button" class="btn plano" data-a="gerarPlano" title="Manda as últimas 30 mensagens desta conversa para o time de agentes no Claude. Nada é enviado ao lead." ${st.ocupado ? 'disabled' : ''}>✨ Gerar Plano</button>
+      ${p ? `<div class="plano-ok"><button type="button" class="btn" data-a="abrirClaude">Abrir no Claude</button><button type="button" class="btn leve" data-a="copiarComando">Copiar comando</button></div>` : ''}</div>`;
+  }
+  function abrirClaude(comando) {
+    let saiu = false;
+    const marcar = () => { saiu = true; };
+    window.addEventListener('blur', marcar, { once: true });
+    document.addEventListener('visibilitychange', marcar, { once: true });
+    copiarTexto(comando);
+    const a = document.createElement('a');
+    a.href = `claude://claude.ai/new?q=${encodeURIComponent(comando)}`;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => {
+      window.removeEventListener('blur', marcar);
+      document.removeEventListener('visibilitychange', marcar);
+      if (saiu) return;
+      window.open('https://claude.ai/new', '_blank', 'noopener');
+      avisar('Comando copiado, cole no Claude (Ctrl+V e Enter).');
+      if (st.aberto) desenhar();
+    }, 1800);
+  }
+  async function copiarTexto(t) {
+    try { await navigator.clipboard.writeText(t); return true; } catch (_) {
+      try {
+        const x = document.createElement('textarea');
+        x.value = t; x.style.position = 'fixed'; x.style.opacity = '0';
+        document.body.appendChild(x); x.select();
+        const ok = document.execCommand('copy'); x.remove(); return ok;
+      } catch (_) { return false; }
+    }
+  }
+  const gerarPlano = () => fazer(async () => {
+    const chat = st.chatId;
+    const m = await loja('mensagens', { chatId: chat }, 8000);
+    const mensagens = (Array.isArray(m?.dados) ? m.dados : []).slice(-30).map(x => ({
+      quem: x.deMim ? 'corretor' : 'lead',
+      texto: x.texto || (x.anuncio ? `[veio do anúncio] ${x.anuncio.titulo} ${x.anuncio.descricao}`.trim() : ''),
+      hora: x.hora || null,
+    }));
+    let d;
+    try { d = await op('gerarPlano', { telefone: st.telefone, mensagens }); } catch (e) {
+      if (/pedido desconhecido/.test(e?.message || '')) throw new Error('O Inmovya aberto ainda não tem O Plano. Publique a versão nova e aperte F5 na aba do Inmovya.');
+      throw e;
+    }
+    if (d?.semLead) { avisar('Não achei este telefone no Inmovya, então não criei o pedido. Cadastre o lead primeiro.', true); return; }
+    st.planoPedido = { chatId: chat, comando: d.comando, id: d.pedidoId };
+    avisar(`Pedido criado com ${mensagens.length} mensagens da conversa. Abrindo o Claude… O plano aparece na aba O Plano do Inmovya.`);
+    abrirClaude(d.comando);
+  });
+
   function avisar(texto, erro = false) { st.aviso = { texto, erro }; }
   async function fazer(fn) {
     if (st.ocupado) return;
@@ -627,6 +687,9 @@
     if (a === 'fechar') return fechar();
     if (a === 'recarregar') return abrir();
     if (a === 'cadastrar') return cadastrar();
+    if (a === 'gerarPlano') return gerarPlano();
+    if (a === 'abrirClaude' && st.planoPedido) return abrirClaude(st.planoPedido.comando);
+    if (a === 'copiarComando' && st.planoPedido) return copiarTexto(st.planoPedido.comando).then(ok => { avisar(ok ? 'Comando copiado. Cole no Claude.' : 'Não consegui copiar.', !ok); desenhar(); });
     if (a === 'agendar') return agendarTarefa();
     if (b.dataset.feita) return concluirTarefa(b.dataset.feita);
     if (b.dataset.hora) {
