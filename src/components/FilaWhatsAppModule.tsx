@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
 import { gerarPlanoComAviso } from "@/lib/oPlano";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
+import { WhatsAppServidorCard } from "@/components/WhatsAppServidorCard";
 import {
   abrirConversa,
   anexosNaNuvem,
@@ -30,7 +31,7 @@ import {
   type LeadFila,
 } from "@/lib/filaCelular";
 
-type Aba = "esteira" | "primeiro" | "buscar";
+type Aba = "esteira" | "primeiro" | "buscar" | "servidor";
 type Enviado = { chave: string; nome: string; quando: number; desfazer: () => Promise<void>; anexos?: ItemEsteira["passo"]["anexos"] };
 
 const fmtData = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
@@ -160,6 +161,7 @@ export function FilaWhatsAppModule({ onIr }: { onIr?: (m: string, p?: any) => vo
             ["esteira", `Esteira de hoje${esteira ? ` (${contagem.esteira})` : ""}`],
             ["primeiro", `1º contato${primeiro ? ` (${contagem.primeiro})` : ""}`],
             ["buscar", "Buscar lead"],
+            ["servidor", "Servidor"],
           ] as [Aba, string][]
         ).map(([v, r]) => (
           <button key={v} role="tab" aria-selected={aba === v} onClick={() => setAba(v)} className={`shrink-0 whitespace-nowrap rounded-full px-3.5 py-1.5 text-sm font-semibold transition-colors ${aba === v ? "bg-card shadow-sm" : "text-muted-foreground"}`}>
@@ -168,14 +170,14 @@ export function FilaWhatsAppModule({ onIr }: { onIr?: (m: string, p?: any) => vo
         ))}
       </div>
 
-      {aba !== "buscar" && espera > 0 && (
+      {(aba === "esteira" || aba === "primeiro") && espera > 0 && (
         <div className="troca-bloco rounded-xl bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-sm flex items-center gap-2" aria-live="polite">
           <Clock className="w-4 h-4 text-amber-600" /> Próximo envio liberado em <b className="tabular-nums">{Math.ceil(espera / 1000)} s</b> (regra dos 2 minutos).
         </div>
       )}
 
       {/* enviados agora (com desfazer e anexos) */}
-      {aba !== "buscar" && enviados.length > 0 && (
+      {(aba === "esteira" || aba === "primeiro") && enviados.length > 0 && (
         <section className="troca-bloco rounded-2xl border bg-card divide-y">
           {enviados.slice(0, 5).map((e) => {
             const anexos = anexosNaNuvem(e.anexos);
@@ -274,6 +276,7 @@ export function FilaWhatsAppModule({ onIr }: { onIr?: (m: string, p?: any) => vo
         ))}
 
       {aba === "buscar" && <BuscarLead onIr={onIr} />}
+      {aba === "servidor" && <WhatsAppServidorCard />}
     </div>
   );
 }

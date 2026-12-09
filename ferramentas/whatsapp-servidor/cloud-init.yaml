@@ -1,0 +1,31 @@
+#cloud-config
+# Máquina do Inmovya na Oracle (Ampere, Ubuntu): WhatsApp só leitura para O Plano.
+# Não tem senha nem chave aqui dentro: a ponte gera o próprio segredo e o Estevão aprova no Inmovya.
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - curl
+write_files:
+  - path: /opt/inmovya/atualizar.sh
+    permissions: "0755"
+    content: |
+      #!/bin/bash
+      # baixa a versão atual da ponte e sobe tudo (roda no boot e todo dia de madrugada)
+      set -e
+      cd /opt/inmovya
+      BASE=https://raw.githubusercontent.com/Nanczin/inmovya/main/ferramentas/whatsapp-servidor
+      for f in docker-compose.yml ponte.mjs; do
+        curl -fsSL "$BASE/$f" -o "$f.novo" && mv "$f.novo" "$f"
+      done
+      if [ "$1" = "imagens" ]; then docker compose pull; fi
+      docker compose up -d --remove-orphans
+  - path: /etc/cron.d/inmovya
+    content: |
+      17 4 * * * root /opt/inmovya/atualizar.sh >> /var/log/inmovya.log 2>&1
+      47 4 * * 0 root /opt/inmovya/atualizar.sh imagens >> /var/log/inmovya.log 2>&1
+runcmd:
+  # memória extra de reserva (swap de 2 GB)
+  - [bash, -c, "if [ ! -f /swapfile ]; then fallocate -l 2G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile && echo '/swapfile none swap sw 0 0' >> /etc/fstab; fi"]
+  - [systemctl, enable, --now, docker]
+  - [bash, -c, "/opt/inmovya/atualizar.sh imagens >> /var/log/inmovya.log 2>&1"]

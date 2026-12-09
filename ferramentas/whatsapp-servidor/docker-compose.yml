@@ -1,0 +1,51 @@
+# WhatsApp no servidor (Oracle) — só LEITURA para O Plano do Inmovya.
+# openwa: o WhatsApp (whatsapp-web.js, lê etiquetas). Nenhuma porta aberta para a internet.
+# ponte: manda QR, estado, etiquetas e mensagens para o Inmovya (assinado).
+# reserva: segura um pouco de memória para a Oracle não achar a máquina ociosa e recolher.
+services:
+  openwa:
+    image: ghcr.io/rmyndharis/openwa:latest
+    container_name: openwa
+    restart: unless-stopped
+    stop_grace_period: 90s
+    mem_limit: 3g
+    shm_size: 512m
+    environment:
+      - NODE_ENV=production
+      - TZ=America/Sao_Paulo
+      - PORT=2785
+      - LOG_LEVEL=info
+      - ENGINE_TYPE=whatsapp-web.js
+      - AUTO_START_SESSIONS=true
+      - RESOLVE_LID_TO_PHONE=true
+      - STATUS_SEED_ON_READY=false
+    volumes:
+      - openwa-data:/app/data
+    expose:
+      - "2785"
+
+  ponte:
+    image: node:22-alpine
+    container_name: ponte
+    restart: unless-stopped
+    depends_on:
+      - openwa
+    command: ["node", "/ponte/ponte.mjs"]
+    environment:
+      - TZ=America/Sao_Paulo
+      - OPENWA_URL=http://openwa:2785
+    volumes:
+      - ./ponte.mjs:/ponte/ponte.mjs:ro
+      - openwa-data:/openwa-data:ro
+      - ponte-dados:/dados
+
+  reserva:
+    image: node:22-alpine
+    container_name: reserva
+    restart: unless-stopped
+    mem_limit: 1700m
+    command: ["node", "-e", "const b=Buffer.alloc(1400*1024*1024,1);let s=0;setInterval(()=>{for(let i=0;i<b.length;i+=4096*64)s+=b[i];},60000);console.log('reserva de memoria ligada')"]
+
+volumes:
+  openwa-data:
+  ponte-dados:
