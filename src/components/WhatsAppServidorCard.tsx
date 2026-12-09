@@ -87,14 +87,14 @@ export function WhatsAppServidorCard() {
 
       {!l && (
         <p className="text-sm rounded-xl bg-muted/50 p-3">
-          Nenhum servidor ligado. Quando a máquina da Oracle terminar de instalar (uns 10 minutos), ela aparece aqui para você aprovar.
+          Nenhum servidor ligado. Quando o celular (Termux) ou a máquina da Oracle terminar de instalar, ele aparece aqui para você aprovar.
         </p>
       )}
 
       {l && !l.aprovado && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 space-y-3">
           <p className="text-sm">
-            <b>Um servidor quer se conectar.</b> Confira se o endereço abaixo é o mesmo "IP público" da sua máquina na Oracle antes de aprovar.
+            <b>Um servidor quer se conectar.</b> Só aprove se foi você que acabou de ligar o leitor (no celular velho ou na Oracle). Se não foi, clique em Recusar.
           </p>
           <div className="text-sm grid grid-cols-2 gap-2">
             <span className="text-muted-foreground">Endereço (IP)</span>

@@ -1,0 +1,13 @@
+{
+  "name": "inmovya-leitor-whatsapp",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Leitor (só leitura) do WhatsApp para O Plano do Inmovya, para rodar no Termux de um Android velho.",
+  "main": "leitor.mjs",
+  "dependencies": {
+    "baileys": "latest",
+    "pino": "^9.6.0",
+    "qrcode": "^1.5.4"
+  }
+}
