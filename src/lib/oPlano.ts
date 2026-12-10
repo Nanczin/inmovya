@@ -176,6 +176,9 @@ export const etapaPelasEtiquetas = (etqs: string[]) => {
   return null;
 };
 
+/** Texto curto (uma linha, até 280 letras) para o contexto. */
+const curta = (s?: string | null) => (s ? String(s).replace(/\s+/g, " ").slice(0, 280) : null);
+
 // ---------- contexto (foto do momento) ----------
 export async function contextoDoLead(leadId: string) {
   const [{ data: lead, error }, { data: tarefas }] = await Promise.all([
@@ -327,7 +330,6 @@ export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void)
     });
     return t;
   };
-  const curta = (s?: string | null) => (s ? String(s).replace(/\s+/g, " ").slice(0, 280) : null);
   const porEtapa = (alvo: string[]) =>
     ((leads.data as any[]) || [])
       .filter((l) => alvo.includes(String(l.status)))
