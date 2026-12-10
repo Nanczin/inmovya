@@ -202,38 +202,164 @@
     if (!chat) return null;
     return { chatId: idTexto(chat), etiquetas: nomesDasEtiquetas(chat) };
   }
-  // O Plano: conversas para o time de agentes ler (por telefone e/ou por etiqueta), com as últimas mensagens
-  function conversasParaPlano(args) {
-    const limite = Math.min(60, Math.max(1, Number(args?.limite) || 20));
-    const maxConversas = Math.min(150, Math.max(1, Number(args?.maxConversas) || 60));
+  // ---------- O Plano: conversas para o time de agentes ler (só leitura: não abre conversa, não marca como lida) ----------
+  const isoDe = t => (Number(t) ? new Date(Number(t) * 1000).toISOString() : null);
+  const ehDeMim = id => !!(id && (typeof id === 'string' ? id.startsWith('true_') : (id.fromMe ?? pegar(id, 'fromMe'))));
+  const chaveMsg = id => (id ? String(typeof id === 'string' ? id : (id._serialized || pegar(id, '_serialized') || id.id || '')) : '');
+  function textoDaMsg(tipo, corpo, legenda) {
+    let texto = String(corpo || legenda || '');
+    if (/^data:|^\/9j\//.test(texto)) texto = String(legenda || '');
+    if (!texto && tipo !== 'chat') texto = `[${tipo === 'ptt' || tipo === 'audio' ? 'áudio' : tipo === 'image' ? 'imagem' : tipo === 'video' ? 'vídeo' : tipo === 'document' ? 'documento' : tipo === 'sticker' ? 'figurinha' : tipo}]`;
+    return texto.slice(0, 600);
+  }
+  const mensagemDoModelo = m => {
+    const id = pegar(m, 'id');
+    const tipo = String(pegar(m, 'type') || 'chat');
+    return { k: chaveMsg(id), t: Number(pegar(m, 't')) || 0, quem: ehDeMim(id) ? 'corretor' : 'lead', tipo, texto: textoDaMsg(tipo, pegar(m, 'body'), pegar(m, 'caption')) };
+  };
+  const real = m => m.texto && !TIPOS_SISTEMA.has(m.tipo);
+
+  // Mensagens gravadas no banco do próprio WhatsApp Web (IndexedDB "model-storage"). É onde ficam as
+  // mensagens que a esteira mandou pela aba escondida: a aba principal não as tem na memória.
+  let bancoWA = null; // Promise<IDBDatabase|null>
+  const diag = { banco: null, carregar: null };
+  function abrirBancoWA() {
+    if (bancoWA) return bancoWA;
+    bancoWA = new Promise(ok => {
+      try {
+        const r = indexedDB.open('model-storage');
+        r.onupgradeneeded = () => { try { r.transaction.abort(); } catch (_) { /* não cria nada */ } ok(null); };
+        r.onsuccess = () => ok(r.result);
+        r.onerror = () => ok(null);
+        r.onblocked = () => ok(null);
+      } catch (_) { ok(null); }
+    });
+    return bancoWA;
+  }
+  const pedirIdb = req => new Promise(ok => { req.onsuccess = () => ok(req.result || []); req.onerror = () => ok([]); });
+  async function mensagensDoBanco(chatId) {
+    const db = await abrirBancoWA();
+    if (!db || !db.objectStoreNames.contains('message')) { diag.banco = db ? 'sem a tabela message' : 'banco não abriu'; return null; }
+    try {
+      const loja = db.transaction('message', 'readonly').objectStore('message');
+      if (!diag.banco) diag.banco = { chave: loja.keyPath, indices: Array.from(loja.indexNames || []) };
+      let regs = [];
+      if (loja.keyPath === 'id') {
+        for (const lado of ['true', 'false']) {
+          const ini = `${lado}_${chatId}_`;
+          regs = regs.concat(await pedirIdb(loja.getAll(IDBKeyRange.bound(ini, ini + '￿'))));
+        }
+      }
+      if (!regs.length) {
+        const idx = Array.from(loja.indexNames || []).find(n => /^(chatId|remote|chat|id\.remote)$/i.test(n)) || Array.from(loja.indexNames || []).find(n => /chat|remote/i.test(n));
+        if (idx) regs = await pedirIdb(loja.index(idx).getAll(IDBKeyRange.only(chatId)));
+      }
+      return regs.map(r => {
+        const tipo = String(r.type || 'chat');
+        return { k: chaveMsg(r.id), t: Number(r.t) || 0, quem: ehDeMim(r.id) ? 'corretor' : 'lead', tipo, texto: textoDaMsg(tipo, r.body, r.caption) };
+      });
+    } catch (e) {
+      diag.banco = 'erro: ' + String(e && e.message || e);
+      return null;
+    }
+  }
+  const moduloCarregar = () => exigir('WAWebChatLoadMessages');
+  async function carregarAntigas(chat) {
+    const mod = moduloCarregar();
+    if (!diag.carregar) diag.carregar = mod ? Object.keys(mod).filter(k => typeof mod[k] === 'function').slice(0, 20) : 'sem módulo';
+    if (!mod || typeof mod.loadEarlierMsgs !== 'function') return false;
+    try {
+      const r = await Promise.race([mod.loadEarlierMsgs({ chat }), espera(6000).then(() => null)]);
+      return !!(r && r.length);
+    } catch (_) {
+      try { const r = await Promise.race([mod.loadEarlierMsgs(chat), espera(6000).then(() => null)]); return !!(r && r.length); } catch (__) { return false; }
+    }
+  }
+
+  async function lerUmaConversa(chat, limite, carregar) {
+    const chatId = idTexto(chat);
+    const tChat = Number(pegar(chat, 't')) || 0;
+    const juntar = (mapa, arr) => { for (const m of arr || []) if (m && m.k && !mapa.has(m.k)) mapa.set(m.k, m); };
+    const mapa = new Map();
+    juntar(mapa, lista(pegar(chat, 'msgs')).map(mensagemDoModelo));
+    // mensagens que estão na memória geral do WhatsApp (ex.: a prévia da última) mas fora da janela da conversa
+    try {
+      const todas = lista(colecoes().Msg);
+      juntar(mapa, todas.filter(m => { const id = pegar(m, 'id'); const rem = id && (id.remote || pegar(id, 'remote')); return rem && String(rem._serialized || pegar(rem, '_serialized') || rem) === chatId; }).map(mensagemDoModelo));
+    } catch (_) { /* sem coleção geral nesta versão */ }
+    const reais = () => [...mapa.values()].filter(real);
+    const maisNova = () => reais().reduce((a, m) => Math.max(a, m.t), 0);
+    let usouBanco = false;
+    if (carregar) {
+      // falta a última (mandada pela esteira em outra aba) ou poucas mensagens: lê do banco do WhatsApp
+      if (tChat - maisNova() > 60 || reais().length < limite) {
+        const doBanco = await mensagensDoBanco(chatId);
+        if (doBanco && doBanco.length) { juntar(mapa, doBanco); usouBanco = true; }
+      }
+      // ainda poucas: pede ao WhatsApp as mais antigas (sem abrir a conversa)
+      for (let i = 0; i < 3 && reais().length < limite; i++) {
+        if (!(await carregarAntigas(chat))) break;
+        juntar(mapa, lista(pegar(chat, 'msgs')).map(mensagemDoModelo));
+      }
+    }
+    const ordenadas = reais().sort((a, b) => a.t - b.t);
+    const ultimas = ordenadas.slice(-limite);
+    const nova = maisNova();
+    let incompleta = false;
+    let motivo = '';
+    if (!ultimas.length) { incompleta = true; motivo = 'nenhuma mensagem carregada desta conversa'; }
+    else if (tChat - nova > 60) { incompleta = true; motivo = `a última mensagem (${new Date(tChat * 1000).toLocaleString('pt-BR')}) não está carregada neste WhatsApp Web`; }
+    return {
+      chatId,
+      telefone: telefoneDoChat(chat) || '',
+      nome: nomeDoChat(chat),
+      etiquetas: nomesDasEtiquetas(chat),
+      ultima: isoDe(tChat),
+      naoLidas: Number(pegar(chat, 'unreadCount')) || 0,
+      mensagens: ultimas.map(m => ({ quem: m.quem, texto: m.texto, hora: isoDe(m.t) })),
+      conversaIncompleta: incompleta,
+      motivoIncompleta: motivo || undefined,
+      usouBanco,
+    };
+  }
+
+  // Lista (rápida, sem mensagens) de TODAS as conversas com estas etiquetas
+  function listaParaPlano(args) {
     const chats = lista(colecoes().Chat).filter(ehPessoa);
     if (!chats.length) throw new Error('as conversas do WhatsApp ainda não carregaram');
+    if (!lista(colecoes().Label).length) throw new Error('as etiquetas do WhatsApp ainda não carregaram');
+    const alvosEtq = (args?.etiquetas || []).map(normal);
+    return chats.filter(c => nomesDasEtiquetas(c).some(n => alvosEtq.includes(normal(n)))).map(c => ({
+      chatId: idTexto(c),
+      telefone: telefoneDoChat(c) || '',
+      nome: nomeDoChat(c),
+      etiquetas: nomesDasEtiquetas(c),
+      ultima: isoDe(pegar(c, 't')),
+      naoLidas: Number(pegar(c, 'unreadCount')) || 0,
+    }));
+  }
+
+  async function conversasParaPlano(args) {
+    const limite = Math.min(60, Math.max(1, Number(args?.limite) || 20));
+    const chats = lista(colecoes().Chat).filter(ehPessoa);
+    if (!chats.length) throw new Error('as conversas do WhatsApp ainda não carregaram');
+    const alvosId = new Set((args?.chatIds || []).map(String));
     const alvosTel = new Set((args?.telefones || []).map(ultimos8).filter(k => k.length === 8));
     const alvosEtq = (args?.etiquetas || []).map(normal);
-    const escolhidos = chats.filter(c => {
+    let escolhidos = chats.filter(c => {
+      if (alvosId.size) return alvosId.has(idTexto(c));
       if (alvosTel.size && alvosTel.has(ultimos8(telefoneDoChat(c)))) return true;
       if (alvosEtq.length) return nomesDasEtiquetas(c).some(n => alvosEtq.includes(normal(n)));
       return false;
-    }).sort((a, b) => (Number(pegar(b, 't')) || 0) - (Number(pegar(a, 't')) || 0)).slice(0, maxConversas);
-    return escolhidos.map(chat => {
-      const msgs = lista(pegar(chat, 'msgs')).filter(m => !TIPOS_SISTEMA.has(String(pegar(m, 'type') || ''))).slice(-limite).map(m => {
-        const id = pegar(m, 'id');
-        const t = Number(pegar(m, 't')) || 0;
-        const tipo = String(pegar(m, 'type') || 'chat');
-        let texto = String(pegar(m, 'body') || pegar(m, 'caption') || '');
-        if (/^data:|^\/9j\//.test(texto)) texto = '';
-        if (!texto && tipo !== 'chat') texto = `[${tipo === 'ptt' || tipo === 'audio' ? 'áudio' : tipo === 'image' ? 'imagem' : tipo === 'video' ? 'vídeo' : tipo === 'document' ? 'documento' : tipo}]`;
-        return { quem: id && (id.fromMe ?? pegar(id, 'fromMe')) ? 'corretor' : 'lead', texto: texto.slice(0, 600), hora: t ? new Date(t * 1000).toISOString() : null };
-      }).filter(m => m.texto);
-      return {
-        telefone: telefoneDoChat(chat) || '',
-        nome: nomeDoChat(chat),
-        etiquetas: nomesDasEtiquetas(chat),
-        ultima: Number(pegar(chat, 't')) ? new Date(Number(pegar(chat, 't')) * 1000).toISOString() : null,
-        naoLidas: Number(pegar(chat, 'unreadCount')) || 0,
-        mensagens: msgs,
-      };
-    });
+    }).sort((a, b) => (Number(pegar(b, 't')) || 0) - (Number(pegar(a, 't')) || 0));
+    // por chatIds: lê exatamente os pedidos (o Inmovya manda em lotes pequenos); senão, o limite de antes
+    if (!alvosId.size) escolhidos = escolhidos.slice(0, Math.min(150, Math.max(1, Number(args?.maxConversas) || 60)));
+    const res = [];
+    for (const chat of escolhidos) {
+      res.push(await lerUmaConversa(chat, limite, !!args?.carregar));
+      if (args?.carregar) await espera(120); // respiro para o WhatsApp Web não travar
+    }
+    return args?.diagnostico ? { conversas: res, diag } : res;
   }
   // telefone da conversa aberta agora (para o Disparo conferir que abriu a pessoa certa)
   function conversaAtiva() {
@@ -374,7 +500,8 @@
       else if (op === 'respondeuDesde') resposta = { ok: true, dados: respondeuDesde(args.itens) };
       else if (op === 'acks') resposta = { ok: true, dados: acks(args.itens) };
       else if (op === 'ativa') resposta = { ok: true, dados: conversaAtiva() };
-      else if (op === 'conversasParaPlano') resposta = { ok: true, dados: conversasParaPlano(args) };
+      else if (op === 'conversasParaPlano') resposta = { ok: true, dados: await conversasParaPlano(args) };
+      else if (op === 'listaParaPlano') resposta = { ok: true, dados: listaParaPlano(args) };
       else if (op === 'acharConversa') resposta = { ok: true, dados: acharConversa(args.telefone) };
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };

@@ -29,7 +29,14 @@
   // O Plano: o Inmovya pede as conversas (por telefone ou por etiqueta 20/50/70) para o time de agentes ler
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.action !== 'ler_conversas_aba') return;
-    perguntar('conversasParaPlano', msg.args || {}, 25000).then(r => sendResponse(r.ok ? { ok: true, conversas: r.dados || [] } : { ok: false, error: r.erro || 'erro' }));
+    const args = msg.args || {};
+    // modo "lista": todas as conversas com as etiquetas, sem mensagens (rápido); senão, as conversas com mensagens
+    const op = args.modo === 'lista' ? 'listaParaPlano' : 'conversasParaPlano';
+    perguntar(op, args, args.carregar ? 55000 : 25000).then(r => {
+      if (!r.ok) return sendResponse({ ok: false, error: r.erro || 'erro' });
+      const d = r.dados;
+      sendResponse(Array.isArray(d) ? { ok: true, conversas: d } : { ok: true, conversas: d?.conversas || [], diag: d?.diag || null });
+    });
     return true;
   });
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {

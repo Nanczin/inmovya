@@ -15,7 +15,7 @@ export async function executarAcao(a: Acao, onIr?: Ir) {
     if (a.especial === "registrar") return onIr?.("relatorios", { registrar: true });
     const t = toast.loading("Criando o Plano do Dia…");
     try {
-      await gerarPlanoDoDia();
+      await gerarPlanoDoDia((p) => p.fase === "conversas" && toast.loading(`Lendo ${p.lidos} de ${p.total} conversas…`, { id: t }));
       toast.dismiss(t);
     } catch (e: any) {
       toast.error("Não consegui criar o pedido", { id: t, description: e?.message });

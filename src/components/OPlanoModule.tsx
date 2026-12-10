@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { CalendarDays, Loader2, Check, Pencil, X, Send, Clock, Square, Trash2, ChevronDown, MessageCircle, Sparkles, RotateCcw } from "lucide-react";
+import { CalendarDays, Loader2, Check, Pencil, X, Send, Clock, Square, Trash2, ChevronDown, MessageCircle, Sparkles, RotateCcw, ArrowRight, AlertTriangle } from "lucide-react";
 import {
   abrirNoClaude,
   ehCelular,
@@ -21,6 +21,8 @@ import {
   ultimoEnvio,
   type EstadoEnvio,
   type Plano,
+  type PlanoPrioridade,
+  type ProgressoLeitura,
   type PlanoMensagem,
   type PlanoPedido,
 } from "@/lib/oPlano";
@@ -43,6 +45,59 @@ const STATUS: Record<string, { rotulo: string; cor: string }> = {
   enviada: { rotulo: "Enviada", cor: "bg-primary" },
 };
 
+// ---------- Plano do Dia em 3 grupos (planos novos; os antigos abrem como antes) ----------
+type ItemGrupo = PlanoPrioridade & { etapa: string; situacaoFinal: "agir_hoje" | "esperar" | "nutricao" };
+const GRUPOS: { etapa: string; titulo: string; chave: "70" | "50" | "20" }[] = [
+  { etapa: "70%", titulo: "70% → venda", chave: "70" },
+  { etapa: "50%", titulo: "50% → 70%", chave: "50" },
+  { etapa: "20%", titulo: "20% → 50%", chave: "20" },
+];
+const PROXIMA: Record<string, string> = { "20%": "50%", "50%": "70%", "70%": "Fechado" };
+const normEtapa = (e?: string | null) => {
+  const t = String(e || "").replace(/\s/g, "");
+  if (/^7[05]%?$/.test(t)) return "70%";
+  if (/^50%?$/.test(t)) return "50%";
+  if (/^20%?$/.test(t)) return "20%";
+  return null;
+};
+/** Leads do pedido (por lead_id e por final do telefone) com a etapa da etiqueta do WhatsApp. */
+function leadsDoPedido(ctx: any) {
+  const porId = new Map<string, any>();
+  const porTel = new Map<string, any>();
+  const todos = [...(ctx?.leads_70 || []), ...(ctx?.leads_50 || []), ...(ctx?.leads_20 || ctx?.leads_20_ativos || [])];
+  todos.forEach((l: any) => {
+    if (l?.lead_id) porId.set(l.lead_id, l);
+    const k = String(l?.telefone || "").replace(/\D/g, "").slice(-8);
+    if (k.length === 8) porTel.set(k, l);
+  });
+  return { porId, porTel };
+}
+/** null = plano antigo (mostra como antes). */
+function montarGrupos(p: Plano, ctx: any) {
+  const prios = p.prioridades || [];
+  const novo = !!ctx?.totais || prios.some((x) => x.etapa_atual || x.situacao);
+  if (!novo) return null;
+  const { porId, porTel } = leadsDoPedido(ctx);
+  const itens: ItemGrupo[] = [];
+  const rotina: PlanoPrioridade[] = [];
+  [...prios].sort((a, b) => a.ordem - b.ordem).forEach((x) => {
+    const info = (x.lead_id && porId.get(x.lead_id)) || (x.telefone && porTel.get(String(x.telefone).replace(/\D/g, "").slice(-8))) || null;
+    const etapa = normEtapa(x.etapa_atual) || normEtapa(info?.etapa_whatsapp);
+    if (!etapa) return rotina.push(x);
+    const sit = x.situacao === "esperar" || x.situacao === "nutricao" ? x.situacao : "agir_hoje";
+    itens.push({ ...x, nome: x.nome || info?.nome || null, etapa, situacaoFinal: sit, proxima_etapa: x.proxima_etapa || PROXIMA[etapa] });
+  });
+  return { itens, rotina };
+}
+/** "43 de 43 leads lidos" + quem faltou e conversas incompletas. */
+function leituraDoPedido(ctx: any) {
+  if (!ctx?.totais) return null;
+  const soma = (o: any) => Number(o?.["20"] || 0) + Number(o?.["50"] || 0) + Number(o?.["70"] || 0);
+  const total = Number(ctx.total_no_whatsapp) || soma(ctx.totais);
+  const lidos = soma(ctx.enviados || ctx.totais);
+  return { total, lidos, naoLidos: (ctx.leads_nao_lidos || []) as any[], incompletas: (ctx.conversas_incompletas || []) as any[], totais: ctx.totais };
+}
+
 export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) => void }) {
   const [pedidos, setPedidos] = useState<PlanoPedido[]>([]);
   const [planos, setPlanos] = useState<Plano[]>([]);
@@ -50,6 +105,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const [filtro, setFiltro] = useState<Filtro>("hoje");
   const [carregando, setCarregando] = useState(true);
   const [gerando, setGerando] = useState(false);
+  const [leitura, setLeitura] = useState<ProgressoLeitura | null>(null);
   const [editando, setEditando] = useState<{ planoId: string; ordem: number; texto: string } | null>(null);
   const [porques, setPorques] = useState<Set<string>>(new Set());
   const [envio, setEnvio] = useState<EstadoEnvio | null>(null);
@@ -113,17 +169,19 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
     return planos;
   }, [planos, filtro]);
   const fila = useMemo(() => filaDeEnvio(planos), [planos]);
+  const pedidoPorId = useMemo(() => new Map(pedidos.map((x) => [x.id, x])), [pedidos]);
   const esperaCelular = Math.max(0, ultimoEnvio() + INTERVALO_MIN_ENVIO_MS - agora);
 
   const planoDoDia = async () => {
     setGerando(true);
     try {
-      await gerarPlanoDoDia();
+      await gerarPlanoDoDia(setLeitura);
       if (!celular) toast.success("Pedido criado. Abrindo o Claude…");
     } catch (e: any) {
       toast.error("Não consegui criar o pedido", { description: e?.message });
     } finally {
       setGerando(false);
+      setLeitura(null);
     }
   };
 
@@ -200,157 +258,8 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const nomeLead = (id?: string | null) => (id && leads[id]?.nome) || "Lead";
   const chave = (p: Plano, m: PlanoMensagem) => `${p.id}:${m.ordem}`;
 
-  return (
-    <div className="space-y-4 max-w-3xl">
-      <header className="troca-bloco flex items-center justify-between gap-3 px-1">
-        <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">O Plano</h1>
-          <p className="text-sm text-muted-foreground">Você aprova antes de qualquer envio.</p>
-        </div>
-        <Button onClick={planoDoDia} disabled={gerando} className="rounded-full gap-2 shrink-0">
-          {gerando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />}
-          Plano do Dia
-        </Button>
-      </header>
-
-      <div className="troca-bloco flex flex-wrap items-center gap-2 px-1">
-        <div className="inline-flex rounded-full bg-muted/70 p-1" role="tablist" aria-label="Filtro dos planos">
-          {(
-            [
-              ["hoje", "Hoje"],
-              ["pendentes", "Pendentes"],
-              ["todos", "Todos"],
-            ] as [Filtro, string][]
-          ).map(([v, r]) => (
-            <button
-              key={v}
-              role="tab"
-              aria-selected={filtro === v}
-              onClick={() => setFiltro(v)}
-              className={`rounded-full px-3.5 py-1 text-sm font-semibold transition-colors ${filtro === v ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
-            >
-              {r}
-              {v === "pendentes" && pendentes > 0 && <span className="ml-1 tabular-nums text-amber-600 dark:text-amber-400">{pendentes}</span>}
-            </button>
-          ))}
-        </div>
-        {!celular && (
-          <div className="ml-auto flex items-center gap-2">
-            {envio?.rodando ? (
-              <>
-                <span className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
-                  {envio.proximoEm > agora ? `Próximo em ${Math.ceil((envio.proximoEm - agora) / 1000)} s` : "Enviando…"} · {envio.feitos}/{envio.total}
-                </span>
-                <Button variant="ghost" size="sm" className="rounded-full gap-1.5" onClick={pararEnvio}>
-                  <Square className="w-3.5 h-3.5" /> Parar
-                </Button>
-              </>
-            ) : (
-              fila.length > 0 && (
-                <Button size="sm" className="rounded-full gap-1.5" onClick={enviarTodas} title="Envia só as aprovadas ou editadas, com no mínimo 2 minutos entre uma e outra">
-                  <Send className="w-3.5 h-3.5" /> Enviar aprovadas ({fila.length})
-                </Button>
-              )
-            )}
-          </div>
-        )}
-      </div>
-
-      {aguardando.length > 0 && (
-        <section aria-label="Aguardando o Claude" className="troca-bloco rounded-2xl border bg-card divide-y">
-          {aguardando.map((p) => (
-            <div key={p.id} className="flex items-center gap-2 px-3 py-2.5">
-              {p.status === "processando" ? (
-                <Loader2 className="w-4 h-4 animate-spin text-sky-500 shrink-0" />
-              ) : (
-                <Clock className={`w-4 h-4 shrink-0 ${p.status === "erro" ? "text-destructive" : "text-amber-500"}`} />
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold truncate">{p.tipo === "dia" ? "Plano do Dia" : nomeLead(p.lead_id)}</div>
-                <div className={`text-xs truncate ${p.status === "erro" ? "text-destructive" : "text-muted-foreground"}`}>
-                  {p.status === "erro" ? p.erro_msg || "O Claude avisou um erro." : p.status === "processando" ? "O time está trabalhando…" : "Aguardando o Claude"}
-                </div>
-              </div>
-              {celular ? (
-                <Button asChild variant="outline" size="sm" className="rounded-full h-8">
-                  <a href={linkDoClaude(p.id)} target="_blank" rel="noopener noreferrer">
-                    Abrir no Claude
-                  </a>
-                </Button>
-              ) : (
-                <Button variant="outline" size="sm" className="rounded-full h-8" onClick={() => abrirNoClaude(p.id)}>
-                  Abrir no Claude
-                </Button>
-              )}
-              <Button variant="ghost" size="icon" className="rounded-full h-8 w-8 shrink-0" onClick={() => apagarPedido(p.id)} aria-label="Apagar pedido" title="Apagar pedido">
-                <Trash2 className="w-4 h-4" />
-              </Button>
-            </div>
-          ))}
-        </section>
-      )}
-
-      {carregando ? (
-        <div className="flex items-center gap-2 text-sm text-muted-foreground px-1">
-          <Loader2 className="w-4 h-4 animate-spin" /> Carregando…
-        </div>
-      ) : visiveis.length === 0 ? (
-        <div className="troca-bloco rounded-2xl border border-dashed p-8 text-center">
-          <Sparkles className="w-7 h-7 mx-auto text-amber-500" />
-          <p className="font-semibold mt-2">Nada {filtro === "pendentes" ? "esperando aprovação" : filtro === "hoje" ? "para hoje" : "por aqui"}.</p>
-          <p className="text-sm text-muted-foreground mt-1">Use "Plano do Dia" ou "Gerar Plano" num lead.</p>
-        </div>
-      ) : (
-        visiveis.map((p) => {
-          const lead = p.lead_id ? leads[p.lead_id] : null;
-          const msgs = [...(p.mensagens || [])].sort((a, b) => a.ordem - b.ordem);
-          const prios = [...(p.prioridades || [])].sort((a, b) => a.ordem - b.ordem);
-          const atrasado = !!p.prazo && p.prazo < hojeISO() && temPendente(p);
-          return (
-            <article key={p.id} className="troca-bloco rounded-2xl border bg-card p-4 space-y-3">
-              {/* cabeçalho: quem, etapa, prazo */}
-              <div className="flex items-baseline gap-2 min-w-0">
-                {p.lead_id ? (
-                  <button onClick={() => abrirLead(p.lead_id)} className="font-bold truncate hover:underline text-left">
-                    {lead?.nome || "Lead"}
-                  </button>
-                ) : (
-                  <span className="font-bold">Plano do Dia</span>
-                )}
-                {lead?.status && <span className="text-xs text-muted-foreground shrink-0">{lead.status}</span>}
-                <span className={`ml-auto text-xs shrink-0 tabular-nums ${atrasado ? "text-destructive font-semibold" : "text-muted-foreground"}`}>
-                  {p.prazo ? `até ${dataCurta(p.prazo)}` : quando(p.created_at)}
-                </span>
-                <button
-                  onClick={() => tirarPlano(p)}
-                  className="shrink-0 -my-1 -mr-1 grid place-items-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted self-center"
-                  aria-label="Tirar este card"
-                  title="Tirar este card"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-              {(p.mensagens || []).length > 0 && (p.mensagens || []).every((m) => m.status === "descartada" || m.status === "enviada") && (
-                <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm">
-                  <span className="text-muted-foreground">Tudo resolvido neste plano.</span>
-                  <Button size="sm" variant="outline" className="h-8 rounded-full" onClick={() => tirarPlano(p)}>
-                    Tirar card
-                  </Button>
-                </div>
-              )}
-
-              {p.proximo_passo && <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{p.proximo_passo}</p>}
-
-              {p.diagnostico && (
-                <details className="group">
-                  <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
-                    <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> Diagnóstico
-                  </summary>
-                  <p className="text-sm text-muted-foreground mt-1.5 whitespace-pre-wrap">{p.diagnostico}</p>
-                </details>
-              )}
-
-              {msgs.map((m) => {
+  // um balão de mensagem com aprovar / editar / descartar / WhatsApp (chamado como função, não como componente)
+  const mensagemCard = (p: Plano, m: PlanoMensagem, mostrarPara = true) => {
                 const st = STATUS[m.status] || STATUS.pendente;
                 const emEdicao = editando?.planoId === p.id && editando.ordem === m.ordem;
                 const leadMsg = m.lead_id || p.lead_id;
@@ -358,7 +267,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                 const k = chave(p, m);
                 return (
                   <div key={m.ordem} className={`rounded-xl bg-muted/40 p-3 ${m.status === "descartada" ? "opacity-60" : ""}`}>
-                    {m.lead_id && m.lead_id !== p.lead_id && (
+                    {mostrarPara && m.lead_id && m.lead_id !== p.lead_id && (
                       <button className="text-xs font-semibold mb-1 hover:underline" onClick={() => abrirLead(m.lead_id)}>
                         Para {nomeLead(m.lead_id)}
                       </button>
@@ -471,24 +380,296 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                     )}
                   </div>
                 );
-              })}
+  };
 
-              {prios.length > 0 && (
-                <ol className="space-y-1.5 text-sm">
-                  {prios.map((x) => (
-                    <li key={x.ordem} className="flex gap-2">
-                      <span className="tabular-nums text-muted-foreground w-12 shrink-0">{x.bloco || `${x.ordem}.`}</span>
-                      <span className="flex-1 min-w-0">
-                        {x.acao}
-                        {x.lead_id && (
-                          <button className="ml-1 font-semibold text-primary hover:underline" onClick={() => abrirLead(x.lead_id)}>
-                            {nomeLead(x.lead_id)}
-                          </button>
+  const linhaPrioridade = (x: PlanoPrioridade) => (
+    <li key={x.ordem} className="flex gap-2">
+      <span className="tabular-nums text-muted-foreground w-12 shrink-0">{x.bloco || `${x.ordem}.`}</span>
+      <span className="flex-1 min-w-0">
+        {x.acao}
+        {x.lead_id && (
+          <button className="ml-1 font-semibold text-primary hover:underline" onClick={() => abrirLead(x.lead_id)}>
+            {nomeLead(x.lead_id)}
+          </button>
+        )}
+      </span>
+    </li>
+  );
+
+  // um lead dentro do grupo: o que falta para subir, a ação e as mensagens dele para aprovar
+  const leadDoGrupo = (p: Plano, x: ItemGrupo, msgsDoLead: PlanoMensagem[]) => (
+    <li key={x.ordem} className="rounded-xl border bg-background/60 p-3 space-y-2">
+      <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
+        {x.lead_id ? (
+          <button className="font-semibold hover:underline text-left truncate" onClick={() => abrirLead(x.lead_id)}>
+            {x.nome || nomeLead(x.lead_id)}
+          </button>
+        ) : (
+          <span className="font-semibold truncate">{x.nome || "Lead fora do Inmovya"}</span>
+        )}
+        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0">
+          {x.etapa} <ArrowRight className="w-3 h-3" /> {x.proxima_etapa}
+        </span>
+        {x.bloco && <span className="ml-auto text-xs tabular-nums text-muted-foreground shrink-0">{x.bloco}</span>}
+      </div>
+      {x.o_que_falta && (
+        <p className="text-sm">
+          <span className="text-muted-foreground">Falta: </span>
+          {x.o_que_falta}
+        </p>
+      )}
+      <p className="text-sm">
+        <span className="text-muted-foreground">Ação: </span>
+        {x.acao}
+      </p>
+      {msgsDoLead.map((m) => mensagemCard(p, m, false))}
+    </li>
+  );
+
+  return (
+    <div className="space-y-4 max-w-3xl">
+      <header className="troca-bloco flex items-center justify-between gap-3 px-1">
+        <div className="min-w-0">
+          <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">O Plano</h1>
+          <p className="text-sm text-muted-foreground">Você aprova antes de qualquer envio.</p>
+        </div>
+        <Button onClick={planoDoDia} disabled={gerando} className="rounded-full gap-2 shrink-0">
+          {gerando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />}
+          Plano do Dia
+        </Button>
+      </header>
+
+      {leitura && (
+        <div className="troca-bloco flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm" aria-live="polite">
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          {leitura.fase === "lista" ? "Lendo as etiquetas do WhatsApp…" : leitura.fase === "pronto" ? "Montando o pedido…" : `Lendo ${leitura.lidos} de ${leitura.total} conversas…`}
+        </div>
+      )}
+
+      <div className="troca-bloco flex flex-wrap items-center gap-2 px-1">
+        <div className="inline-flex rounded-full bg-muted/70 p-1" role="tablist" aria-label="Filtro dos planos">
+          {(
+            [
+              ["hoje", "Hoje"],
+              ["pendentes", "Pendentes"],
+              ["todos", "Todos"],
+            ] as [Filtro, string][]
+          ).map(([v, r]) => (
+            <button
+              key={v}
+              role="tab"
+              aria-selected={filtro === v}
+              onClick={() => setFiltro(v)}
+              className={`rounded-full px-3.5 py-1 text-sm font-semibold transition-colors ${filtro === v ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+            >
+              {r}
+              {v === "pendentes" && pendentes > 0 && <span className="ml-1 tabular-nums text-amber-600 dark:text-amber-400">{pendentes}</span>}
+            </button>
+          ))}
+        </div>
+        {!celular && (
+          <div className="ml-auto flex items-center gap-2">
+            {envio?.rodando ? (
+              <>
+                <span className="text-sm text-muted-foreground tabular-nums" aria-live="polite">
+                  {envio.proximoEm > agora ? `Próximo em ${Math.ceil((envio.proximoEm - agora) / 1000)} s` : "Enviando…"} · {envio.feitos}/{envio.total}
+                </span>
+                <Button variant="ghost" size="sm" className="rounded-full gap-1.5" onClick={pararEnvio}>
+                  <Square className="w-3.5 h-3.5" /> Parar
+                </Button>
+              </>
+            ) : (
+              fila.length > 0 && (
+                <Button size="sm" className="rounded-full gap-1.5" onClick={enviarTodas} title="Envia só as aprovadas ou editadas, com no mínimo 2 minutos entre uma e outra">
+                  <Send className="w-3.5 h-3.5" /> Enviar aprovadas ({fila.length})
+                </Button>
+              )
+            )}
+          </div>
+        )}
+      </div>
+
+      {aguardando.length > 0 && (
+        <section aria-label="Aguardando o Claude" className="troca-bloco rounded-2xl border bg-card divide-y">
+          {aguardando.map((p) => (
+            <div key={p.id} className="flex items-center gap-2 px-3 py-2.5">
+              {p.status === "processando" ? (
+                <Loader2 className="w-4 h-4 animate-spin text-sky-500 shrink-0" />
+              ) : (
+                <Clock className={`w-4 h-4 shrink-0 ${p.status === "erro" ? "text-destructive" : "text-amber-500"}`} />
+              )}
+              <div className="min-w-0 flex-1">
+                <div className="text-sm font-semibold truncate">{p.tipo === "dia" ? "Plano do Dia" : nomeLead(p.lead_id)}</div>
+                <div className={`text-xs truncate ${p.status === "erro" ? "text-destructive" : "text-muted-foreground"}`}>
+                  {p.status === "erro" ? p.erro_msg || "O Claude avisou um erro." : p.status === "processando" ? "O time está trabalhando…" : "Aguardando o Claude"}
+                </div>
+              </div>
+              {celular ? (
+                <Button asChild variant="outline" size="sm" className="rounded-full h-8">
+                  <a href={linkDoClaude(p.id)} target="_blank" rel="noopener noreferrer">
+                    Abrir no Claude
+                  </a>
+                </Button>
+              ) : (
+                <Button variant="outline" size="sm" className="rounded-full h-8" onClick={() => abrirNoClaude(p.id)}>
+                  Abrir no Claude
+                </Button>
+              )}
+              <Button variant="ghost" size="icon" className="rounded-full h-8 w-8 shrink-0" onClick={() => apagarPedido(p.id)} aria-label="Apagar pedido" title="Apagar pedido">
+                <Trash2 className="w-4 h-4" />
+              </Button>
+            </div>
+          ))}
+        </section>
+      )}
+
+      {carregando ? (
+        <div className="flex items-center gap-2 text-sm text-muted-foreground px-1">
+          <Loader2 className="w-4 h-4 animate-spin" /> Carregando…
+        </div>
+      ) : visiveis.length === 0 ? (
+        <div className="troca-bloco rounded-2xl border border-dashed p-8 text-center">
+          <Sparkles className="w-7 h-7 mx-auto text-amber-500" />
+          <p className="font-semibold mt-2">Nada {filtro === "pendentes" ? "esperando aprovação" : filtro === "hoje" ? "para hoje" : "por aqui"}.</p>
+          <p className="text-sm text-muted-foreground mt-1">Use "Plano do Dia" ou "Gerar Plano" num lead.</p>
+        </div>
+      ) : (
+        visiveis.map((p) => {
+          const lead = p.lead_id ? leads[p.lead_id] : null;
+          const msgs = [...(p.mensagens || [])].sort((a, b) => a.ordem - b.ordem);
+          const prios = [...(p.prioridades || [])].sort((a, b) => a.ordem - b.ordem);
+          const atrasado = !!p.prazo && p.prazo < hojeISO() && temPendente(p);
+          const ctx = p.pedido_id ? pedidoPorId.get(p.pedido_id)?.contexto : null;
+          const grupos = !p.lead_id ? montarGrupos(p, ctx) : null;
+          const leit = grupos ? leituraDoPedido(ctx) : null;
+          const idsNosGrupos = new Set((grupos?.itens || []).map((x) => x.lead_id).filter(Boolean) as string[]);
+          return (
+            <article key={p.id} className="troca-bloco rounded-2xl border bg-card p-4 space-y-3">
+              {/* cabeçalho: quem, etapa, prazo */}
+              <div className="flex items-baseline gap-2 min-w-0">
+                {p.lead_id ? (
+                  <button onClick={() => abrirLead(p.lead_id)} className="font-bold truncate hover:underline text-left">
+                    {lead?.nome || "Lead"}
+                  </button>
+                ) : (
+                  <span className="font-bold">Plano do Dia</span>
+                )}
+                {lead?.status && <span className="text-xs text-muted-foreground shrink-0">{lead.status}</span>}
+                <span className={`ml-auto text-xs shrink-0 tabular-nums ${atrasado ? "text-destructive font-semibold" : "text-muted-foreground"}`}>
+                  {p.prazo ? `até ${dataCurta(p.prazo)}` : quando(p.created_at)}
+                </span>
+                <button
+                  onClick={() => tirarPlano(p)}
+                  className="shrink-0 -my-1 -mr-1 grid place-items-center w-7 h-7 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted self-center"
+                  aria-label="Tirar este card"
+                  title="Tirar este card"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+              {(p.mensagens || []).length > 0 && (p.mensagens || []).every((m) => m.status === "descartada" || m.status === "enviada") && (
+                <div className="flex items-center justify-between gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm">
+                  <span className="text-muted-foreground">Tudo resolvido neste plano.</span>
+                  <Button size="sm" variant="outline" className="h-8 rounded-full" onClick={() => tirarPlano(p)}>
+                    Tirar card
+                  </Button>
+                </div>
+              )}
+
+              {p.proximo_passo && <p className="text-[15px] leading-relaxed whitespace-pre-wrap">{p.proximo_passo}</p>}
+
+              {p.diagnostico && (
+                <details className="group">
+                  <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
+                    <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> Diagnóstico
+                  </summary>
+                  <p className="text-sm text-muted-foreground mt-1.5 whitespace-pre-wrap">{p.diagnostico}</p>
+                </details>
+              )}
+
+              {grupos ? (
+                <>
+                  {leit && (
+                    <div className="rounded-xl bg-muted/40 px-3 py-2 text-sm space-y-1">
+                      <div className="flex items-center gap-1.5">
+                        {leit.lidos < leit.total || leit.incompletas.length > 0 ? <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0" /> : <Check className="w-4 h-4 text-emerald-600 shrink-0" />}
+                        <span className="font-semibold tabular-nums">
+                          {leit.lidos} de {leit.total} leads lidos
+                        </span>
+                        <span className="text-muted-foreground tabular-nums truncate">
+                          · 70%: {leit.totais["70"] ?? 0} · 50%: {leit.totais["50"] ?? 0} · 20%: {leit.totais["20"] ?? 0}
+                        </span>
+                      </div>
+                      {leit.naoLidos.length > 0 && (
+                        <p className="text-xs text-muted-foreground">Não li: {leit.naoLidos.map((n: any) => `${n.nome || n.telefone} (${n.motivo})`).join("; ")}</p>
+                      )}
+                      {leit.incompletas.length > 0 && (
+                        <details className="group">
+                          <summary className="cursor-pointer list-none text-xs text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
+                            <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> {leit.incompletas.length} conversa(s) incompleta(s)
+                          </summary>
+                          <ul className="text-xs text-muted-foreground mt-1 space-y-0.5">
+                            {leit.incompletas.map((n: any, i: number) => (
+                              <li key={i}>
+                                {n.nome || n.telefone}: {n.motivo || "conversa incompleta"}
+                              </li>
+                            ))}
+                          </ul>
+                        </details>
+                      )}
+                    </div>
+                  )}
+                  {msgs.filter((m) => !m.lead_id || !idsNosGrupos.has(m.lead_id)).map((m) => mensagemCard(p, m))}
+                  {GRUPOS.map((g) => {
+                    const doGrupo = grupos.itens.filter((x) => x.etapa === g.etapa);
+                    const qtd = leit?.totais?.[g.chave] ?? doGrupo.length;
+                    if (!doGrupo.length && !qtd) return null;
+                    const agir = doGrupo.filter((x) => x.situacaoFinal === "agir_hoje");
+                    const esperar = doGrupo.filter((x) => x.situacaoFinal === "esperar");
+                    const nutricao = doGrupo.filter((x) => x.situacaoFinal === "nutricao");
+                    const doLead = (x: ItemGrupo) => (x.lead_id ? msgs.filter((m) => m.lead_id === x.lead_id) : []);
+                    return (
+                      <section key={g.etapa} aria-label={g.titulo} className="space-y-2">
+                        <h3 className="flex items-baseline gap-2 text-sm font-bold">
+                          {g.titulo}
+                          <span className="text-xs font-normal text-muted-foreground tabular-nums">
+                            {qtd} lead{qtd === 1 ? "" : "s"}
+                            {doGrupo.length ? ` · ${agir.length} para agir hoje` : ""}
+                          </span>
+                        </h3>
+                        {agir.length > 0 && <ul className="space-y-2">{agir.map((x) => leadDoGrupo(p, x, doLead(x)))}</ul>}
+                        {(
+                          [
+                            ["Esperar", esperar],
+                            ["Nutrição", nutricao],
+                          ] as [string, ItemGrupo[]][]
+                        ).map(([rot, lista]) =>
+                          lista.length ? (
+                            <details key={rot} className="group">
+                              <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
+                                <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> {rot} ({lista.length})
+                              </summary>
+                              <ul className="space-y-2 mt-2">{lista.map((x) => leadDoGrupo(p, x, doLead(x)))}</ul>
+                            </details>
+                          ) : null
                         )}
-                      </span>
-                    </li>
-                  ))}
-                </ol>
+                      </section>
+                    );
+                  })}
+                  {grupos.rotina.length > 0 && (
+                    <details className="group" open>
+                      <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
+                        <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> Rotina do dia
+                      </summary>
+                      <ol className="space-y-1.5 text-sm mt-2">{grupos.rotina.map(linhaPrioridade)}</ol>
+                    </details>
+                  )}
+                </>
+              ) : (
+                <>
+                  {msgs.map((m) => mensagemCard(p, m))}
+                  {prios.length > 0 && <ol className="space-y-1.5 text-sm">{prios.map(linhaPrioridade)}</ol>}
+                </>
               )}
             </article>
           );
