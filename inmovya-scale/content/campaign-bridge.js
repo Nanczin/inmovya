@@ -155,7 +155,7 @@
       chrome.runtime.sendMessage({ action: 'ler_conversas', args: detail.args || {} }, response => {
         const error = chrome.runtime.lastError?.message || (!response?.ok && response?.error) || '';
         window.dispatchEvent(new CustomEvent('INMOVYA_LER_CONVERSAS_RESULT', {
-          detail: { token: detail.token, ok: !!response?.ok && !error, conversas: response?.conversas || [], error }
+          detail: { token: detail.token, ok: !!response?.ok && !error, conversas: response?.conversas || [], diag: response?.diag || null, error }
         }));
       });
     } catch (e) {

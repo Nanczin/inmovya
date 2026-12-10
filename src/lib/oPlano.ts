@@ -31,11 +31,19 @@ export interface PlanoMensagem {
   enviada_em?: string | null;
   erro?: string | null;
 }
+export type SituacaoLead = "agir_hoje" | "esperar" | "nutricao";
 export interface PlanoPrioridade {
   ordem: number;
   lead_id?: string | null;
   acao: string;
   bloco?: string;
+  // opcionais (planos novos): como fazer o lead subir de etapa
+  etapa_atual?: string | null; // "20%" | "50%" | "70%"
+  proxima_etapa?: string | null; // "50%" | "70%" | "Fechado"
+  o_que_falta?: string | null;
+  situacao?: SituacaoLead | null;
+  nome?: string | null; // para lead que ainda não está no Inmovya
+  telefone?: string | null;
 }
 export interface Plano {
   id: string;
@@ -53,15 +61,18 @@ const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
 
 // ---------- conversas do WhatsApp (pelo Inmovya Scale, com o WhatsApp Web aberto) ----------
 export type ConversaWA = {
+  chatId?: string;
   telefone: string;
   nome: string;
   etiquetas: string[];
   ultima: string | null;
   naoLidas: number;
   mensagens: { quem: "lead" | "corretor"; texto: string; hora: string | null }[];
+  conversaIncompleta?: boolean;
+  motivoIncompleta?: string;
 };
 /** Lê as conversas do WhatsApp Web aberto (só leitura). null = WhatsApp/Scale indisponível. */
-type ArgsConversas = { telefones?: string[]; etiquetas?: string[]; limite?: number; maxConversas?: number };
+type ArgsConversas = { telefones?: string[]; etiquetas?: string[]; limite?: number; maxConversas?: number; todas?: boolean };
 /**
  * Lê as conversas do WhatsApp. 1º tenta o Inmovya Scale (WhatsApp Web aberto neste computador);
  * se não der, usa o WhatsApp do servidor (OpenWA na Oracle), que funciona com o notebook desligado.
@@ -93,7 +104,7 @@ async function lerConversasServidor(args: ArgsConversas): Promise<ConversaWA[] |
   const srv = await servidorWhatsApp();
   if (!srv) return null;
   const limite = Math.min(60, Math.max(1, args.limite || 20));
-  const max = Math.min(150, Math.max(1, args.maxConversas || 60));
+  const max = args.todas ? 3000 : Math.min(150, Math.max(1, args.maxConversas || 60));
   let chats: { chat_id: string; telefone: string | null; nome: string | null; etiquetas: string[]; ultima_atividade: string | null; nao_lidas: number }[] = [];
   if (args.etiquetas?.length) {
     // etiquetas lidas há no máximo 2 h; senão, o servidor não está em dia
@@ -135,8 +146,8 @@ async function lerConversasServidor(args: ArgsConversas): Promise<ConversaWA[] |
   }
   return conversas;
 }
-const lerConversasAgora = (args: { telefones?: string[]; etiquetas?: string[]; limite?: number; maxConversas?: number }, timeoutMs: number) =>
-  new Promise<{ conversas: ConversaWA[] } | { erro: string }>((resolve) => {
+const lerConversasAgora = (args: ArgsConversas & { chatIds?: string[]; carregar?: boolean; modo?: "lista"; diagnostico?: boolean }, timeoutMs: number) =>
+  new Promise<{ conversas: ConversaWA[]; diag?: any } | { erro: string }>((resolve) => {
     const token = crypto.randomUUID();
     const fim = window.setTimeout(() => {
       window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
@@ -146,7 +157,7 @@ const lerConversasAgora = (args: { telefones?: string[]; etiquetas?: string[]; l
       if (ev.detail?.token !== token) return;
       window.clearTimeout(fim);
       window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
-      resolve(ev.detail?.ok ? { conversas: ev.detail.conversas || [] } : { erro: ev.detail?.error || "não consegui ler o WhatsApp" });
+      resolve(ev.detail?.ok ? { conversas: ev.detail.conversas || [], diag: ev.detail.diag || undefined } : { erro: ev.detail?.error || "não consegui ler o WhatsApp" });
     };
     window.addEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
     window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args } }));
@@ -208,8 +219,66 @@ export async function contextoDoLead(leadId: string) {
   };
 }
 
+// ---------- Plano do Dia: TODOS os leads 20%, 50% e 70% do WhatsApp, em lotes ----------
+export type ProgressoLeitura = { lidos: number; total: number; fase: "lista" | "conversas" | "pronto" };
+type NaoLido = { nome: string; telefone: string; etapa: string | null; motivo: string };
+const ETIQUETAS_PLANO = ["70%", "75%", "50%", "20%"];
+const LOTE_CONVERSAS = 5;
+
+/**
+ * Lê todos os leads com etiqueta 20/50/70 e as últimas 15 mensagens de cada um.
+ * Scale 1.41+: lista primeiro (rápido) e depois lê as conversas de 5 em 5, carregando as mensagens que faltam.
+ */
+export async function lerLeadsDoPlano(aoProgresso?: (p: ProgressoLeitura) => void): Promise<{ conversas: ConversaWA[]; naoLidos: NaoLido[]; fonte: string; total: number; diag?: any } | { erro: string }> {
+  const temScale = await checarExtensao(1500);
+  if (temScale && extensaoAtualizada("1.41.0")) {
+    aoProgresso?.({ lidos: 0, total: 0, fase: "lista" });
+    const lista = await lerConversasAgora({ modo: "lista", etiquetas: ETIQUETAS_PLANO }, 30000);
+    if ("conversas" in lista) {
+      const todos = lista.conversas;
+      const conversas: ConversaWA[] = [];
+      const naoLidos: NaoLido[] = [];
+      let diag: any;
+      aoProgresso?.({ lidos: 0, total: todos.length, fase: "conversas" });
+      for (let i = 0; i < todos.length; i += LOTE_CONVERSAS) {
+        const lote = todos.slice(i, i + LOTE_CONVERSAS);
+        let r = await lerConversasAgora({ chatIds: lote.map((c) => c.chatId!).filter(Boolean), carregar: true, limite: 15, diagnostico: i === 0 }, 60000);
+        if (!("conversas" in r)) r = await lerConversasAgora({ chatIds: lote.map((c) => c.chatId!).filter(Boolean), carregar: true, limite: 15 }, 60000); // tenta de novo uma vez
+        if ("conversas" in r) {
+          if (r.diag) diag = r.diag;
+          const porId = new Map(r.conversas.map((c) => [c.chatId, c]));
+          lote.forEach((c) => {
+            const lida = porId.get(c.chatId);
+            if (lida) conversas.push(lida);
+            else naoLidos.push({ nome: c.nome, telefone: c.telefone, etapa: etapaPelasEtiquetas(c.etiquetas), motivo: "o WhatsApp não devolveu esta conversa" });
+          });
+        } else lote.forEach((c) => naoLidos.push({ nome: c.nome, telefone: c.telefone, etapa: etapaPelasEtiquetas(c.etiquetas), motivo: `não consegui ler: ${r.erro}` }));
+        aoProgresso?.({ lidos: Math.min(todos.length, i + lote.length), total: todos.length, fase: "conversas" });
+        await dormir(300); // respiro para o WhatsApp Web
+      }
+      aoProgresso?.({ lidos: todos.length, total: todos.length, fase: "pronto" });
+      return { conversas, naoLidos, fonte: "WhatsApp Web (Inmovya Scale)", total: todos.length, diag };
+    }
+  }
+  // Scale antigo, ausente ou sem resposta: servidor ou leitura antiga (avisa que pode estar incompleta)
+  const srv = await lerConversasServidor({ etiquetas: ETIQUETAS_PLANO, limite: 15, todas: true }).catch(() => null);
+  if (srv) return { conversas: srv.map((c) => ({ ...c, conversaIncompleta: c.mensagens.length === 0 || undefined })), naoLidos: [], fonte: "WhatsApp do servidor", total: srv.length };
+  if (temScale) {
+    const r = await lerConversasAgora({ etiquetas: ETIQUETAS_PLANO, limite: 15, maxConversas: 150 }, 40000);
+    if ("conversas" in r)
+      return {
+        conversas: r.conversas.map((c) => ({ ...c, conversaIncompleta: true, motivoIncompleta: "Inmovya Scale antigo: só as mensagens já carregadas (atualize para a 1.41)" })),
+        naoLidos: [],
+        fonte: "WhatsApp Web (Inmovya Scale antigo)",
+        total: r.conversas.length,
+      };
+    return { erro: r.erro };
+  }
+  return { erro: "o Inmovya Scale não está neste navegador (o Inmovya aberto no computador completa com o WhatsApp)" };
+}
+
 const ETAPAS_DIA = ["70%", "70", "75%", "75", "50%", "50"];
-export async function contextoDoDia() {
+export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -261,9 +330,10 @@ export async function contextoDoDia() {
       .filter((l) => alvo.includes(String(l.status)))
       .map((l) => ({ lead_id: l.id, nome: l.nome, telefone: l.telefone, etapa: l.status, ultimo_contato: l.ultimo_contato, empreendimento: l.projeto_origem, observacoes: curta(l.observacoes) }));
 
-  // leads pelas ETIQUETAS do WhatsApp (70%, 50%, 20%) com as últimas mensagens de cada conversa
-  const wa = await lerConversas({ etiquetas: ["70%", "75%", "50%", "20%"], limite: 15, maxConversas: 150 }, 40000);
-  let porWhatsApp: { leads_70: any[]; leads_50: any[]; leads_20_ativos: any[]; total_20: number } | null = null;
+  // TODOS os leads pelas ETIQUETAS do WhatsApp (70%, 50%, 20%), com as últimas 15 mensagens de cada um.
+  // As etiquetas mandam; o CRM só complementa (nome, empreendimento, observações, lembretes).
+  const wa = await lerLeadsDoPlano(aoProgresso);
+  let porWhatsApp: Record<string, any> | null = null;
   if ("conversas" in wa) {
     const { data: todos } = await supabase.from("leads").select("id, nome, telefone, status, projeto_origem, observacoes").eq("user_id", user.id).limit(5000);
     const porTel = new Map<string, any>();
@@ -271,32 +341,69 @@ export async function contextoDoDia() {
       const k = ult8(l.telefone);
       if (k.length === 8 && !porTel.has(k)) porTel.set(k, l);
     });
-    const tresDias = Date.now() - 3 * 86400000;
-    const item = (c: ConversaWA, n: number) => {
+    // lembretes pendentes de cada lead
+    const ids = Array.from(new Set(wa.conversas.map((c) => porTel.get(ult8(c.telefone))?.id).filter(Boolean))) as string[];
+    const lembretes = new Map<string, any[]>();
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data: ts } = await supabase.from("tasks").select("lead_id, title, description, due_date, status").in("lead_id", ids.slice(i, i + 100)).neq("status", "completed").order("due_date", { ascending: true });
+      ((ts as any[]) || []).forEach((t) => lembretes.set(t.lead_id, [...(lembretes.get(t.lead_id) || []), { titulo: t.title, descricao: curta(t.description), quando: t.due_date, status: t.status }]));
+    }
+    const dia = 86400000;
+    const item = (c: ConversaWA) => {
       const l = porTel.get(ult8(c.telefone));
+      const conversa = c.mensagens.slice(-15).map((m) => ({ ...m, texto: m.texto.slice(0, 400) }));
+      const ultimaMsg = conversa[conversa.length - 1];
+      const ultimaDoLead = [...conversa].reverse().find((m) => m.quem === "lead" && m.hora);
+      const primeira = conversa.find((m) => m.hora);
+      // dias sem resposta: 0 se o lead falou por último; senão, desde a última mensagem dele (ou desde o 1º contato)
+      const desde = ultimaMsg?.quem === "lead" ? null : ultimaDoLead?.hora || primeira?.hora || null;
       return {
-        lead_id: l?.id || null,
         nome: l?.nome || c.nome,
+        lead_id: l?.id || null,
         telefone: c.telefone,
         etapa_whatsapp: etapaPelasEtiquetas(c.etiquetas),
-        etiquetas_whatsapp: c.etiquetas,
         etapa_crm: l?.status || null,
+        etiquetas_whatsapp: c.etiquetas,
         empreendimento: l?.projeto_origem || null,
         observacoes_crm: curta(l?.observacoes),
-        ultima_mensagem: c.ultima,
         nao_lidas: c.naoLidas,
-        conversa: c.mensagens.slice(-n).map((m) => ({ ...m, texto: m.texto.slice(0, 400) })),
+        ultima_mensagem: c.ultima,
+        quem_falou_por_ultimo: ultimaMsg?.quem || null,
+        dias_sem_resposta: ultimaMsg?.quem === "lead" ? 0 : desde ? Math.max(0, Math.floor((Date.now() - new Date(desde).getTime()) / dia)) : null,
+        lembretes: lembretes.get(l?.id) || [],
+        conversa,
+        ...(c.conversaIncompleta ? { conversa_incompleta: true, motivo_incompleta: c.motivoIncompleta || null } : {}),
       };
     };
     const etapa = (c: ConversaWA) => etapaPelasEtiquetas(c.etiquetas);
-    const de20 = wa.conversas.filter((c) => etapa(c) === "20%");
-    // 20%: só quem está ativo (mensagem do lead nos últimos 3 dias ou não lida)
-    const ativos20 = de20.filter((c) => c.naoLidas > 0 || c.mensagens.some((m) => m.quem === "lead" && m.hora && new Date(m.hora).getTime() > tresDias));
+    const l70 = wa.conversas.filter((c) => etapa(c) === "70%").map(item);
+    const l50 = wa.conversas.filter((c) => etapa(c) === "50%").map(item);
+    const l20 = wa.conversas.filter((c) => etapa(c) === "20%").map(item);
+    // compatibilidade com a skill de antes: 20% que falaram nos últimos 3 dias ou com não lidas
+    const tresDias = Date.now() - 3 * dia;
+    const ativos20 = l20.filter((c) => c.nao_lidas > 0 || c.conversa.some((m) => m.quem === "lead" && m.hora && new Date(m.hora).getTime() > tresDias));
+    // enviados = lidos e mandados no pedido; totais = enviados + os que não consegui ler (por etapa da etiqueta)
+    const enviados = { "20": l20.length, "50": l50.length, "70": l70.length };
+    const faltou = (e: string) => wa.naoLidos.filter((n) => n.etapa === e).length;
+    const totais = { "20": enviados["20"] + faltou("20%"), "50": enviados["50"] + faltou("50%"), "70": enviados["70"] + faltou("70%") };
+    // leads do CRM em 20/50/70 sem etiqueta no WhatsApp (só para conferência; ninguém é alterado)
+    const telsWA = new Set(wa.conversas.map((c) => ult8(c.telefone)).concat(wa.naoLidos.map((n) => ult8(n.telefone))));
+    const crmSemEtiqueta = ((todos as any[]) || [])
+      .filter((l) => ["20%", "20", "50%", "50", "70%", "70", "75%", "75"].includes(String(l.status)) && !telsWA.has(ult8(l.telefone)))
+      .map((l) => ({ lead_id: l.id, nome: l.nome, telefone: l.telefone, etapa_crm: l.status }));
     porWhatsApp = {
-      leads_70: wa.conversas.filter((c) => etapa(c) === "70%").slice(0, 40).map((c) => item(c, 15)),
-      leads_50: wa.conversas.filter((c) => etapa(c) === "50%").slice(0, 40).map((c) => item(c, 12)),
-      leads_20_ativos: ativos20.slice(0, 25).map((c) => item(c, 8)),
-      total_20: de20.length,
+      leads_70: l70,
+      leads_50: l50,
+      leads_20: l20,
+      leads_20_ativos: ativos20,
+      total_20: totais["20"],
+      totais,
+      enviados,
+      total_no_whatsapp: wa.total,
+      leads_nao_lidos: wa.naoLidos,
+      conversas_incompletas: [...l70, ...l50, ...l20].filter((x: any) => x.conversa_incompleta).map((x: any) => ({ nome: x.nome, telefone: x.telefone, motivo: x.motivo_incompleta })),
+      crm_sem_etiqueta_whatsapp: crmSemEtiqueta,
+      ...(wa.diag ? { diagnostico_leitura: wa.diag } : {}),
     };
   }
 
@@ -399,8 +506,8 @@ export async function gerarPlanoDoLead(leadId: string, origem: "crm" | "scale" =
   return id;
 }
 
-export async function gerarPlanoDoDia() {
-  const ctx = await contextoDoDia();
+export async function gerarPlanoDoDia(aoProgresso?: (p: ProgressoLeitura) => void) {
+  const ctx = await contextoDoDia(aoProgresso);
   const id = await criarPedido("dia", null, "crm", ctx);
   abrirNoClaude(id);
   window.dispatchEvent(new Event("oplano:atualizar"));
