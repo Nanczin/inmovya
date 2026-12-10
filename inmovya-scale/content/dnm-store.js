@@ -509,6 +509,17 @@
     const ativas = (pegar(chat, 'labels') || []).map(String);
     return confere() ? { ok: true, ativas } : { ok: false, erro: 'o WhatsApp não aplicou a troca de etiqueta', ativas };
   }
+  // Inmovya (página) → muda etiquetas de um contato pelo telefone (ex.: "Definir etiqueta" na Lista fria)
+  async function etiquetarPorTelefone(args) {
+    const k = ultimos8(args?.telefone);
+    const chat = lista(colecoes().Chat).filter(ehPessoa).find(c => ultimos8(telefoneDoChat(c)) === k);
+    if (!chat) return { ok: false, erro: 'conversa não encontrada no WhatsApp' };
+    const r = await mudarEtiquetas(idTexto(chat), args?.adicionar || [], args?.remover || []);
+    return { ...r, etiquetas: nomesDasEtiquetas(chat) };
+  }
+  function nomesDeTodasEtiquetas() {
+    return lista(colecoes().Label).map(e => String(pegar(e, 'name') || '')).filter(Boolean);
+  }
   async function adicionarEtiqueta(chatId, nome) {
     const chat = lista(colecoes().Chat).find(c => idTexto(c) === chatId);
     if (!chat) return { ok: false, erro: 'conversa não encontrada' };
@@ -548,6 +559,8 @@
       else if (op === 'fotosDosChats') resposta = { ok: true, dados: await fotosDosChats(args) };
       else if (op === 'acharConversa') resposta = { ok: true, dados: acharConversa(args.telefone) };
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
+      else if (op === 'etiquetarPorTelefone') resposta = { ok: true, dados: await etiquetarPorTelefone(args) };
+      else if (op === 'nomesDeTodasEtiquetas') resposta = { ok: true, dados: nomesDeTodasEtiquetas() };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };
       else if (op === 'adicionarEtiqueta') resposta = { ok: true, dados: await adicionarEtiqueta(args.chatId, args.nome) };
       else if (op === 'garantirEtiqueta') resposta = { ok: true, dados: await garantirEtiqueta(args.nome, args.limite) };

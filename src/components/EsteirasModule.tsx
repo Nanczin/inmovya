@@ -1392,7 +1392,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     if (!user) return;
     const { data, error } = await supabase
       .from("esteiras")
-      .insert({ nome: "Nova esteira", ordem: esteiras.length, user_id: user.id, ao_concluir_tag: "disparo" })
+      .insert({ nome: "Nova esteira", ordem: esteiras.length, user_id: user.id, ao_concluir_tag: "disparo", ao_concluir_etapa: "Lista fria" } as any)
       .select("*")
       .single();
     if (error) return toast({ title: "Erro", description: error.message, variant: "destructive" });
@@ -1410,7 +1410,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         ordem: esteiras.length,
         user_id: user.id,
         ao_concluir_tag: "disparo",
-        ao_concluir_etapa: "Perdido",
+        ao_concluir_etapa: "Lista fria",
         ...(esteiras.some((x) => "ao_concluir_dias" in x) ? { ao_concluir_dias: 1 } : {}),
         etapa: "Primeiro impacto",
       })

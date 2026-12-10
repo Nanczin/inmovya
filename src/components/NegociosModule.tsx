@@ -15,6 +15,7 @@ import { ConferenciaWhatsAppDialog } from "@/components/ConferenciaWhatsAppDialo
 import { LeadTimeline } from "@/components/LeadTimeline";
 import { colocarNaEsteira, tirarDaEsteira, moverParaPasso, cortarNaEtapaFinal, empreendimentoDoLead } from "@/lib/esteiras";
 import { FotoLead } from "@/components/FotoLead";
+import { DefinirEtiquetaDialog } from "@/components/DefinirEtiquetaDialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -140,6 +141,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
   const [dragOverStage, setDragOverStage] = useState<string | null>(null);
   const [isNewOpen, setIsNewOpen] = useState(false);
   const [timelineLeadId, setTimelineLeadId] = useState<string | null>(null);
+  const [definirLead, setDefinirLead] = useState<Lead | null>(null); // Lista fria: escolher a etiqueta
   const [painelLeadId, setPainelLeadId] = useState<string | null>(null);
   // Novo negócio parte de um lead: escolher um existente ou cadastrar
   const [modoNovo, setModoNovo] = useState<"existente" | "novo">("existente");
@@ -685,6 +687,18 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
         </div>
       )}
 
+      {!selectMode && getStageForStatus(lead.status)?.id === "lista-fria" && (
+        <button
+          type="button"
+          onClick={(e) => {
+            e.stopPropagation();
+            setDefinirLead(lead);
+          }}
+          className="mt-2 w-full rounded-lg border border-dashed border-primary/50 text-primary text-xs font-semibold py-1.5 hover:bg-primary/10"
+        >
+          Definir etiqueta
+        </button>
+      )}
       {est && (
         <button
           type="button"
@@ -1177,6 +1191,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <DefinirEtiquetaDialog lead={definirLead as any} onOpenChange={(v) => !v && setDefinirLead(null)} aoConcluir={() => refreshLeads()} />
       <LeadPainel leadId={painelLeadId} onClose={() => setPainelLeadId(null)} onAbrirFicha={(id) => { setPainelLeadId(null); onNavigate?.("leads", { id }); }} />
       {/* Timeline / histórico do lead */}
       <LeadTimeline
