@@ -14,7 +14,7 @@ export type StatusMensagem = "pendente" | "aprovada" | "editada" | "descartada" 
 export interface PlanoPedido {
   id: string;
   created_at: string;
-  tipo: "lead" | "dia";
+  tipo: "lead" | "dia" | "leads";
   lead_id: string | null;
   origem: "crm" | "scale";
   contexto: any;
@@ -458,7 +458,7 @@ async function agendaDoPlano(tarefas: any[], inicioDia: Date) {
 }
 
 // ---------- pedido + abrir o Claude ----------
-export async function criarPedido(tipo: "lead" | "dia", leadId: string | null, origem: "crm" | "scale", contexto: any) {
+export async function criarPedido(tipo: "lead" | "dia" | "leads", leadId: string | null, origem: "crm" | "scale", contexto: any) {
   const { data, error } = await db.from("plano_pedidos").insert({ tipo, lead_id: leadId, origem, contexto }).select("id").single();
   if (error) throw error;
   return data.id as string;
@@ -534,6 +534,53 @@ export function abrirNoClaude(pedidoId: string) {
 export async function gerarPlanoDoLead(leadId: string, origem: "crm" | "scale" = "crm", extra?: any) {
   const ctx = await contextoDoLead(leadId);
   const id = await criarPedido("lead", leadId, origem, extra ? { ...ctx, ...extra } : ctx);
+  abrirNoClaude(id);
+  window.dispatchEvent(new Event("oplano:atualizar"));
+  return id;
+}
+
+/** Análise de leads escolhidos a dedo (1 ou mais), com a pergunta opcional do Estevão. */
+export const MAX_LEADS_ANALISE = 12;
+export async function contextoDeLeads(leadIds: string[], pergunta?: string, aoProgresso?: (lidos: number, total: number) => void) {
+  const ids = Array.from(new Set(leadIds)).slice(0, MAX_LEADS_ANALISE);
+  const leads: any[] = [];
+  for (let i = 0; i < ids.length; i++) {
+    aoProgresso?.(i, ids.length);
+    try {
+      leads.push(await contextoDoLead(ids[i]));
+    } catch (e: any) {
+      leads.push({ lead: { id: ids[i] }, aviso_whatsapp: `Não consegui ler este lead: ${e?.message || e}` });
+    }
+  }
+  aoProgresso?.(ids.length, ids.length);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  const inicioDia = new Date();
+  inicioDia.setHours(0, 0, 0, 0);
+  const { data: tarefas } = user
+    ? await supabase
+        .from("tasks")
+        .select("title, description, due_date, lead_id, status")
+        .eq("user_id", user.id)
+        .neq("status", "completed")
+        .lte("due_date", new Date(inicioDia.getTime() + 8 * 86400000).toISOString())
+        .order("due_date", { ascending: true })
+        .limit(200)
+    : { data: [] as any[] };
+  return {
+    pergunta: (pergunta || "").trim() || null,
+    leads,
+    ...(await agendaDoPlano((tarefas as any[]) || [], inicioDia)),
+    precisa_whatsapp: leads.some((l) => l.precisa_whatsapp),
+    gerado_em: new Date().toISOString(),
+  };
+}
+
+export async function gerarAnaliseDeLeads(leadIds: string[], pergunta?: string, aoProgresso?: (lidos: number, total: number) => void) {
+  if (!leadIds.length) throw new Error("Escolha pelo menos um lead.");
+  const ctx = await contextoDeLeads(leadIds, pergunta, aoProgresso);
+  const id = leadIds.length === 1 && !ctx.pergunta ? await criarPedido("lead", leadIds[0], "crm", ctx.leads[0]) : await criarPedido("leads", null, "crm", ctx);
   abrirNoClaude(id);
   window.dispatchEvent(new Event("oplano:atualizar"));
   return id;
@@ -693,7 +740,14 @@ async function completarPedido(p: PlanoPedido) {
     } catch {
       /* segue */
     }
-    const novo = p.tipo === "dia" ? await contextoDoDia() : p.lead_id ? await contextoDoLead(p.lead_id) : null;
+    const novo =
+      p.tipo === "dia"
+        ? await contextoDoDia()
+        : p.tipo === "leads"
+          ? await contextoDeLeads(((p.contexto?.leads as any[]) || []).map((l) => l?.lead?.id).filter(Boolean), p.contexto?.pergunta || "")
+          : p.lead_id
+            ? await contextoDoLead(p.lead_id)
+            : null;
     if (!novo || (novo as any).precisa_whatsapp) return;
     await db
       .from("plano_pedidos")

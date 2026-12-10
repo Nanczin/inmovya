@@ -7,6 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { CalendarDays, Loader2, Check, Pencil, X, Send, Clock, Square, Trash2, ChevronDown, MessageCircle, Sparkles, RotateCcw, ArrowRight, AlertTriangle } from "lucide-react";
 import { FotoLead } from "@/components/FotoLead";
+import { AnalisarLeadsDialog } from "@/components/AnalisarLeadsDialog";
 import {
   abrirNoClaude,
   ehCelular,
@@ -66,7 +67,13 @@ const normEtapa = (e?: string | null) => {
 function leadsDoPedido(ctx: any) {
   const porId = new Map<string, any>();
   const porTel = new Map<string, any>();
-  const todos = [...(ctx?.leads_70 || []), ...(ctx?.leads_50 || []), ...(ctx?.leads_20 || ctx?.leads_20_ativos || [])];
+  const todos = [
+    ...(ctx?.leads_70 || []),
+    ...(ctx?.leads_50 || []),
+    ...(ctx?.leads_20 || ctx?.leads_20_ativos || []),
+    // análise de leads escolhidos: { lead: {...}, etapa_whatsapp }
+    ...((ctx?.leads as any[]) || []).map((x) => ({ lead_id: x?.lead?.id, nome: x?.lead?.nome, telefone: x?.lead?.telefone, etapa_whatsapp: x?.etapa_whatsapp || x?.lead?.etapa })),
+  ];
   todos.forEach((l: any) => {
     if (l?.lead_id) porId.set(l.lead_id, l);
     const k = String(l?.telefone || "").replace(/\D/g, "").slice(-8);
@@ -108,6 +115,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const [carregando, setCarregando] = useState(true);
   const [gerando, setGerando] = useState(false);
   const [leitura, setLeitura] = useState<ProgressoLeitura | null>(null);
+  const [analisar, setAnalisar] = useState(false);
   const [editando, setEditando] = useState<{ planoId: string; ordem: number; texto: string } | null>(null);
   const [porques, setPorques] = useState<Set<string>>(new Set());
   const [envio, setEnvio] = useState<EstadoEnvio | null>(null);
@@ -516,10 +524,18 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
           <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">O Plano</h1>
           <p className="text-sm text-muted-foreground">Você aprova antes de qualquer envio.</p>
         </div>
-        <Button onClick={planoDoDia} disabled={gerando} className="rounded-full gap-2 shrink-0">
-          {gerando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />}
-          Plano do Dia
-        </Button>
+        <div className="flex gap-2 shrink-0">
+          <Button variant="outline" onClick={() => setAnalisar(true)} className="rounded-full gap-2" title="Escolher um ou mais leads para o time analisar">
+            <Sparkles className="w-4 h-4" />
+            <span className="hidden sm:inline">Analisar leads</span>
+            <span className="sm:hidden">Analisar</span>
+          </Button>
+          <Button onClick={planoDoDia} disabled={gerando} className="rounded-full gap-2">
+            {gerando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarDays className="w-4 h-4" />}
+            Plano do Dia
+          </Button>
+        </div>
+        <AnalisarLeadsDialog open={analisar} onOpenChange={setAnalisar} />
       </header>
 
       {leitura && (
@@ -582,7 +598,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                 <Clock className={`w-4 h-4 shrink-0 ${p.status === "erro" ? "text-destructive" : "text-amber-500"}`} />
               )}
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-semibold truncate">{p.tipo === "dia" ? "Plano do Dia" : nomeLead(p.lead_id)}</div>
+                <div className="text-sm font-semibold truncate">{p.tipo === "dia" ? "Plano do Dia" : p.tipo === "leads" ? `Análise de ${(p.contexto?.leads || []).length} leads` : nomeLead(p.lead_id)}</div>
                 <div className={`text-xs truncate ${p.status === "erro" ? "text-destructive" : "text-muted-foreground"}`}>
                   {p.status === "erro" ? p.erro_msg || "O Claude avisou um erro." : p.status === "processando" ? "O time está trabalhando…" : "Aguardando o Claude"}
                 </div>
@@ -635,7 +651,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                     {lead?.nome || "Lead"}
                   </button>
                 ) : (
-                  <span className="font-bold">Plano do Dia</span>
+                  <span className="font-bold">{ctx?.leads && !ctx?.totais ? `Análise de ${ctx.leads.length} lead${ctx.leads.length === 1 ? "" : "s"}` : "Plano do Dia"}</span>
                 )}
                 {lead?.status && <span className="text-xs text-muted-foreground shrink-0">{lead.status}</span>}
                 <span className={`ml-auto text-xs shrink-0 tabular-nums ${atrasado ? "text-destructive font-semibold" : "text-muted-foreground"}`}>

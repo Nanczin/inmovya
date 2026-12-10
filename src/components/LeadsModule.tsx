@@ -56,6 +56,7 @@ import {
 } from "lucide-react";
 import { gerarPlanoComAviso } from "@/lib/oPlano";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
+import { AnalisarLeadsDialog } from "@/components/AnalisarLeadsDialog";
 
 import { FotoLead } from "@/components/FotoLead";
 /** DDD + últimos 8 dígitos: o mesmo número com ou sem 55 e com ou sem o 9 da frente. */
@@ -114,6 +115,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [selectedLeadsIds, setSelectedLeadsIds] = useState<string[]>([]);
   const [naEsteira, setNaEsteira] = useState<string[] | null>(null); // "Colocar na esteira"
+  const [paraAnalisar, setParaAnalisar] = useState<string[] | null>(null); // "Analisar" no O Plano
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
   const [isBulkTagDialogOpen, setIsBulkTagDialogOpen] = useState(false);
   const [bulkTagsRaw, setBulkTagsRaw] = useState("");
@@ -1251,6 +1253,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
 
   return (
     <div className="space-y-4 md:space-y-6">
+      <AnalisarLeadsDialog open={!!paraAnalisar} onOpenChange={(v) => !v && setParaAnalisar(null)} leadIds={paraAnalisar || []} />
       <ColocarNaEsteiraDialog open={!!naEsteira} onOpenChange={(v) => !v && setNaEsteira(null)} leadIds={naEsteira || []} aoConcluir={() => setSelectedLeadsIds([])} />
       {/* Header Actions */}
       <div className="flex flex-col space-y-4 lg:space-y-0 lg:flex-row lg:gap-4 lg:justify-between">
@@ -1486,6 +1489,15 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 >
                   <Workflow className="w-4 h-4 mr-2" />
                   Pôr na esteira ({selectedLeadsIds.length})
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() => setParaAnalisar([...selectedLeadsIds].slice(0, 12))}
+                  className="col-span-1 w-full sm:w-auto animate-in fade-in border-primary text-primary hover:bg-primary/10"
+                  title="O time de agentes analisa estes leads (até 12) e devolve n'O Plano"
+                >
+                  <SparklesIcon className="w-4 h-4 mr-2" />
+                  Analisar ({Math.min(12, selectedLeadsIds.length)})
                 </Button>
                 <Button
                   variant="destructive"
