@@ -237,22 +237,21 @@
     return bancoWA;
   }
   const pedirIdb = req => new Promise(ok => { req.onsuccess = () => ok(req.result || []); req.onerror = () => ok([]); });
-  async function mensagensDoBanco(chatId) {
+  async function mensagensDoBanco(chatIds) {
+    const ids = (Array.isArray(chatIds) ? chatIds : [chatIds]).filter(Boolean);
     const db = await abrirBancoWA();
     if (!db || !db.objectStoreNames.contains('message')) { diag.banco = db ? 'sem a tabela message' : 'banco não abriu'; return null; }
     try {
       const loja = db.transaction('message', 'readonly').objectStore('message');
       if (!diag.banco) diag.banco = { chave: loja.keyPath, indices: Array.from(loja.indexNames || []) };
       let regs = [];
+      // a conversa pode estar gravada pelo @lid e também pelo número (@c.us): a esteira, que envia
+      // pela aba escondida com o número, grava as mensagens dela no formato do número
       if (loja.keyPath === 'id') {
-        for (const lado of ['true', 'false']) {
-          const ini = `${lado}_${chatId}_`;
+        for (const cid of ids) for (const lado of ['true', 'false']) {
+          const ini = `${lado}_${cid}_`;
           regs = regs.concat(await pedirIdb(loja.getAll(IDBKeyRange.bound(ini, ini + '\uffff'))));
         }
-      }
-      if (!regs.length) {
-        const idx = Array.from(loja.indexNames || []).find(n => /^(chatId|remote|chat|id\.remote)$/i.test(n)) || Array.from(loja.indexNames || []).find(n => /chat|remote/i.test(n));
-        if (idx) regs = await pedirIdb(loja.index(idx).getAll(IDBKeyRange.only(chatId)));
       }
       return regs.map(r => {
         const tipo = String(r.type || 'chat');
@@ -281,11 +280,13 @@
     const tChat = Number(pegar(chat, 't')) || 0;
     const juntar = (mapa, arr) => { for (const m of arr || []) if (m && m.k && !mapa.has(m.k)) mapa.set(m.k, m); };
     const mapa = new Map();
+    const telConv = String(telefoneDoChat(chat) || '').replace(/\D/g, '');
+    const idsDaConversa = new Set([chatId, ...(telConv ? [`${telConv}@c.us`, `${telConv}@s.whatsapp.net`] : [])]);
     juntar(mapa, lista(pegar(chat, 'msgs')).map(mensagemDoModelo));
     // mensagens que estão na memória geral do WhatsApp (ex.: a prévia da última) mas fora da janela da conversa
     try {
       const todas = lista(colecoes().Msg);
-      juntar(mapa, todas.filter(m => { const id = pegar(m, 'id'); const rem = id && (id.remote || pegar(id, 'remote')); return rem && String(rem._serialized || pegar(rem, '_serialized') || rem) === chatId; }).map(mensagemDoModelo));
+      juntar(mapa, todas.filter(m => { const id = pegar(m, 'id'); const rem = id && (id.remote || pegar(id, 'remote')); return rem && idsDaConversa.has(String(rem._serialized || pegar(rem, '_serialized') || rem)); }).map(mensagemDoModelo));
     } catch (_) { /* sem coleção geral nesta versão */ }
     const reais = () => [...mapa.values()].filter(real);
     const maisNova = () => reais().reduce((a, m) => Math.max(a, m.t), 0);
@@ -293,7 +294,8 @@
     if (carregar) {
       // falta a última (mandada pela esteira em outra aba) ou poucas mensagens: lê do banco do WhatsApp
       if (tChat - maisNova() > 60 || reais().length < limite) {
-        const doBanco = await mensagensDoBanco(chatId);
+        const tel = String(telefoneDoChat(chat) || '').replace(/\D/g, '');
+        const doBanco = await mensagensDoBanco([chatId, ...(tel ? [`${tel}@c.us`, `${tel}@s.whatsapp.net`] : [])]);
         if (doBanco && doBanco.length) { juntar(mapa, doBanco); usouBanco = true; }
       }
       // ainda poucas: pede ao WhatsApp as mais antigas (sem abrir a conversa)
