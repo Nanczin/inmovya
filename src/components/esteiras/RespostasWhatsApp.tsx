@@ -36,10 +36,10 @@ export function RespostasWhatsApp() {
       try {
         const { data, error } = await supabase
           .from("leads")
-          .select("id, nome, telefone, esteira_id")
+          .select("id, nome, telefone, esteira_id, esteira_entrada")
           .not("esteira_id", "is", null);
         if (error) return; // tenta de novo no próximo aviso
-        const porChave = new Map<string, { id: string; nome: string }[]>();
+        const porChave = new Map<string, { id: string; nome: string; esteira_entrada?: string | null }[]>();
         (data || []).forEach((l: any) => {
           const k = chave(l.telefone);
           if (k) porChave.set(k, [...(porChave.get(k) || []), l]);
@@ -47,6 +47,9 @@ export function RespostasWhatsApp() {
         const sairam: string[] = [];
         for (const it of itens) {
           for (const l of porChave.get(chave(it.telefone)) || []) {
+            // mensagem de ANTES de o lead entrar (ou voltar) na esteira não tira ele de novo
+            const tMsg = Number(it.t) ? (Number(it.t) < 1e12 ? Number(it.t) * 1000 : Number(it.t)) : 0;
+            if (l.esteira_entrada && tMsg && tMsg <= new Date(l.esteira_entrada).getTime()) continue;
             const { error: e2 } = await supabase
               .from("leads")
               .update({ status: "Respondeu", esteira_id: null, esteira_passo: 0, esteira_proximo: null })
