@@ -589,8 +589,8 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
             <div className="font-bold text-[13.5px] leading-tight truncate" title={lead.nome}>
               {lead.nome || "Sem nome"}
             </div>
-            {colunaDaEsteira(lead) && lead.status && (
-              <span className="shrink-0 rounded-full bg-primary/10 text-primary px-1.5 py-px text-[10px] font-bold" title="Etapa do lead (etiqueta do WhatsApp)">
+            {colunaDaEsteira(lead) && lead.status && lead.status.toLowerCase() !== colunaDaEsteira(lead) && (
+              <span className="shrink-0 rounded-full bg-primary/10 text-primary px-1.5 py-px text-[10px] font-bold" title="Etapa do lead no Inmovya">
                 {lead.status}
               </span>
             )}
