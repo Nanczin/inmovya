@@ -19,6 +19,7 @@ import {
   pararEnvio,
   registrarEnvio,
   salvarMensagens,
+  salvarPrioridades,
   ultimoEnvio,
   type EstadoEnvio,
   type Plano,
@@ -270,6 +271,40 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
     });
   };
 
+  // check: marca a ação como feita (some da lista; fica em "Feitos" para desfazer)
+  const marcarFeito = async (plano: Plano, ordem: number, feito: boolean) => {
+    const novas = (plano.prioridades || []).map((x) => (x.ordem === ordem ? { ...x, feito, feito_em: feito ? new Date().toISOString() : null } : x));
+    setPlanos((ps) => ps.map((x) => (x.id === plano.id ? { ...x, prioridades: novas } : x)));
+    try {
+      await salvarPrioridades(plano.id, novas);
+    } catch (e: any) {
+      toast.error("Não salvou", { description: e?.message });
+      carregar();
+      return;
+    }
+    if (feito)
+      toast.success("Feito ✓", {
+        duration: 5000,
+        action: { label: "Desfazer", onClick: () => marcarFeito({ ...plano, prioridades: novas }, ordem, false) },
+      });
+  };
+
+  const botaoFeito = (p: Plano, x: PlanoPrioridade) => (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={!!x.feito}
+      aria-label={x.feito ? "Desmarcar como feito" : "Marcar como feito"}
+      title={x.feito ? "Desmarcar" : "Marcar como feito"}
+      onClick={() => marcarFeito(p, x.ordem, !x.feito)}
+      className={`inline-flex items-center justify-center w-5 h-5 rounded-md border-2 shrink-0 transition-colors ${
+        x.feito ? "bg-primary border-primary text-primary-foreground" : "border-muted-foreground/50 hover:border-primary"
+      }`}
+    >
+      {x.feito && <Check className="w-3.5 h-3.5" strokeWidth={3} />}
+    </button>
+  );
+
   const abrirLead = (id?: string | null) => id && onIr?.("leads", { id });
   const nomeLead = (id?: string | null) => (id && leads[id]?.nome) || "Lead";
   const chave = (p: Plano, m: PlanoMensagem) => `${p.id}:${m.ordem}`;
@@ -427,10 +462,11 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                 );
   };
 
-  const linhaPrioridade = (x: PlanoPrioridade) => (
-    <li key={x.ordem} className="flex gap-2">
+  const linhaPrioridade = (p: Plano, x: PlanoPrioridade) => (
+    <li key={x.ordem} className={`flex gap-2 items-start ${x.feito ? "opacity-60" : ""}`}>
+      <span className="pt-0.5">{botaoFeito(p, x)}</span>
       <span className="tabular-nums text-muted-foreground w-12 shrink-0">{x.bloco || `${x.ordem}.`}</span>
-      <span className="flex-1 min-w-0">
+      <span className={`flex-1 min-w-0 ${x.feito ? "line-through" : ""}`}>
         {x.acao}
         {x.lead_id && (
           <button className="ml-1 font-semibold text-primary hover:underline" onClick={() => abrirLead(x.lead_id)}>
@@ -445,6 +481,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const leadDoGrupo = (p: Plano, x: ItemGrupo, msgsDoLead: PlanoMensagem[]) => (
     <li key={x.ordem} className="rounded-xl border bg-background/60 p-3 space-y-2">
       <div className="flex items-center gap-2 min-w-0 flex-wrap">
+        {botaoFeito(p, x)}
         <FotoLead leadId={x.lead_id} nome={x.nome || nomeLead(x.lead_id)} tamanho={32} />
         {x.lead_id ? (
           <button className="font-semibold hover:underline text-left truncate" onClick={() => abrirLead(x.lead_id)}>
@@ -667,9 +704,9 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                   )}
                   {msgs.filter((m) => !m.lead_id || !idsNosGrupos.has(m.lead_id)).map((m) => mensagemCard(p, m))}
                   {GRUPOS.map((g) => {
-                    const doGrupo = grupos.itens.filter((x) => x.etapa === g.etapa);
+                    const doGrupo = grupos.itens.filter((x) => x.etapa === g.etapa && !x.feito);
                     const qtd = leit?.totais?.[g.chave] ?? doGrupo.length;
-                    if (!doGrupo.length && !qtd) return null;
+                    if (!doGrupo.length && !grupos.itens.some((x) => x.etapa === g.etapa)) return null;
                     const agir = doGrupo.filter((x) => x.situacaoFinal === "agir_hoje");
                     const esperar = doGrupo.filter((x) => x.situacaoFinal === "esperar");
                     const nutricao = doGrupo.filter((x) => x.situacaoFinal === "nutricao");
@@ -702,20 +739,28 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                       </section>
                     );
                   })}
-                  {grupos.rotina.length > 0 && (
+                  {grupos.rotina.some((x) => !x.feito) && (
                     <details className="group" open>
                       <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
                         <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> Rotina do dia
                       </summary>
-                      <ol className="space-y-1.5 text-sm mt-2">{grupos.rotina.map(linhaPrioridade)}</ol>
+                      <ol className="space-y-1.5 text-sm mt-2">{grupos.rotina.filter((x) => !x.feito).map((x) => linhaPrioridade(p, x))}</ol>
                     </details>
                   )}
                 </>
               ) : (
                 <>
                   {msgs.map((m) => mensagemCard(p, m))}
-                  {prios.length > 0 && <ol className="space-y-1.5 text-sm">{prios.map(linhaPrioridade)}</ol>}
+                  {prios.some((x) => !x.feito) && <ol className="space-y-1.5 text-sm">{prios.filter((x) => !x.feito).map((x) => linhaPrioridade(p, x))}</ol>}
                 </>
+              )}
+              {prios.some((x) => x.feito) && (
+                <details className="group">
+                  <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
+                    <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> Feitos ({prios.filter((x) => x.feito).length} de {prios.length})
+                  </summary>
+                  <ol className="space-y-1.5 text-sm mt-2">{prios.filter((x) => x.feito).map((x) => linhaPrioridade(p, x))}</ol>
+                </details>
               )}
             </article>
           );

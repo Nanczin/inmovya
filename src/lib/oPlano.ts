@@ -44,6 +44,8 @@ export interface PlanoPrioridade {
   situacao?: SituacaoLead | null;
   nome?: string | null; // para lead que ainda não está no Inmovya
   telefone?: string | null;
+  feito?: boolean; // marcado pelo Estevão como executado
+  feito_em?: string | null;
 }
 export interface Plano {
   id: string;
@@ -546,6 +548,11 @@ export async function gerarPlanoDoDia(aoProgresso?: (p: ProgressoLeitura) => voi
 }
 
 // ---------- mensagens ----------
+export async function salvarPrioridades(planoId: string, prioridades: PlanoPrioridade[]) {
+  const { error } = await db.from("planos").update({ prioridades }).eq("id", planoId);
+  if (error) throw error;
+}
+
 export async function salvarMensagens(planoId: string, mensagens: PlanoMensagem[]) {
   const { error } = await db.from("planos").update({ mensagens }).eq("id", planoId);
   if (error) throw error;
