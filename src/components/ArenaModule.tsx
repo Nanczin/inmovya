@@ -580,6 +580,67 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
         </div>
       </section>
 
+      {/* trilha de níveis: onde estou e o que vem depois */}
+      <section aria-label="Níveis" className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "40ms" }}>
+        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
+          <h2 className="text-sm font-bold">Trilha de níveis · {mesNome}</h2>
+          <span className="text-xs text-muted-foreground">O XP zera todo mês (nova temporada)</span>
+        </div>
+        <ol className="grid gap-2 sm:grid-cols-7">
+          {NIVEIS.map((n, i) => {
+            const feito = i < nivelIdx;
+            const atual = i === nivelIdx;
+            const falta = Math.max(0, n.xp - xpMes);
+            return (
+              <li
+                key={n.nome}
+                aria-current={atual ? "step" : undefined}
+                className={`relative flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-1 rounded-xl border p-3 sm:text-center ${
+                  atual ? "border-amber-400 bg-amber-400/10 ring-2 ring-amber-400/40" : feito ? "bg-primary/5 border-primary/20" : "opacity-70"
+                }`}
+              >
+                <span
+                  className={`mx-0 sm:mx-auto flex items-center justify-center w-9 h-9 rounded-xl font-black shrink-0 ${
+                    atual ? "text-[#2a1503]" : feito ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
+                  }`}
+                  style={atual ? { background: "linear-gradient(145deg, #ffd38a, #f5a142 60%, #e9792c)" } : undefined}
+                >
+                  {feito ? "✓" : i + 1}
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block font-bold text-sm leading-tight">{n.nome}</span>
+                  <span className="block text-[11px] text-muted-foreground tabular-nums">{n.xp.toLocaleString("pt-BR")} XP</span>
+                  <span className={`block text-[11px] font-semibold mt-0.5 ${atual ? "text-amber-600 dark:text-amber-300" : feito ? "text-primary" : "text-muted-foreground"}`}>
+                    {atual ? "você está aqui" : feito ? "conquistado" : `faltam ${falta.toLocaleString("pt-BR")} XP`}
+                  </span>
+                </span>
+              </li>
+            );
+          })}
+        </ol>
+        <details className="group mt-3">
+          <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground select-none">Como ganhar XP ▾</summary>
+          <ul className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
+            {(
+              [
+                ["Ligação", XP.ligacoes],
+                ["Interessado", XP.interessados],
+                ["Interação", XP.interacoes],
+                ["Negociação", XP.negociacoes],
+                ["Visita", XP.visitas],
+                ["Documentação", XP.documentacoes],
+                ["Venda", XP.vendas],
+              ] as [string, number][]
+            ).map(([rot, v]) => (
+              <li key={rot} className="flex justify-between rounded-lg bg-muted/50 px-2.5 py-1.5">
+                <span>{rot}</span>
+                <span className="font-bold tabular-nums">+{v} XP</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      </section>
+
       {/* meta do dia */}
       <section aria-label="Meta do dia" className="grid gap-3 sm:grid-cols-3">
         {kpi.map((x, i) => {
