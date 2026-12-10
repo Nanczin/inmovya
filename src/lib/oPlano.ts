@@ -713,6 +713,52 @@ export async function enviarAprovadas(fila: ItemEnvio[], aoMudar: (e: EstadoEnvi
   return estado;
 }
 
+// ---------- envio em segundo plano (continua enquanto você usa outras abas do Inmovya) ----------
+let envioAtual: EstadoEnvio | null = null;
+let filaGlobal: ItemEnvio[] = [];
+const ouvintesEnvio = new Set<(e: EstadoEnvio | null) => void>();
+function publicarEnvio(e: EstadoEnvio | null) {
+  envioAtual = e ? { ...e, total: Math.max(e.total, filaGlobal.length) } : null;
+  ouvintesEnvio.forEach((fn) => fn(envioAtual));
+}
+/** Acompanha o envio de qualquer tela. Devolve a função para parar de acompanhar. */
+export function assinarEnvio(fn: (e: EstadoEnvio | null) => void) {
+  ouvintesEnvio.add(fn);
+  fn(envioAtual);
+  return () => {
+    ouvintesEnvio.delete(fn);
+  };
+}
+export const envioRodando = () => !!envioAtual?.rodando;
+
+/**
+ * Envia as mensagens aprovadas em segundo plano. Se já tiver um envio rodando, as novas entram na fila
+ * dele (sem duplicar). Mantém a regra de no mínimo 2 minutos entre um envio e outro.
+ */
+export async function enviarEmSegundoPlano(itens: ItemEnvio[]) {
+  const novos = itens.filter((i) => !filaGlobal.some((f) => f.planoId === i.planoId && f.ordem === i.ordem));
+  if (envioAtual?.rodando) {
+    if (!novos.length) return toast.info("Essa mensagem já está na fila de envio");
+    filaGlobal.push(...novos);
+    publicarEnvio(envioAtual);
+    toast.success(novos.length === 1 ? "Entrou na fila de envio" : `${novos.length} mensagens entraram na fila`, { description: "Sai com 2 minutos de intervalo entre uma e outra." });
+    return;
+  }
+  filaGlobal = [...novos];
+  if (!filaGlobal.length) return;
+  try {
+    const r = await enviarAprovadas(filaGlobal, publicarEnvio);
+    if (r.feitos) toast.success(r.feitos === 1 ? "Mensagem do Plano enviada" : `${r.feitos} de ${filaGlobal.length} mensagens do Plano enviadas`);
+    else toast.error("Nenhuma mensagem enviada", { description: "Veja o aviso nas mensagens, n'O Plano." });
+  } catch (e: any) {
+    toast.error("Envio parado", { description: e?.message });
+  } finally {
+    filaGlobal = [];
+    publicarEnvio(null);
+    window.dispatchEvent(new Event("oplano:atualizar"));
+  }
+}
+
 /** Para os botões "Gerar Plano" do lead: cria o pedido, abre o Claude e avisa. */
 export async function gerarPlanoComAviso(leadId: string) {
   const t = toast.loading("Lendo a conversa no WhatsApp e criando o pedido…");

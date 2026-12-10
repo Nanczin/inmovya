@@ -9,6 +9,7 @@ import { AppSidebar } from "@/components/AppSidebar";
 import { Header } from "@/components/Header";
 import { EsteiraEmAndamento } from "@/components/esteiras/EsteiraEmAndamento";
 import { SincronizarFotos } from "@/components/SincronizarFotos";
+import { EnvioPlanoFlutuante } from "@/components/EnvioPlanoFlutuante";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
@@ -291,6 +292,7 @@ const Index = () => {
     <MetasDoDia onAbrirArena={() => setActiveModule("arena")} />
     <RespostasWhatsApp />
     <SincronizarFotos />
+    <EnvioPlanoFlutuante onAbrir={() => setActiveModule("o-plano")} />
     {activeModule !== "esteiras" && <EsteiraEmAndamento onAbrir={() => setActiveModule("esteiras")} />}
     </SidebarProvider>
   );

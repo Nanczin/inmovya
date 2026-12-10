@@ -12,7 +12,8 @@ import { AnalisarLeadsDialog } from "@/components/AnalisarLeadsDialog";
 import {
   abrirNoClaude,
   ehCelular,
-  enviarAprovadas,
+  enviarEmSegundoPlano,
+  assinarEnvio,
   filaDeEnvio,
   gerarPlanoDoDia,
   INTERVALO_MIN_ENVIO_MS,
@@ -120,6 +121,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const [editando, setEditando] = useState<{ planoId: string; ordem: number; texto: string } | null>(null);
   const [porques, setPorques] = useState<Set<string>>(new Set());
   const [envio, setEnvio] = useState<EstadoEnvio | null>(null);
+  useEffect(() => assinarEnvio(setEnvio), []);
   const [agora, setAgora] = useState(Date.now());
   const celular = useMemo(() => ehCelular(), []);
   const leadsRef = useRef(leads);
@@ -235,31 +237,17 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
     else setPedidos((ps) => ps.filter((p) => p.id !== id));
   };
 
-  const enviarTodas = async () => {
+  // envio em segundo plano: continua mesmo se você for para outra aba do Inmovya
+  const enviarTodas = () => {
     if (!fila.length) return;
-    try {
-      const r = await enviarAprovadas(fila, setEnvio);
-      toast.success(`${r.feitos} de ${r.total} mensagens enviadas`);
-    } catch (e: any) {
-      toast.error("Envio parado", { description: e?.message });
-      setEnvio(null);
-    }
-    carregar();
+    enviarEmSegundoPlano(fila);
   };
 
-  // computador: envia só esta mensagem agora pelo Inmovya Scale (respeita os 2 minutos entre envios)
-  const enviarUma = async (plano: Plano, ordem: number) => {
+  // computador: envia só esta mensagem (entra na fila se já tiver envio rodando; 2 minutos entre envios)
+  const enviarUma = (plano: Plano, ordem: number) => {
     const item = filaDeEnvio([plano]).find((x) => x.ordem === ordem);
     if (!item) return toast.error("Esta mensagem não tem lead com telefone");
-    try {
-      const r = await enviarAprovadas([item], setEnvio);
-      if (r.feitos) toast.success("Mensagem enviada pelo WhatsApp");
-      else toast.error("Não enviou", { description: "Veja o aviso na mensagem." });
-    } catch (e: any) {
-      toast.error("Não enviou", { description: e?.message });
-      setEnvio(null);
-    }
-    carregar();
+    enviarEmSegundoPlano([item]);
   };
 
   // celular: abre o WhatsApp com o texto pronto e marca como enviada (com "Desfazer")
@@ -361,7 +349,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                             <Button
                               size="sm"
                               className="gap-1"
-                              disabled={!editando.texto.trim() || !!envio?.rodando}
+                              disabled={!editando.texto.trim()}
                               onClick={async () => {
                                 const texto = editando.texto.trim();
                                 setEditando(null);
@@ -454,7 +442,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                                         <RotateCcw className="w-3.5 h-3.5" /> Desaprovar
                                       </Button>
                                       {!celular && (
-                                        <Button size="sm" className="h-8 rounded-full gap-1" disabled={!!envio?.rodando} onClick={() => enviarUma(p, m.ordem)} title="Envia só esta mensagem agora pelo WhatsApp Web (2 minutos entre envios)">
+                                        <Button size="sm" className="h-8 rounded-full gap-1" onClick={() => enviarUma(p, m.ordem)} title="Envia só esta mensagem agora pelo WhatsApp Web (2 minutos entre envios)">
                                           <Send className="w-3.5 h-3.5" /> Enviar
                                         </Button>
                                       )}
