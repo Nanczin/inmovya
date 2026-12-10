@@ -236,6 +236,21 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
     carregar();
   };
 
+  // computador: envia só esta mensagem agora pelo Inmovya Scale (respeita os 2 minutos entre envios)
+  const enviarUma = async (plano: Plano, ordem: number) => {
+    const item = filaDeEnvio([plano]).find((x) => x.ordem === ordem);
+    if (!item) return toast.error("Esta mensagem não tem lead com telefone");
+    try {
+      const r = await enviarAprovadas([item], setEnvio);
+      if (r.feitos) toast.success("Mensagem enviada pelo WhatsApp");
+      else toast.error("Não enviou", { description: "Veja o aviso na mensagem." });
+    } catch (e: any) {
+      toast.error("Não enviou", { description: e?.message });
+      setEnvio(null);
+    }
+    carregar();
+  };
+
   // celular: abre o WhatsApp com o texto pronto e marca como enviada (com "Desfazer")
   const enviouPeloCelular = (ev: MouseEvent, plano: Plano, m: PlanoMensagem) => {
     const falta = ultimoEnvio() + INTERVALO_MIN_ENVIO_MS - Date.now();
@@ -287,6 +302,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                           </Button>
                           <Button
                             size="sm"
+                            variant={celular ? "default" : "outline"}
                             disabled={!editando.texto.trim()}
                             onClick={() => {
                               const texto = editando.texto.trim();
@@ -296,6 +312,27 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                           >
                             Salvar e aprovar
                           </Button>
+                          {!celular && (
+                            <Button
+                              size="sm"
+                              className="gap-1"
+                              disabled={!editando.texto.trim() || !!envio?.rodando}
+                              onClick={async () => {
+                                const texto = editando.texto.trim();
+                                setEditando(null);
+                                const novas = (p.mensagens || []).map((x) => (x.ordem === m.ordem ? { ...x, texto, status: "editada" as const } : x));
+                                setPlanos((ps) => ps.map((x) => (x.id === p.id ? { ...x, mensagens: novas } : x)));
+                                try {
+                                  await salvarMensagens(p.id, novas);
+                                } catch (e: any) {
+                                  return toast.error("Não salvou", { description: e?.message });
+                                }
+                                enviarUma({ ...p, mensagens: novas }, m.ordem);
+                              }}
+                            >
+                              <Send className="w-3.5 h-3.5" /> Salvar e enviar
+                            </Button>
+                          )}
                         </div>
                       </div>
                     ) : (
@@ -367,9 +404,16 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                                   </Button>
                                 ) : (
                                   !zap && (
-                                    <Button size="sm" variant="ghost" className="h-8 rounded-full gap-1 text-muted-foreground" onClick={() => mudarMensagem(p, m.ordem, (x) => ({ ...x, status: "pendente" }))}>
-                                      <RotateCcw className="w-3.5 h-3.5" /> Desaprovar
-                                    </Button>
+                                    <>
+                                      <Button size="sm" variant="ghost" className="h-8 rounded-full gap-1 text-muted-foreground" onClick={() => mudarMensagem(p, m.ordem, (x) => ({ ...x, status: "pendente" }))}>
+                                        <RotateCcw className="w-3.5 h-3.5" /> Desaprovar
+                                      </Button>
+                                      {!celular && (
+                                        <Button size="sm" className="h-8 rounded-full gap-1" disabled={!!envio?.rodando} onClick={() => enviarUma(p, m.ordem)} title="Envia só esta mensagem agora pelo WhatsApp Web (2 minutos entre envios)">
+                                          <Send className="w-3.5 h-3.5" /> Enviar
+                                        </Button>
+                                      )}
+                                    </>
                                   )
                                 )}
                               </>

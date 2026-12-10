@@ -301,14 +301,15 @@ export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void)
       .in("status", ETAPAS_DIA)
       .order("ultimo_contato", { ascending: true, nullsFirst: true })
       .limit(200),
+    // Agenda do Inmovya: atrasados, hoje e os próximos 7 dias (o plano não pode conflitar com o que já foi combinado)
     supabase
       .from("tasks")
-      .select("title, due_date, lead_id")
+      .select("title, description, due_date, lead_id, status")
       .eq("user_id", user.id)
       .neq("status", "completed")
-      .lte("due_date", new Date(inicioDia.getTime() + 86400000).toISOString())
+      .lte("due_date", new Date(inicioDia.getTime() + 8 * 86400000).toISOString())
       .order("due_date", { ascending: true })
-      .limit(50),
+      .limit(200),
   ]);
 
   const soma = (de: Date) => {
@@ -420,7 +421,37 @@ export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void)
     numeros_mes: soma(inicioMes),
     metas_mes: (metas.data as any)?.metas || null,
     ...(porWhatsApp || { leads_70: porEtapa(["70%", "70", "75%", "75"]), leads_50: porEtapa(["50%", "50"]) }),
-    agenda_hoje: (agenda.data || []).map((t: any) => ({ titulo: t.title, quando: t.due_date, lead_id: t.lead_id })),
+    ...(await agendaDoPlano((agenda.data as any[]) || [], inicioDia)),
+  };
+}
+
+/** Compromissos da Agenda do Inmovya para o plano respeitar: hoje (com os horários ocupados) e os próximos 7 dias. */
+async function agendaDoPlano(tarefas: any[], inicioDia: Date) {
+  const ids = Array.from(new Set(tarefas.map((t) => t.lead_id).filter(Boolean))) as string[];
+  const nomes = new Map<string, string>();
+  for (let i = 0; i < ids.length; i += 100) {
+    const { data } = await supabase.from("leads").select("id, nome").in("id", ids.slice(i, i + 100));
+    ((data as any[]) || []).forEach((l) => nomes.set(l.id, l.nome));
+  }
+  const fmt = (iso: string, comDia: boolean) =>
+    new Date(iso).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", ...(comDia ? { day: "2-digit", month: "2-digit" } : {}), hour: "2-digit", minute: "2-digit" });
+  const fimHoje = inicioDia.getTime() + 86400000;
+  const item = (t: any) => ({
+    titulo: t.title,
+    descricao: curta(t.description),
+    quando: t.due_date,
+    quando_local: t.due_date ? fmt(t.due_date, true) : null,
+    lead_id: t.lead_id || null,
+    lead_nome: (t.lead_id && nomes.get(t.lead_id)) || null,
+    ...(t.due_date && new Date(t.due_date).getTime() < inicioDia.getTime() ? { atrasado: true } : {}),
+  });
+  const deHoje = tarefas.filter((t) => t.due_date && new Date(t.due_date).getTime() < fimHoje);
+  const proximos = tarefas.filter((t) => t.due_date && new Date(t.due_date).getTime() >= fimHoje);
+  return {
+    agenda_hoje: deHoje.map(item),
+    // horários de hoje já tomados: não marcar bloco, ligação ou visita por cima
+    horarios_ocupados_hoje: deHoje.filter((t) => new Date(t.due_date).getTime() >= inicioDia.getTime()).map((t) => `${fmt(t.due_date, false)} ${t.title}`),
+    agenda_proximos_dias: proximos.map(item),
   };
 }
 
