@@ -9,9 +9,10 @@ import { FunilModule } from "@/components/FunilModule";
 import { getFunilTier, getStageForStatus, normalizeStatus, PERDIDO_STAGE_ID } from "@/lib/negociosStages";
 
 // ---------- período ----------
-type PeriodoId = "hoje" | "7" | "15" | "30" | "mes" | "mes_passado" | "custom";
+type PeriodoId = "hoje" | "ontem" | "7" | "15" | "30" | "mes" | "mes_passado" | "custom";
 const PERIODOS: { id: PeriodoId; nome: string }[] = [
   { id: "hoje", nome: "Hoje" },
+  { id: "ontem", nome: "Ontem" },
   { id: "7", nome: "7 dias" },
   { id: "15", nome: "15 dias" },
   { id: "30", nome: "30 dias" },
@@ -35,6 +36,10 @@ function janelas(p: PeriodoId, de?: string, ate?: string) {
   let inicio: Date;
   let fim = somarDias(hoje, 1); // exclusivo
   if (p === "hoje") inicio = hoje;
+  else if (p === "ontem") {
+    inicio = somarDias(hoje, -1);
+    fim = hoje;
+  }
   else if (p === "mes") inicio = new Date(hoje.getFullYear(), hoje.getMonth(), 1);
   else if (p === "mes_passado") {
     inicio = new Date(hoje.getFullYear(), hoje.getMonth() - 1, 1);
