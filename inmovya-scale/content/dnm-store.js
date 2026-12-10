@@ -247,7 +247,7 @@
       if (loja.keyPath === 'id') {
         for (const lado of ['true', 'false']) {
           const ini = `${lado}_${chatId}_`;
-          regs = regs.concat(await pedirIdb(loja.getAll(IDBKeyRange.bound(ini, ini + '￿'))));
+          regs = regs.concat(await pedirIdb(loja.getAll(IDBKeyRange.bound(ini, ini + '\uffff'))));
         }
       }
       if (!regs.length) {
