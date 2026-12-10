@@ -325,6 +325,47 @@
     };
   }
 
+  // ---------- Fotos de perfil dos leads (só leitura: não abre conversa) ----------
+  // Miniatura de ~96px em JPEG (data URL), para o Inmovya mostrar no lugar das iniciais.
+  async function miniatura(blob) {
+    try {
+      const bmp = await createImageBitmap(blob);
+      const lado = 96;
+      const esc = Math.max(lado / bmp.width, lado / bmp.height);
+      const w = Math.round(bmp.width * esc), h = Math.round(bmp.height * esc);
+      const cv = document.createElement('canvas');
+      cv.width = lado; cv.height = lado;
+      cv.getContext('2d').drawImage(bmp, (lado - w) / 2, (lado - h) / 2, w, h);
+      return cv.toDataURL('image/jpeg', 0.8);
+    } catch (_) { return null; }
+  }
+  async function fotosDosChats(args) {
+    const chats = lista(colecoes().Chat).filter(ehPessoa);
+    if (!chats.length) throw new Error('as conversas do WhatsApp ainda não carregaram');
+    const porTel = new Map();
+    for (const c of chats) { const k = ultimos8(telefoneDoChat(c)); if (k.length === 8 && !porTel.has(k)) porTel.set(k, c); }
+    const col = colecoes().ProfilePicThumb;
+    const res = [];
+    for (const tel of (args?.telefones || []).slice(0, 40)) {
+      const chat = porTel.get(ultimos8(tel));
+      if (!chat) { res.push({ telefone: tel, achou: false }); continue; }
+      const id = pegar(chat, 'id');
+      let foto = null;
+      try {
+        let m = col && typeof col.get === 'function' ? col.get(id) : null;
+        if ((!m || !(pegar(m, 'img') || pegar(m, 'eurl'))) && col && typeof col.find === 'function') m = await Promise.race([col.find(id), espera(5000).then(() => null)]);
+        const url = m && (pegar(m, 'img') || pegar(m, 'eurl'));
+        if (url) {
+          const r = await fetch(url);
+          if (r.ok) foto = await miniatura(await r.blob());
+        }
+      } catch (_) { /* sem foto ou privada */ }
+      res.push({ telefone: tel, achou: true, foto });
+      await espera(250); // devagar, para não pesar no WhatsApp
+    }
+    return res;
+  }
+
   // Lista (rápida, sem mensagens) de TODAS as conversas com estas etiquetas
   function listaParaPlano(args) {
     const chats = lista(colecoes().Chat).filter(ehPessoa);
@@ -504,6 +545,7 @@
       else if (op === 'ativa') resposta = { ok: true, dados: conversaAtiva() };
       else if (op === 'conversasParaPlano') resposta = { ok: true, dados: await conversasParaPlano(args) };
       else if (op === 'listaParaPlano') resposta = { ok: true, dados: listaParaPlano(args) };
+      else if (op === 'fotosDosChats') resposta = { ok: true, dados: await fotosDosChats(args) };
       else if (op === 'acharConversa') resposta = { ok: true, dados: acharConversa(args.telefone) };
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };

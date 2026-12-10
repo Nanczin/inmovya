@@ -14,6 +14,7 @@ import { limparPerdidos } from "@/lib/limparPerdidos";
 import { ConferenciaWhatsAppDialog } from "@/components/ConferenciaWhatsAppDialog";
 import { LeadTimeline } from "@/components/LeadTimeline";
 import { colocarNaEsteira, tirarDaEsteira, moverParaPasso, cortarNaEtapaFinal, empreendimentoDoLead } from "@/lib/esteiras";
+import { FotoLead } from "@/components/FotoLead";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -535,6 +536,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
             {isSelected ? <CheckSquare className="w-4 h-4" /> : <Square className="w-4 h-4 text-muted-foreground" />}
           </span>
         )}
+        <FotoLead leadId={lead.id} nome={lead.nome} tamanho={30} className="mt-0.5" />
         <div className="flex-1 min-w-0">
           <div className="font-bold text-[13.5px] leading-tight truncate" title={lead.nome}>
             {lead.nome || "Sem nome"}

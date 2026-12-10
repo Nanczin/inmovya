@@ -57,6 +57,7 @@ import {
 import { gerarPlanoComAviso } from "@/lib/oPlano";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 
+import { FotoLead } from "@/components/FotoLead";
 /** DDD + últimos 8 dígitos: o mesmo número com ou sem 55 e com ou sem o 9 da frente. */
 const chaveTelefone = (tel?: string | null) => {
   let d = String(tel || "").replace(/\D/g, "");
@@ -1640,6 +1641,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                             onCheckedChange={() => handleToggleSelectLead(lead.id)}
                             className="mt-1 h-4 w-4 min-w-[16px] min-h-[16px] shrink-0 rounded-sm"
                           />
+                          <FotoLead leadId={lead.id} nome={lead.nome} tamanho={36} />
                           <div className="min-w-0 flex-1">
                             <h4 className="font-medium text-foreground truncate" title={lead.nome}>{lead.displayNome}</h4>
                             <Badge className={`${getStatusColor(lead.status)} text-xs mt-1`}>
@@ -1791,7 +1793,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                         </div>
                       </td>
                       <td className="p-3">
-                        <div className="font-medium text-foreground" title={lead.nome}>{lead.displayNome}</div>
+                        <div className="flex items-center gap-2 min-w-0">
+                          <FotoLead leadId={lead.id} nome={lead.nome} tamanho={32} />
+                          <div className="font-medium text-foreground min-w-0" title={lead.nome}>{lead.displayNome}</div>
+                        </div>
                       </td>
                       <td className="p-3">
                         <div className="space-y-1">

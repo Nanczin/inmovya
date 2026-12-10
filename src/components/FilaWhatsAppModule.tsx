@@ -13,6 +13,7 @@ import { NEGOCIO_STAGES } from "@/lib/negociosStages";
 import { gerarPlanoComAviso } from "@/lib/oPlano";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 import { WhatsAppServidorCard } from "@/components/WhatsAppServidorCard";
+import { FotoLead } from "@/components/FotoLead";
 import {
   abrirConversa,
   anexosNaNuvem,
@@ -212,7 +213,8 @@ export function FilaWhatsAppModule({ onIr }: { onIr?: (m: string, p?: any) => vo
             const anexos = it.passo.anexos || [];
             return (
               <article key={chave} className="troca-bloco rounded-2xl border bg-card p-4 space-y-3">
-                <div className="flex items-baseline gap-2 min-w-0">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FotoLead leadId={it.lead.id} nome={it.lead.nome} tamanho={32} />
                   <button className="font-bold truncate hover:underline text-left" onClick={() => onIr?.("leads", { id: it.lead.id })}>
                     {it.lead.nome}
                   </button>
@@ -253,7 +255,8 @@ export function FilaWhatsAppModule({ onIr }: { onIr?: (m: string, p?: any) => vo
                 const chave = `p:${it.lead.id}`;
                 return (
                   <article key={chave} className="troca-bloco rounded-2xl border bg-card p-4 space-y-3">
-                    <div className="flex items-baseline gap-2 min-w-0">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <FotoLead leadId={it.lead.id} nome={it.lead.nome} tamanho={32} />
                       <button className="font-bold truncate hover:underline text-left" onClick={() => onIr?.("leads", { id: it.lead.id })}>
                         {it.lead.nome}
                       </button>
@@ -366,9 +369,12 @@ function BuscarLead({ onIr }: { onIr?: (m: string, p?: any) => void }) {
 
       {lead && (
         <article className="rounded-2xl border bg-card p-4 space-y-4">
-          <div>
-            <h2 className="text-lg font-bold">{lead.nome}</h2>
-            <p className="text-sm text-muted-foreground">{lead.telefone}</p>
+          <div className="flex items-center gap-3 min-w-0">
+            <FotoLead leadId={lead.id} nome={lead.nome} tamanho={48} />
+            <div className="min-w-0">
+              <h2 className="text-lg font-bold truncate">{lead.nome}</h2>
+              <p className="text-sm text-muted-foreground">{lead.telefone}</p>
+            </div>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
             <label className="text-sm space-y-1">

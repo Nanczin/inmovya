@@ -1,0 +1,144 @@
+// Fotos de perfil do WhatsApp dos leads (miniatura de ~96px), para lembrar quem é quem.
+// O Inmovya Scale (1.42+) lê a foto no WhatsApp Web aberto, sem abrir a conversa, e o Inmovya guarda
+// na tabela lead_fotos. Sem foto (ou foto privada): mostra as iniciais.
+import { useEffect, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { checarExtensao, extensaoAtualizada } from "@/lib/esteiras";
+
+const db = supabase as any;
+
+// ---------- cache + carregamento em lote ----------
+const cache = new Map<string, string | null>(); // lead_id -> data URL (null = sem foto)
+const ouvintes = new Map<string, Set<(f: string | null) => void>>();
+let pendentes = new Set<string>();
+let timer: number | null = null;
+
+function avisar(id: string) {
+  ouvintes.get(id)?.forEach((fn) => fn(cache.get(id) ?? null));
+}
+
+async function carregarLote() {
+  timer = null;
+  const ids = Array.from(pendentes);
+  pendentes = new Set();
+  for (let i = 0; i < ids.length; i += 100) {
+    const parte = ids.slice(i, i + 100);
+    const { data } = await db.from("lead_fotos").select("lead_id, foto").in("lead_id", parte);
+    const achou = new Map<string, string | null>(((data as any[]) || []).map((r) => [r.lead_id, r.foto || null]));
+    parte.forEach((id) => {
+      cache.set(id, achou.get(id) ?? null);
+      avisar(id);
+    });
+  }
+}
+
+function pedir(id: string) {
+  if (cache.has(id) || pendentes.has(id)) return;
+  pendentes.add(id);
+  if (timer === null) timer = window.setTimeout(carregarLote, 60);
+}
+
+/** Foto do lead (data URL) ou null. Carrega em lote e guarda em memória. */
+export function useFotoLead(leadId?: string | null) {
+  const [foto, setFoto] = useState<string | null>(() => (leadId ? cache.get(leadId) ?? null : null));
+  useEffect(() => {
+    if (!leadId) return setFoto(null);
+    setFoto(cache.get(leadId) ?? null);
+    const fn = (f: string | null) => setFoto(f);
+    if (!ouvintes.has(leadId)) ouvintes.set(leadId, new Set());
+    ouvintes.get(leadId)!.add(fn);
+    pedir(leadId);
+    return () => {
+      ouvintes.get(leadId)?.delete(fn);
+    };
+  }, [leadId]);
+  return foto;
+}
+
+// ---------- sincronização com o WhatsApp (computador com o Scale) ----------
+const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
+const CHAVE_DIA = "inmovya_fotos_sinc";
+const DIAS_VALIDADE = 7;
+
+const pedirFotos = (telefones: string[]) =>
+  new Promise<{ telefone: string; achou: boolean; foto?: string | null }[] | null>((resolve) => {
+    const token = crypto.randomUUID();
+    const fim = window.setTimeout(() => {
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      resolve(null);
+    }, 70000);
+    const ouvir = (ev: CustomEvent) => {
+      if (ev.detail?.token !== token) return;
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      resolve(ev.detail?.ok ? (ev.detail.conversas as any[]) || [] : null);
+    };
+    window.addEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+    window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args: { modo: "fotos", telefones } } }));
+  });
+
+let sincronizando = false;
+/**
+ * Busca no WhatsApp as fotos que faltam (ou com mais de 7 dias). Uma vez por dia, em segundo plano.
+ * `forcar`: ignora o "uma vez por dia" (ex.: lead aberto agora).
+ */
+export async function sincronizarFotos(opts: { forcar?: boolean; leadIds?: string[] } = {}) {
+  if (sincronizando) return 0;
+  try {
+    if (!opts.forcar && localStorage.getItem(CHAVE_DIA) === new Date().toDateString()) return 0;
+  } catch {
+    /* sem localStorage: segue */
+  }
+  if (!(await checarExtensao(2000)) || !extensaoAtualizada("1.42.0")) return 0;
+  sincronizando = true;
+  let salvas = 0;
+  try {
+    const {
+      data: { user },
+    } = await supabase.auth.getUser();
+    if (!user) return 0;
+    let q = supabase.from("leads").select("id, telefone").eq("user_id", user.id).order("created_at", { ascending: false }).limit(3000);
+    if (opts.leadIds?.length) q = q.in("id", opts.leadIds);
+    const { data: leads } = await q;
+    const { data: fotos } = await db.from("lead_fotos").select("lead_id, atualizada_em").eq("user_id", user.id).limit(5000);
+    const limite = Date.now() - DIAS_VALIDADE * 86400000;
+    const recentes = new Set(((fotos as any[]) || []).filter((f) => new Date(f.atualizada_em).getTime() > limite).map((f) => f.lead_id));
+    const falta = ((leads as any[]) || []).filter((l) => dig(l.telefone).length >= 10 && (opts.forcar || !recentes.has(l.id))).slice(0, 400);
+    for (let i = 0; i < falta.length; i += 20) {
+      const lote = falta.slice(i, i + 20);
+      const r = await pedirFotos(lote.map((l) => dig(l.telefone)));
+      if (!r) break; // WhatsApp ocupado ou fechado: tenta outro dia
+      const porTel = new Map(r.map((x) => [dig(x.telefone).slice(-8), x]));
+      const linhas = lote
+        .map((l) => ({ l, x: porTel.get(dig(l.telefone).slice(-8)) }))
+        .filter(({ x }) => x?.achou)
+        .map(({ l, x }) => ({ lead_id: l.id, user_id: user.id, foto: x!.foto || null, atualizada_em: new Date().toISOString() }));
+      if (linhas.length) {
+        const { error } = await db.from("lead_fotos").upsert(linhas, { onConflict: "lead_id" });
+        if (!error) {
+          linhas.forEach((x) => {
+            cache.set(x.lead_id, x.foto);
+            avisar(x.lead_id);
+          });
+          salvas += linhas.filter((x) => x.foto).length;
+        }
+      }
+    }
+    try {
+      if (!opts.leadIds) localStorage.setItem(CHAVE_DIA, new Date().toDateString());
+    } catch {
+      /* ok */
+    }
+  } finally {
+    sincronizando = false;
+  }
+  return salvas;
+}
+
+// ao abrir a ficha de um lead no computador: busca a foto dele agora (uma vez por sessão)
+const jaPedidos = new Set<string>();
+export function atualizarFotoDoLead(leadId?: string | null) {
+  if (!leadId || jaPedidos.has(leadId)) return;
+  jaPedidos.add(leadId);
+  window.setTimeout(() => sincronizarFotos({ forcar: true, leadIds: [leadId] }).catch(() => undefined), 800);
+}

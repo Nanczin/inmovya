@@ -6,6 +6,7 @@ import { formatDistanceToNow } from 'date-fns';
 import { ptBR } from 'date-fns/locale';
 import { Clock, MessageCircle, Edit, PhoneOutgoing, CalendarPlus, Trash2 } from "lucide-react";
 
+import { FotoLead } from "@/components/FotoLead";
 interface LeadsKanbanBoardProps {
   leads: any[];
   stages: { id: string; name: string }[];
@@ -85,7 +86,8 @@ export function LeadsKanbanBoard({
                   className="p-3 cursor-grab active:cursor-grabbing hover:shadow-md transition-all border-l-4 hover:border-l-primary/70 bg-card group"
                   style={{ borderLeftColor: 'var(--primary)' }}
                 >
-                  <div className="flex justify-between items-start mb-2">
+                  <div className="flex items-center gap-2 mb-2 min-w-0">
+                    <FotoLead leadId={lead.id} nome={lead.nome} tamanho={28} />
                     <div className="font-medium text-sm leading-tight text-foreground truncate" title={lead.displayNome || lead.nome}>
                       {lead.displayNome || lead.nome}
                     </div>

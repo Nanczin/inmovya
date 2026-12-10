@@ -15,6 +15,8 @@ import { empreendimentoDoLead, tirarDaEsteira } from "@/lib/esteiras";
 import { TaskDialog } from "@/components/dialogs/TaskDialog";
 import { LeadTimeline } from "@/components/LeadTimeline";
 
+import { FotoLead } from "@/components/FotoLead";
+import { atualizarFotoDoLead } from "@/lib/fotosLeads";
 interface Props {
   leadId: string | null;
   onClose: () => void;
@@ -41,6 +43,7 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
   const [tarefaAberta, setTarefaAberta] = useState(false);
   const [historico, setHistorico] = useState(false);
 
+  useEffect(() => atualizarFotoDoLead(leadId), [leadId]);
   useEffect(() => {
     setObs(lead?.observacoes || "");
   }, [lead?.id, lead?.observacoes]);
@@ -105,6 +108,7 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
         <SheetContent side="right" className="w-full sm:max-w-md overflow-y-auto p-0">
           <div className="p-5 pb-4 border-b bg-gradient-to-b from-primary/[0.07] to-transparent">
             <SheetHeader className="text-left space-y-1">
+              <FotoLead leadId={lead.id} nome={lead.nome} tamanho={64} className="mb-2 ring-2 ring-background shadow" />
               <SheetTitle className="text-xl font-extrabold tracking-tight pr-6">{lead.nome || "Sem nome"}</SheetTitle>
               <SheetDescription className="text-sm">
                 {empreendimento || "Buscando imóveis"}

@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
 import { CalendarDays, Loader2, Check, Pencil, X, Send, Clock, Square, Trash2, ChevronDown, MessageCircle, Sparkles, RotateCcw, ArrowRight, AlertTriangle } from "lucide-react";
+import { FotoLead } from "@/components/FotoLead";
 import {
   abrirNoClaude,
   ehCelular,
@@ -443,7 +444,8 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   // um lead dentro do grupo: o que falta para subir, a ação e as mensagens dele para aprovar
   const leadDoGrupo = (p: Plano, x: ItemGrupo, msgsDoLead: PlanoMensagem[]) => (
     <li key={x.ordem} className="rounded-xl border bg-background/60 p-3 space-y-2">
-      <div className="flex items-baseline gap-2 min-w-0 flex-wrap">
+      <div className="flex items-center gap-2 min-w-0 flex-wrap">
+        <FotoLead leadId={x.lead_id} nome={x.nome || nomeLead(x.lead_id)} tamanho={32} />
         {x.lead_id ? (
           <button className="font-semibold hover:underline text-left truncate" onClick={() => abrirLead(x.lead_id)}>
             {x.nome || nomeLead(x.lead_id)}
