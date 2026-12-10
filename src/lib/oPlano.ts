@@ -193,7 +193,7 @@ export async function contextoDoLead(leadId: string) {
   if (!lead) throw new Error("Lead não encontrado.");
   const l: any = lead;
   // a conversa do WhatsApp é a fonte principal (o CRM nem sempre está atualizado)
-  const wa = ult8(l.telefone).length === 8 ? await lerConversas({ telefones: [l.telefone], limite: 40, maxConversas: 1 }, 15000) : { erro: "lead sem telefone" };
+  const wa = ult8(l.telefone).length === 8 ? await lerConversas({ telefones: [l.telefone], limite: 40, maxConversas: 1, ...(extensaoAtualizada("1.41.0") ? { carregar: true } : {}) } as any, 30000) : { erro: "lead sem telefone" };
   const conv = "conversas" in wa ? wa.conversas[0] : null;
   return {
     fonte_principal: conv ? "whatsapp" : "crm",
