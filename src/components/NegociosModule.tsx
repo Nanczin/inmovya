@@ -224,7 +224,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
     };
   };
 
-  // Lead em esteira fica na coluna do passo em que está: D1 → P1, D2 → P2… (até P7).
+  // Lead em esteira fica na coluna do passo em que está: D1 → P1, D2 → P2… (até P10).
   // A etapa do WhatsApp (20/50/70) continua no lead e aparece como etiqueta no card.
   const colunaDaEsteira = (lead: Lead): string | null => {
     const l = lead as Lead & { esteira_id?: string | null; esteira_passo?: number | null };
@@ -233,7 +233,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
     if (!est) return null;
     const total = cortarNaEtapaFinal(est as any, passosLista.filter((p) => p.esteira_id === est.id).sort((a, b) => a.ordem - b.ordem)).length;
     if (!total) return null;
-    const n = Math.min(Math.max((l.esteira_passo || 0) + 1, 1), total, 7);
+    const n = Math.min(Math.max((l.esteira_passo || 0) + 1, 1), total, 10);
     return `p${n}`;
   };
 
@@ -323,8 +323,8 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
     const colAtual = colunaDaEsteira(lead);
     if (naEsteira && colAtual) {
       if (colAtual === stage.id) return;
-      // P1…P7: anda o lead para esse passo da mesma esteira (envio hoje)
-      const m = /^p(\d)$/.exec(stage.id);
+      // P1…P10: anda o lead para esse passo da mesma esteira (envio hoje)
+      const m = /^p(\d{1,2})$/.exec(stage.id);
       if (m) {
         const est = esteirasLista.find((e) => e.id === naEsteira);
         const ps = cortarNaEtapaFinal(est as any, passosLista.filter((p) => p.esteira_id === naEsteira).sort((a, b) => a.ordem - b.ordem));

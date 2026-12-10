@@ -42,7 +42,7 @@ const FUNIL: { chave: string; status: string; peso: number }[] = [
   { chave: "20", status: "20%", peso: 1 },
 ];
 
-const PROSPECCAO = new Set(["validacao", "primeiro-impacto", "p1", "p2", "p3", "p4", "p5", "p6", "p7"]);
+const PROSPECCAO = new Set(["validacao", "primeiro-impacto", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10"]);
 const FORA_DO_FUNIL = new Set(["lista-fria", "perdido"]);
 
 // ---------- Tipos ----------
@@ -242,7 +242,7 @@ function julgar(lead: LeadBase, etiquetas: string[]): Pick<ItemConferencia, "sit
     return { situacao: "ok", motivo: "Lead / disparo nos dois" };
   }
 
-  // 3) só Bitrix: tem que estar na prospecção (Validação, Primeiro impacto, P1–P7)
+  // 3) só Bitrix: tem que estar na prospecção (Validação, Primeiro impacto, P1–P10)
   if (chaves.has("bitrix")) {
     if (etapa && PROSPECCAO.has(etapa.id))
       return addTags.length ? { situacao: "divergente", motivo: "falta a tag nutrição", correcao: com({}) } : { situacao: "ok", motivo: `Bitrix · ${etapaNome}` };

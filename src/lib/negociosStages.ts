@@ -51,6 +51,9 @@ export const NEGOCIO_STAGES: NegocioStage[] = [
   { id: "p5", name: "P5", value: "P5", phase: "prospeccao" },
   { id: "p6", name: "P6", value: "P6", phase: "prospeccao" },
   { id: "p7", name: "P7", value: "P7", phase: "prospeccao" },
+  { id: "p8", name: "P8", value: "P8", phase: "prospeccao" },
+  { id: "p9", name: "P9", value: "P9", phase: "prospeccao" },
+  { id: "p10", name: "P10", value: "P10", phase: "prospeccao" },
   { id: "respondeu", name: "Respondeu", value: "Respondeu", phase: "prospeccao", aliases: ["interessado"] },
   { id: "lista-fria", name: "Lista fria", value: "Lista fria", phase: "prospeccao" },
 
