@@ -1,7 +1,7 @@
 import { EntradaAutomatica } from "@/components/esteiras/EntradaAutomatica";
 import { avisarTravaMudou } from "@/components/esteiras/TravaQuadro";
 import { travaAlarme, travaPode, travaRegistrar, travaResposta } from "@/lib/trava";
-import { chamadosHojeNoWhatsApp, respondeuNoWhatsAppAberto, varrerRespostas } from "@/lib/varrerRespostas";
+import { chamadosHojeNoWhatsApp, desdeDaEsteira, respondeuNoWhatsAppAberto, varrerRespostas } from "@/lib/varrerRespostas";
 import { getTempoEnvio, novoLote, pausaDeLoteMin, proximoIntervaloEsteira, setTempoEnvio, TEMPO_MINIMO_MIN, variarAutomatico, type TempoEnvio } from "@/lib/variacao";
 import { ehSemWhatsapp, excluirSemWhatsapp, excluiAoFim, montarEtiquetasFim } from "@/lib/esteiras";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -787,9 +787,11 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       if (piloto.checarResposta && item.telefone) {
         setEstado((s) => ({ ...s, [item.lead.id]: { s: "enviando" } }));
         // 1º pelo WhatsApp Web já aberto (sem abrir janela); se não der para saber, lê a conversa como antes
-        const desde = new Date((item.lead as any).esteira_ultimo_envio || (item.lead as any).created_at || 0).getTime();
+        const desde = desdeDaEsteira(item.lead as any);
         const noAberto = await respondeuNoWhatsAppAberto(item.telefone, desde);
-        const respondeu = noAberto ?? (await leadRespondeu(item.telefone));
+        // voltou para a esteira e ainda não recebeu nada dela: a última mensagem dele é de antes, não tira de novo
+        const voltou = !!(item.lead as any).esteira_entrada && new Date((item.lead as any).esteira_entrada).getTime() >= new Date((item.lead as any).esteira_ultimo_envio || 0).getTime();
+        const respondeu = noAberto ?? (voltou ? false : await leadRespondeu(item.telefone));
         if (respondeu) {
           travaResposta([{ telefone: item.telefone, t: Date.now() }]);
           try {

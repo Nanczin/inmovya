@@ -40,20 +40,27 @@ export async function respondeuNoWhatsAppAberto(telefone: string, desdeMs: numbe
 
 let rodando = false;
 
+/** Desde quando uma mensagem do lead conta como resposta: o mais recente entre o último envio e a entrada na esteira. */
+export function desdeDaEsteira(l: { esteira_ultimo_envio?: string | null; esteira_entrada?: string | null; created_at?: string | null }) {
+  const t = (x?: string | null) => (x ? new Date(x).getTime() || 0 : 0);
+  return Math.max(t(l.esteira_ultimo_envio), t(l.esteira_entrada)) || t(l.created_at);
+}
+
 export async function varrerRespostas(): Promise<ResultadoVarredura> {
   if (rodando) return { ok: true, conferidos: 0, sairam: [] };
   rodando = true;
   try {
     const { data, error } = await supabase
       .from("leads")
-      .select("id, nome, telefone, created_at, esteira_ultimo_envio")
+      .select("id, nome, telefone, created_at, esteira_ultimo_envio, esteira_entrada")
       .not("esteira_id", "is", null);
     if (error) return { ok: false, conferidos: 0, sairam: [], erro: error.message };
     const leads = (data || []).filter((l: any) => digitos(l.telefone).length >= 10);
     if (!leads.length) return { ok: true, conferidos: 0, sairam: [] };
 
-    // "respondeu" = mensagem dele depois do último envio da esteira (ou, se ainda não recebeu passo, depois de entrar)
-    const desde = (l: any) => new Date(l.esteira_ultimo_envio || l.created_at || 0).getTime() || 0;
+    // "respondeu" = mensagem dele depois do último envio da esteira ou de quando ENTROU (ou voltou) nela.
+    // Assim, um lead que já tinha respondido e foi colocado de novo na esteira não sai na hora.
+    const desde = (l: any) => desdeDaEsteira(l);
     const respondidos = await perguntarAoWhatsApp(leads.map((l: any) => ({ telefone: digitos(l.telefone), desde: desde(l) })));
     const ult8 = (t: string) => digitos(t).slice(-8);
     const quem = new Set(respondidos.map((r) => ult8(r.telefone)));
