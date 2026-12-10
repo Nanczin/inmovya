@@ -222,6 +222,19 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
     };
   };
 
+  // Lead em esteira fica na coluna do passo em que está: D1 → P1, D2 → P2… (até P7).
+  // A etapa do WhatsApp (20/50/70) continua no lead e aparece como etiqueta no card.
+  const colunaDaEsteira = (lead: Lead): string | null => {
+    const l = lead as Lead & { esteira_id?: string | null; esteira_passo?: number | null };
+    if (!l.esteira_id) return null;
+    const est = esteirasLista.find((e) => e.id === l.esteira_id);
+    if (!est) return null;
+    const total = cortarNaEtapaFinal(est as any, passosLista.filter((p) => p.esteira_id === est.id).sort((a, b) => a.ordem - b.ordem)).length;
+    if (!total) return null;
+    const n = Math.min(Math.max((l.esteira_passo || 0) + 1, 1), total, 7);
+    return `p${n}`;
+  };
+
   const putSelectedInEsteira = async () => {
     if (!bulkEsteira || selectedIds.size === 0) return;
     setBulkMoving(true);
@@ -266,6 +279,11 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
         if (!hay.includes(term) && !phoneMatch) return;
       }
 
+      const colEsteira = colunaDaEsteira(lead);
+      if (colEsteira && map[colEsteira]) {
+        map[colEsteira].push(lead);
+        return;
+      }
       const stage = getStageForStatus(lead.status);
       if (stage) {
         map[stage.id].push(lead);
@@ -279,7 +297,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
     });
 
     return map;
-  }, [leads, search]);
+  }, [leads, search, esteirasLista, passosLista]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const phaseCounts = useMemo(() => {
     const counts: Record<string, number> = {};
@@ -299,6 +317,35 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
   const moveLead = async (leadId: string, stage: NegocioStage) => {
     const lead = leads.find((l) => l.id === leadId);
     if (!lead) return;
+    const naEsteira = (lead as any).esteira_id as string | null;
+    const colAtual = colunaDaEsteira(lead);
+    if (naEsteira && colAtual) {
+      if (colAtual === stage.id) return;
+      // P1…P7: anda o lead para esse passo da mesma esteira (envio hoje)
+      const m = /^p(\d)$/.exec(stage.id);
+      if (m) {
+        const est = esteirasLista.find((e) => e.id === naEsteira);
+        const ps = cortarNaEtapaFinal(est as any, passosLista.filter((p) => p.esteira_id === naEsteira).sort((a, b) => a.ordem - b.ordem));
+        const idx = Number(m[1]) - 1;
+        if (idx >= ps.length) {
+          toast({ title: "Essa esteira não tem esse passo", description: `${est?.nome || "A esteira"} tem ${ps.length} passo(s).`, variant: "destructive" });
+          return;
+        }
+        return setLeadPasso(lead, naEsteira, idx);
+      }
+      // outra coluna (Respondeu, Visita, 50%…): sai da esteira e vai para a etapa escolhida
+      try {
+        await tirarDaEsteira([leadId]);
+        updateLead(leadId, { esteira_id: null, esteira_passo: 0, esteira_proximo: null } as any);
+      } catch (err: any) {
+        toast({ title: "Erro", description: err?.message || "Tente novamente.", variant: "destructive" });
+        return;
+      }
+      if (getStageForStatus(lead.status)?.id === stage.id) {
+        toast({ title: "Saiu da esteira", description: `${lead.nome} → ${stage.name}` });
+        return;
+      }
+    }
     if (getStageForStatus(lead.status)?.id === stage.id) return;
 
     const previousStatus = lead.status;
@@ -538,8 +585,15 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
         )}
         <FotoLead leadId={lead.id} nome={lead.nome} tamanho={30} className="mt-0.5" />
         <div className="flex-1 min-w-0">
-          <div className="font-bold text-[13.5px] leading-tight truncate" title={lead.nome}>
-            {lead.nome || "Sem nome"}
+          <div className="flex items-center gap-1.5 min-w-0">
+            <div className="font-bold text-[13.5px] leading-tight truncate" title={lead.nome}>
+              {lead.nome || "Sem nome"}
+            </div>
+            {colunaDaEsteira(lead) && lead.status && (
+              <span className="shrink-0 rounded-full bg-primary/10 text-primary px-1.5 py-px text-[10px] font-bold" title="Etapa do lead (etiqueta do WhatsApp)">
+                {lead.status}
+              </span>
+            )}
           </div>
           <div className="text-xs text-muted-foreground truncate mt-0.5" title={empreendimento || undefined}>
             {empreendimento || "Buscando imóveis"}
