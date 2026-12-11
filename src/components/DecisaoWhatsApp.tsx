@@ -3,8 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 import { AlertDialog, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
-import { AlertTriangle, RotateCcw } from "lucide-react";
-import { registrarDecisaoWhatsApp, type DecisaoWA, type ProntidaoWA } from "@/lib/oPlano";
+import { AlertTriangle, MessageCircle, RotateCcw } from "lucide-react";
+import { abrirWhatsAppWeb, registrarDecisaoWhatsApp, type DecisaoWA, type ProntidaoWA } from "@/lib/oPlano";
 
 export function DecisaoWhatsApp() {
   const [estado, setEstado] = useState<ProntidaoWA | null>(null);
@@ -22,6 +22,7 @@ export function DecisaoWhatsApp() {
     []
   );
 
+  const fechado = estado?.motivo === "sem_aba" && !estado?.parcial;
   const escolher = (d: DecisaoWA) => {
     responder.current?.(d);
     responder.current = null;
@@ -42,10 +43,12 @@ export function DecisaoWhatsApp() {
                 Esperei o WhatsApp e tentei de novo, mas {estado.parcial.total - estado.parcial.lidos} conversas não carregaram
                 {estado.parcial.faltam.length ? ` (${estado.parcial.faltam.slice(0, 6).join(", ")}${estado.parcial.faltam.length > 6 ? "…" : ""})` : ""}. Se gerar agora, o plano sai sem esses leads.
               </span>
+            ) : fechado ? (
+              <span className="block">Para montar o plano preciso ler as conversas. Clique em Abrir o WhatsApp: abro o WhatsApp Web numa aba nova e espero as conversas carregarem (até 2 minutos).</span>
             ) : (
-              <span className="block">Esperei 30 segundos e não consegui ler as conversas do WhatsApp. Sem elas, o plano sai sem mensagens prontas.</span>
+              <span className="block">Esperei e não consegui ler as conversas do WhatsApp. Sem elas, o plano sai sem mensagens prontas.</span>
             )}
-            <span className="block font-medium text-foreground">Como resolver: {estado?.dica}</span>
+            {!fechado && <span className="block font-medium text-foreground">Como resolver: {estado?.dica}</span>}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter className="flex-col sm:flex-row gap-2">
@@ -59,9 +62,21 @@ export function DecisaoWhatsApp() {
           >
             {estado?.parcial ? "Gerar com o que foi lido" : "Gerar mesmo assim, sem WhatsApp"}
           </Button>
-          <Button onClick={() => escolher("tentar")} className="gap-1.5">
-            <RotateCcw className="w-4 h-4" /> Tentar de novo
-          </Button>
+          {fechado ? (
+            <Button
+              onClick={() => {
+                abrirWhatsAppWeb(); // dentro do clique: o navegador deixa abrir a aba
+                escolher("abrir");
+              }}
+              className="gap-1.5"
+            >
+              <MessageCircle className="w-4 h-4" /> Abrir o WhatsApp
+            </Button>
+          ) : (
+            <Button onClick={() => escolher("tentar")} className="gap-1.5">
+              <RotateCcw className="w-4 h-4" /> Tentar de novo
+            </Button>
+          )}
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>

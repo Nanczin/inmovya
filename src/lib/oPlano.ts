@@ -247,8 +247,17 @@ const prontidao = (motivo: Exclude<MotivoWA, "pronto">, detalhe?: string): Pront
   dica: PRONTIDAO[motivo].dica,
 });
 
-/** true quando o Scale abriu o WhatsApp Web agora há pouco (estava fechado): vale esperar mais. */
+/** true quando o WhatsApp Web foi aberto agora há pouco (estava fechado): vale esperar mais. */
 let abriuWhatsApp = false;
+/** Abre o WhatsApp Web numa aba nova (precisa ser chamado num clique, senão o navegador bloqueia). */
+export function abrirWhatsAppWeb() {
+  abriuWhatsApp = true;
+  try {
+    return !!window.open("https://web.whatsapp.com/", "_blank");
+  } catch {
+    return false;
+  }
+}
 /** Uma checagem rápida: a extensão responde e o WhatsApp Web está com as conversas e etiquetas carregadas? */
 export async function verificarWhatsApp(): Promise<ProntidaoWA> {
   if (!(await checarExtensao(2000))) return prontidao("sem_extensao");
@@ -283,7 +292,7 @@ export async function esperarWhatsApp(aoTentar?: (tentativa: number, total: numb
 const motivoSemWhatsApp = () => (ultimoEstadoWA && !ultimoEstadoWA.pronto ? ultimoEstadoWA.texto.charAt(0).toLowerCase() + ultimoEstadoWA.texto.slice(1) : "o WhatsApp Web não estava pronto quando o pedido foi criado");
 
 // janela "o WhatsApp não carregou": o componente DecisaoWhatsApp (montado no Inmovya) se registra aqui
-export type DecisaoWA = "tentar" | "gerar" | "cancelar";
+export type DecisaoWA = "tentar" | "gerar" | "cancelar" | "abrir";
 /** Mensagem do erro lançado quando o Estevão cancela na janela do WhatsApp (a tela não mostra como erro). */
 export const CANCELADO = "cancelado pelo usuário";
 let abrirDecisao: ((estado: ProntidaoWA) => Promise<DecisaoWA>) | null = null;
@@ -303,11 +312,15 @@ export function registrarDecisaoWhatsApp(fn: typeof abrirDecisao) {
 export async function prepararWhatsApp(aoStatus?: (texto: string) => void): Promise<"ok" | "sem_whatsapp" | "cancelar" | "celular"> {
   if (ehCelular() && !(await checarExtensao(1500))) return "celular";
   abriuWhatsApp = false;
+  // WhatsApp fechado logo de cara: abre agora, ainda dentro do clique no botão (o Scale 1.44+ também abre sozinho)
+  const primeiro = await verificarWhatsApp();
+  if (primeiro.motivo === "sem_aba") abrirWhatsAppWeb();
   for (;;) {
     let r = await esperarWhatsApp((n, total) => aoStatus?.(n === 1 ? "Carregando conversas do WhatsApp…" : `Carregando conversas do WhatsApp… (tentativa ${n} de ${total})`));
     // o Scale 1.44+ abre o WhatsApp Web sozinho quando está fechado: o primeiro carregamento demora, espera mais 2 min
-    if (!r.pronto && (r.motivo === "carregando" || r.motivo === "sem_resposta") && abriuWhatsApp) {
+    if (!r.pronto && (r.motivo === "carregando" || r.motivo === "sem_resposta" || r.motivo === "sem_aba") && abriuWhatsApp) {
       aoStatus?.("Abri o WhatsApp Web para ler as conversas. Esperando carregar…");
+      abriuWhatsApp = false; // espera longa uma vez por abertura
       r = await esperarWhatsApp((n, total) => aoStatus?.(`Abri o WhatsApp Web. Esperando as conversas carregarem… (${n} de ${total})`), 40, 3000);
     }
     if (r.pronto) return "ok";
@@ -319,6 +332,7 @@ export async function prepararWhatsApp(aoStatus?: (texto: string) => void): Prom
     const d = await abrirDecisao(r);
     if (d === "gerar") return "sem_whatsapp";
     if (d === "cancelar") return "cancelar";
+    if (d === "abrir") abriuWhatsApp = true; // a janela já abriu a aba no clique: espera até 2 min
   }
 }
 
