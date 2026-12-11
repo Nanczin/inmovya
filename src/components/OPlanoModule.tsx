@@ -17,6 +17,7 @@ import {
   assinarEnvio,
   filaDeEnvio,
   gerarPlanoDoDia,
+  CANCELADO,
   INTERVALO_MIN_ENVIO_MS,
   linkDoClaude,
   linkWhatsApp,
@@ -197,7 +198,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
       if (pronto === "sem_whatsapp") toast.info("Pedido criado sem o WhatsApp", { description: "Assim que o WhatsApp Web carregar, o Inmovya aberto no computador completa o pedido com as conversas." });
       if (!celular) toast.success("Pedido criado. Abrindo o Claude…");
     } catch (e: any) {
-      toast.error("Não consegui criar o pedido", { description: e?.message });
+      if (e?.message !== CANCELADO) toast.error("Não consegui criar o pedido", { description: e?.message });
     } finally {
       setGerando(false);
       setLeitura(null);
@@ -542,7 +543,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
       {leitura && (
         <div className="troca-bloco flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm" aria-live="polite">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />
-          {leitura.fase === "lista" ? "Lendo as etiquetas do WhatsApp…" : leitura.fase === "pronto" ? "Montando o pedido…" : `Lendo ${leitura.lidos} de ${leitura.total} conversas…`}
+          {leitura.aviso || (leitura.fase === "lista" ? "Lendo as etiquetas do WhatsApp…" : leitura.fase === "pronto" ? "Montando o pedido…" : `Lendo ${leitura.lidos} de ${leitura.total} conversas…`)}
         </div>
       )}
 

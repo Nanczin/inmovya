@@ -230,7 +230,7 @@ export async function contextoDoLead(leadId: string, opts: { semWhatsApp?: boole
 
 // ---------- O WhatsApp está pronto? (antes de criar qualquer pedido) ----------
 export type MotivoWA = "pronto" | "sem_extensao" | "desatualizada" | "sem_aba" | "carregando" | "sem_resposta" | "erro";
-export type ProntidaoWA = { pronto: boolean; motivo: MotivoWA; texto: string; dica: string; total?: number };
+export type ProntidaoWA = { pronto: boolean; motivo: MotivoWA; texto: string; dica: string; total?: number; parcial?: { lidos: number; total: number; faltam: string[] } };
 
 const PRONTIDAO: Record<Exclude<MotivoWA, "pronto">, { texto: string; dica: string }> = {
   sem_extensao: { texto: "A extensão Inmovya Scale não respondeu", dica: "Confira se o Inmovya Scale está ligado em chrome://extensions e recarregue esta página (F5)." },
@@ -281,6 +281,8 @@ const motivoSemWhatsApp = () => (ultimoEstadoWA && !ultimoEstadoWA.pronto ? ulti
 
 // janela "o WhatsApp não carregou": o componente DecisaoWhatsApp (montado no Inmovya) se registra aqui
 export type DecisaoWA = "tentar" | "gerar" | "cancelar";
+/** Mensagem do erro lançado quando o Estevão cancela na janela do WhatsApp (a tela não mostra como erro). */
+export const CANCELADO = "cancelado pelo usuário";
 let abrirDecisao: ((estado: ProntidaoWA) => Promise<DecisaoWA>) | null = null;
 export function registrarDecisaoWhatsApp(fn: typeof abrirDecisao) {
   abrirDecisao = fn;
@@ -312,42 +314,112 @@ export async function prepararWhatsApp(aoStatus?: (texto: string) => void): Prom
 }
 
 // ---------- Plano do Dia: TODOS os leads 20%, 50% e 70% do WhatsApp, em lotes ----------
-export type ProgressoLeitura = { lidos: number; total: number; fase: "lista" | "conversas" | "pronto" };
+export type ProgressoLeitura = { lidos: number; total: number; fase: "lista" | "conversas" | "pronto"; aviso?: string };
 type NaoLido = { nome: string; telefone: string; etapa: string | null; motivo: string };
 const ETIQUETAS_PLANO = ["70%", "75%", "50%", "20%"];
 const LOTE_CONVERSAS = 5;
 
+/** Erro de "o WhatsApp ainda não está pronto" (carregando, aba recarregada, extensão sem resposta): vale esperar e tentar de novo. */
+const ehFalhaDeCarregamento = (e?: string) => /ainda não carregaram|Receiving end|Could not establish|não respondeu|demorou|timeout|não está aberto/i.test(String(e || ""));
+const TENTATIVAS_LOTE = 4;
+
 /**
  * Lê todos os leads com etiqueta 20/50/70 e as últimas 15 mensagens de cada um.
  * Scale 1.41+: lista primeiro (rápido) e depois lê as conversas de 5 em 5, carregando as mensagens que faltam.
+ * Se o WhatsApp para de responder no meio (aba recarregou, conversas ainda sincronizando), espera ele ficar
+ * pronto de novo e tenta outra vez. No fim, relê quem faltou. Com `perguntar`, se ainda faltar alguém,
+ * mostra a janela "Tentar de novo / Gerar com o que foi lido / Cancelar" antes de criar o pedido.
  */
-export async function lerLeadsDoPlano(aoProgresso?: (p: ProgressoLeitura) => void): Promise<{ conversas: ConversaWA[]; naoLidos: NaoLido[]; fonte: string; total: number; diag?: any } | { erro: string }> {
+export async function lerLeadsDoPlano(
+  aoProgresso?: (p: ProgressoLeitura) => void,
+  opts: { perguntar?: boolean } = {}
+): Promise<{ conversas: ConversaWA[]; naoLidos: NaoLido[]; fonte: string; total: number; diag?: any } | { erro: string }> {
   const temScale = await checarExtensao(1500);
   if (temScale && extensaoAtualizada("1.41.0")) {
     aoProgresso?.({ lidos: 0, total: 0, fase: "lista" });
-    const lista = await lerConversasAgora({ modo: "lista", etiquetas: ETIQUETAS_PLANO }, 30000);
+    let lista = await lerConversasAgora({ modo: "lista", etiquetas: ETIQUETAS_PLANO }, 30000);
+    // as etiquetas ainda não carregaram: espera o WhatsApp (até 60 s) e tenta a lista de novo
+    if (!("conversas" in lista) && ehFalhaDeCarregamento(lista.erro)) {
+      aoProgresso?.({ lidos: 0, total: 0, fase: "lista", aviso: "Esperando o WhatsApp carregar as etiquetas…" });
+      if ((await esperarWhatsApp(undefined, 20, 3000)).pronto) lista = await lerConversasAgora({ modo: "lista", etiquetas: ETIQUETAS_PLANO }, 30000);
+    }
     if ("conversas" in lista) {
       const todos = lista.conversas;
-      const conversas: ConversaWA[] = [];
-      const naoLidos: NaoLido[] = [];
+      const lidas = new Map<string, ConversaWA>(); // chatId -> conversa
+      const erros = new Map<string, string>(); // chatId -> motivo
       let diag: any;
-      aoProgresso?.({ lidos: 0, total: todos.length, fase: "conversas" });
-      for (let i = 0; i < todos.length; i += LOTE_CONVERSAS) {
-        const lote = todos.slice(i, i + LOTE_CONVERSAS);
-        let r = await lerConversasAgora({ chatIds: lote.map((c) => c.chatId!).filter(Boolean), carregar: true, limite: 15, diagnostico: i === 0 }, 60000);
-        if (!("conversas" in r)) r = await lerConversasAgora({ chatIds: lote.map((c) => c.chatId!).filter(Boolean), carregar: true, limite: 15 }, 60000); // tenta de novo uma vez
-        if ("conversas" in r) {
-          if (r.diag) diag = r.diag;
-          const porId = new Map(r.conversas.map((c) => [c.chatId, c]));
-          lote.forEach((c) => {
-            const lida = porId.get(c.chatId);
-            if (lida) conversas.push(lida);
-            else naoLidos.push({ nome: c.nome, telefone: c.telefone, etapa: etapaPelasEtiquetas(c.etiquetas), motivo: "o WhatsApp não devolveu esta conversa" });
-          });
-        } else lote.forEach((c) => naoLidos.push({ nome: c.nome, telefone: c.telefone, etapa: etapaPelasEtiquetas(c.etiquetas), motivo: `não consegui ler: ${r.erro}` }));
-        aoProgresso?.({ lidos: Math.min(todos.length, i + lote.length), total: todos.length, fase: "conversas" });
-        await dormir(300); // respiro para o WhatsApp Web
+      let feitos = 0;
+      const progresso = (aviso?: string) => aoProgresso?.({ lidos: Math.min(todos.length, feitos), total: todos.length, fase: "conversas", ...(aviso ? { aviso } : {}) });
+
+      // lê um lote; se o WhatsApp não estiver pronto, espera ele voltar e tenta de novo
+      const lerLote = async (lote: ConversaWA[], primeira: boolean) => {
+        const ids = lote.map((c) => c.chatId!).filter(Boolean);
+        let ultimoErro = "";
+        for (let t = 1; t <= TENTATIVAS_LOTE; t++) {
+          const r = await lerConversasAgora({ chatIds: ids, carregar: true, limite: 15, ...(primeira && t === 1 ? { diagnostico: true } : {}) }, 60000);
+          if ("conversas" in r) {
+            if (r.diag) diag = r.diag;
+            const porId = new Map(r.conversas.map((c) => [c.chatId, c]));
+            lote.forEach((c) => {
+              const lida = porId.get(c.chatId);
+              if (!lida) return void erros.set(c.chatId!, "o WhatsApp não devolveu esta conversa");
+              const antes = lidas.get(c.chatId!);
+              // releitura: só troca se a nova estiver completa (ou se não havia nenhuma)
+              if (!antes || !lida.conversaIncompleta || antes.conversaIncompleta) lidas.set(c.chatId!, lida);
+              erros.delete(c.chatId!);
+            });
+            return;
+          }
+          ultimoErro = r.erro;
+          if (t === TENTATIVAS_LOTE) break;
+          if (ehFalhaDeCarregamento(r.erro)) {
+            progresso("O WhatsApp parou de responder. Esperando ele carregar de novo…");
+            await esperarWhatsApp(undefined, 20, 3000); // até 60 s
+            progresso();
+          } else await dormir(2000);
+        }
+        lote.forEach((c) => { if (!lidas.has(c.chatId!)) erros.set(c.chatId!, `não consegui ler: ${ultimoErro}`); });
+      };
+      const lerVarios = async (alvo: ConversaWA[]) => {
+        for (let i = 0; i < alvo.length; i += LOTE_CONVERSAS) {
+          await lerLote(alvo.slice(i, i + LOTE_CONVERSAS), i === 0 && !diag);
+          feitos = Math.max(feitos, lidas.size);
+          progresso();
+          await dormir(300); // respiro para o WhatsApp Web
+        }
+      };
+
+      progresso();
+      await lerVarios(todos);
+      // releitura: quem não foi lido ou ficou com a última mensagem faltando
+      const faltando = () => todos.filter((c) => !lidas.has(c.chatId!) || lidas.get(c.chatId!)!.conversaIncompleta);
+      if (faltando().length) {
+        progresso(`Relendo ${faltando().length} conversas que faltaram…`);
+        await esperarWhatsApp(undefined, 10, 3000);
+        await dormir(1500);
+        await lerVarios(faltando());
       }
+      // ainda faltou alguém (sem conversa nenhuma): pergunta antes de criar o pedido
+      while (opts.perguntar && abrirDecisao && todos.some((c) => !lidas.has(c.chatId!))) {
+        const semLer = todos.filter((c) => !lidas.has(c.chatId!));
+        const d = await abrirDecisao({
+          pronto: false,
+          motivo: "carregando",
+          texto: `Li ${lidas.size} de ${todos.length} conversas do WhatsApp`,
+          dica: "Recarregue a aba do WhatsApp Web (F5), espere a lista de conversas aparecer inteira e clique em Tentar de novo.",
+          parcial: { lidos: lidas.size, total: todos.length, faltam: semLer.map((c) => c.nome || c.telefone) },
+        });
+        if (d === "cancelar") throw new Error(CANCELADO);
+        if (d === "gerar") break;
+        progresso("Esperando o WhatsApp carregar…");
+        await esperarWhatsApp(undefined, 20, 3000);
+        await lerVarios(semLer);
+      }
+
+      const conversas = todos.filter((c) => lidas.has(c.chatId!)).map((c) => lidas.get(c.chatId!)!);
+      const naoLidos: NaoLido[] = todos
+        .filter((c) => !lidas.has(c.chatId!))
+        .map((c) => ({ nome: c.nome, telefone: c.telefone, etapa: etapaPelasEtiquetas(c.etiquetas), motivo: erros.get(c.chatId!) || "não consegui ler" }));
       aoProgresso?.({ lidos: todos.length, total: todos.length, fase: "pronto" });
       return { conversas, naoLidos, fonte: "WhatsApp Web (Inmovya Scale)", total: todos.length, diag };
     }
@@ -370,7 +442,7 @@ export async function lerLeadsDoPlano(aoProgresso?: (p: ProgressoLeitura) => voi
 }
 
 const ETAPAS_DIA = ["70%", "70", "75%", "75", "50%", "50", "20%", "20"];
-export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void, opts: { semWhatsApp?: boolean } = {}) {
+export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void, opts: { semWhatsApp?: boolean; perguntar?: boolean } = {}) {
   const {
     data: { user },
   } = await supabase.auth.getUser();
@@ -425,7 +497,7 @@ export async function contextoDoDia(aoProgresso?: (p: ProgressoLeitura) => void,
   // TODOS os leads pelas ETIQUETAS do WhatsApp (70%, 50%, 20%), com as últimas 15 mensagens de cada um.
   // As etiquetas mandam; o CRM só complementa (nome, empreendimento, observações, lembretes).
   // "Gerar mesmo assim, sem WhatsApp": não tenta ler agora; o computador completa o pedido quando o WhatsApp carregar
-  const wa = opts.semWhatsApp ? { erro: motivoSemWhatsApp() } : await lerLeadsDoPlano(aoProgresso);
+  const wa = opts.semWhatsApp ? { erro: motivoSemWhatsApp() } : await lerLeadsDoPlano(aoProgresso, { perguntar: opts.perguntar });
   let porWhatsApp: Record<string, any> | null = null;
   if ("conversas" in wa) {
     const { data: todos } = await supabase.from("leads").select("id, nome, telefone, status, projeto_origem, observacoes").eq("user_id", user.id).limit(5000);
@@ -677,7 +749,8 @@ export async function gerarAnaliseDeLeads(leadIds: string[], pergunta?: string, 
 }
 
 export async function gerarPlanoDoDia(aoProgresso?: (p: ProgressoLeitura) => void, opts: { semWhatsApp?: boolean } = {}) {
-  const ctx = await contextoDoDia(aoProgresso, opts);
+  // só cria o pedido depois de ler as conversas (espera o WhatsApp e pergunta se faltar alguém)
+  const ctx = await contextoDoDia(aoProgresso, { ...opts, perguntar: true });
   const id = await criarPedido("dia", null, "crm", ctx);
   abrirNoClaude(id);
   window.dispatchEvent(new Event("oplano:atualizar"));

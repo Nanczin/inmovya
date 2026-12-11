@@ -37,7 +37,14 @@ export function DecisaoWhatsApp() {
             {estado?.texto}
           </AlertDialogTitle>
           <AlertDialogDescription className="space-y-2">
-            <span className="block">Esperei 30 segundos e não consegui ler as conversas do WhatsApp. Sem elas, o plano sai sem mensagens prontas.</span>
+            {estado?.parcial ? (
+              <span className="block">
+                Esperei o WhatsApp e tentei de novo, mas {estado.parcial.total - estado.parcial.lidos} conversas não carregaram
+                {estado.parcial.faltam.length ? ` (${estado.parcial.faltam.slice(0, 6).join(", ")}${estado.parcial.faltam.length > 6 ? "…" : ""})` : ""}. Se gerar agora, o plano sai sem esses leads.
+              </span>
+            ) : (
+              <span className="block">Esperei 30 segundos e não consegui ler as conversas do WhatsApp. Sem elas, o plano sai sem mensagens prontas.</span>
+            )}
             <span className="block font-medium text-foreground">Como resolver: {estado?.dica}</span>
           </AlertDialogDescription>
         </AlertDialogHeader>
@@ -45,8 +52,12 @@ export function DecisaoWhatsApp() {
           <Button variant="ghost" onClick={() => escolher("cancelar")}>
             Cancelar
           </Button>
-          <Button variant="outline" onClick={() => escolher("gerar")} title="O pedido é criado agora e o Inmovya aberto no computador completa com as conversas assim que o WhatsApp carregar">
-            Gerar mesmo assim, sem WhatsApp
+          <Button
+            variant="outline"
+            onClick={() => escolher("gerar")}
+            title={estado?.parcial ? "O pedido é criado agora só com as conversas que foram lidas" : "O pedido é criado agora e o Inmovya aberto no computador completa com as conversas assim que o WhatsApp carregar"}
+          >
+            {estado?.parcial ? "Gerar com o que foi lido" : "Gerar mesmo assim, sem WhatsApp"}
           </Button>
           <Button onClick={() => escolher("tentar")} className="gap-1.5">
             <RotateCcw className="w-4 h-4" /> Tentar de novo
