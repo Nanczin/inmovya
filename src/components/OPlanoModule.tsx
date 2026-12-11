@@ -54,6 +54,18 @@ const STATUS: Record<string, { rotulo: string; cor: string }> = {
 
 // ---------- Plano do Dia em 3 grupos (planos novos; os antigos abrem como antes) ----------
 type ItemGrupo = PlanoPrioridade & { etapa: string; situacaoFinal: "agir_hoje" | "esperar" | "nutricao" };
+type Situacao = "agir_hoje" | "esperar" | "nutricao" | "todos";
+const SITUACOES: { v: Situacao; rot: string }[] = [
+  { v: "agir_hoje", rot: "Agir hoje" },
+  { v: "esperar", rot: "Esperar" },
+  { v: "nutricao", rot: "Nutrição" },
+  { v: "todos", rot: "Todos" },
+];
+const COR_ETAPA: Record<string, string> = {
+  "70%": "bg-emerald-500",
+  "50%": "bg-amber-500",
+  "20%": "bg-sky-500",
+};
 const GRUPOS: { etapa: string; titulo: string; chave: "70" | "50" | "20" }[] = [
   { etapa: "70%", titulo: "70% → venda", chave: "70" },
   { etapa: "50%", titulo: "50% → 70%", chave: "50" },
@@ -124,6 +136,16 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const [editando, setEditando] = useState<{ planoId: string; ordem: number; texto: string } | null>(null);
   const [porques, setPorques] = useState<Set<string>>(new Set());
   const [envio, setEnvio] = useState<EstadoEnvio | null>(null);
+  // Visual dos cards do Plano do Dia: aba de etapa e filtro de situação por plano, e quais leads estão abertos.
+  const [abaPlano, setAbaPlano] = useState<Record<string, { etapa?: string; sit?: Situacao }>>({});
+  const [abertos, setAbertos] = useState<Set<string>>(new Set());
+  const alternarAberto = (k: string) =>
+    setAbertos((s) => {
+      const n = new Set(s);
+      if (n.has(k)) n.delete(k);
+      else n.add(k);
+      return n;
+    });
   useEffect(() => assinarEnvio(setEnvio), []);
   const [agora, setAgora] = useState(Date.now());
   const celular = useMemo(() => ehCelular(), []);
@@ -482,36 +504,68 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   );
 
   // um lead dentro do grupo: o que falta para subir, a ação e as mensagens dele para aprovar
-  const leadDoGrupo = (p: Plano, x: ItemGrupo, msgsDoLead: PlanoMensagem[]) => (
-    <li key={x.ordem} className="rounded-xl border bg-background/60 p-3.5 space-y-3">
-      <div className="flex items-center gap-2 min-w-0 flex-wrap">
-        {botaoFeito(p, x)}
-        <FotoLead leadId={x.lead_id} nome={x.nome || nomeLead(x.lead_id)} tamanho={32} />
-        {x.lead_id ? (
-          <button className="font-semibold hover:underline text-left truncate" onClick={() => abrirLead(x.lead_id)}>
-            {x.nome || nomeLead(x.lead_id)}
+  const leadDoGrupo = (p: Plano, x: ItemGrupo, msgsDoLead: PlanoMensagem[]) => {
+    const k = `${p.id}:${x.ordem}`;
+    const aberto = abertos.has(k);
+    const pendentes = msgsDoLead.filter((m) => m.status === "pendente" || m.status === "editada" || m.status === "aprovada").length;
+    const nome = x.nome || (x.lead_id ? nomeLead(x.lead_id) : "Lead fora do Inmovya");
+    return (
+      <li key={x.ordem} className={`rounded-xl border bg-background/60 transition-shadow ${aberto ? "shadow-sm ring-1 ring-primary/20" : "hover:shadow-sm"}`}>
+        <div className="flex items-center gap-2.5 p-2.5 min-w-0">
+          {botaoFeito(p, x)}
+          <button
+            type="button"
+            onClick={() => alternarAberto(k)}
+            aria-expanded={aberto}
+            className="flex items-center gap-2.5 min-w-0 flex-1 text-left rounded-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+          >
+            <span className="relative shrink-0">
+              <FotoLead leadId={x.lead_id} nome={nome} tamanho={40} />
+              <span className={`absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full ring-2 ring-background ${COR_ETAPA[x.etapa] || "bg-muted-foreground"}`} aria-hidden />
+            </span>
+            <span className="min-w-0 flex-1">
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span className="font-semibold truncate">{nome}</span>
+                {pendentes > 0 && (
+                  <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 text-primary px-1.5 py-0.5 text-[11px] font-semibold shrink-0">
+                    <MessageCircle className="w-3 h-3" /> {pendentes}
+                  </span>
+                )}
+              </span>
+              <span className="block text-xs text-muted-foreground truncate">{x.o_que_falta ? `Falta: ${x.o_que_falta}` : x.acao}</span>
+            </span>
+            <span className="flex flex-col items-end gap-0.5 shrink-0">
+              {x.bloco && <span className="text-xs tabular-nums font-medium">{x.bloco}</span>}
+              <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground">
+                {x.etapa} <ArrowRight className="w-3 h-3" /> {x.proxima_etapa}
+              </span>
+            </span>
+            <ChevronDown className={`w-4 h-4 text-muted-foreground shrink-0 transition-transform ${aberto ? "rotate-180" : ""}`} />
           </button>
-        ) : (
-          <span className="font-semibold truncate">{x.nome || "Lead fora do Inmovya"}</span>
-        )}
-        <span className="inline-flex items-center gap-1 text-xs text-muted-foreground shrink-0">
-          {x.etapa} <ArrowRight className="w-3 h-3" /> {x.proxima_etapa}
-        </span>
-        {x.bloco && <span className="ml-auto text-xs tabular-nums text-muted-foreground shrink-0">{x.bloco}</span>}
-      </div>
-      {x.o_que_falta && (
-        <div className="rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-sm">
-          <span className="block text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-0.5">Falta para subir</span>
-          <span className="font-medium">{x.o_que_falta}</span>
         </div>
-      )}
-      <div className="text-sm">
-        <span className="block text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1">O que fazer</span>
-        <TextoPlano texto={x.acao} />
-      </div>
-      {msgsDoLead.map((m) => mensagemCard(p, m, false))}
-    </li>
-  );
+        {aberto && (
+          <div className="px-3 pb-3 space-y-3 border-t pt-3">
+            {x.o_que_falta && (
+              <div className="rounded-lg bg-amber-500/10 border border-amber-500/25 px-3 py-2 text-sm">
+                <span className="block text-[11px] font-bold uppercase tracking-wide text-amber-700 dark:text-amber-300 mb-0.5">Falta para subir</span>
+                <span className="font-medium">{x.o_que_falta}</span>
+              </div>
+            )}
+            <div className="text-sm">
+              <span className="block text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1">O que fazer</span>
+              <TextoPlano texto={x.acao} />
+            </div>
+            {msgsDoLead.map((m) => mensagemCard(p, m, false))}
+            {x.lead_id && (
+              <Button size="sm" variant="ghost" className="h-8 rounded-full gap-1 text-muted-foreground" onClick={() => abrirLead(x.lead_id)}>
+                Abrir lead <ArrowRight className="w-3.5 h-3.5" />
+              </Button>
+            )}
+          </div>
+        )}
+      </li>
+    );
+  };
 
   return (
     <div className="space-y-4 max-w-3xl">
@@ -725,42 +779,92 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
                     </div>
                   )}
                   {msgs.filter((m) => !m.lead_id || !idsNosGrupos.has(m.lead_id)).map((m) => mensagemCard(p, m))}
-                  {GRUPOS.map((g) => {
-                    const doGrupo = grupos.itens.filter((x) => x.etapa === g.etapa && !x.feito);
-                    const qtd = leit?.totais?.[g.chave] ?? doGrupo.length;
-                    if (!doGrupo.length && !grupos.itens.some((x) => x.etapa === g.etapa)) return null;
-                    const agir = doGrupo.filter((x) => x.situacaoFinal === "agir_hoje");
-                    const esperar = doGrupo.filter((x) => x.situacaoFinal === "esperar");
-                    const nutricao = doGrupo.filter((x) => x.situacaoFinal === "nutricao");
+                  {(() => {
                     const doLead = (x: ItemGrupo) => (x.lead_id ? msgs.filter((m) => m.lead_id === x.lead_id) : []);
+                    const etapas = GRUPOS.map((g) => {
+                      const todos = grupos.itens.filter((x) => x.etapa === g.etapa);
+                      const abertosG = todos.filter((x) => !x.feito);
+                      return { ...g, todos, abertosG, agir: abertosG.filter((x) => x.situacaoFinal === "agir_hoje").length };
+                    }).filter((g) => g.todos.length > 0);
+                    if (!etapas.length) return null;
+                    const escolha = abaPlano[p.id] || {};
+                    const atual = etapas.find((g) => g.etapa === escolha.etapa) || etapas.find((g) => g.abertosG.length > 0) || etapas[0];
+                    const conta = (v: Situacao) => (v === "todos" ? atual.abertosG.length : atual.abertosG.filter((x) => x.situacaoFinal === v).length);
+                    const sit: Situacao = escolha.sit && (escolha.etapa === atual.etapa || !escolha.etapa) ? escolha.sit : conta("agir_hoje") > 0 ? "agir_hoje" : "todos";
+                    const lista = sit === "todos" ? atual.abertosG : atual.abertosG.filter((x) => x.situacaoFinal === sit);
+                    const feitosPlano = prios.filter((x) => x.feito).length;
                     return (
-                      <section key={g.etapa} aria-label={g.titulo} className="space-y-2">
-                        <h3 className="flex items-baseline gap-2 text-sm font-bold">
-                          {g.titulo}
-                          <span className="text-xs font-normal text-muted-foreground tabular-nums">
-                            {qtd} lead{qtd === 1 ? "" : "s"}
-                            {doGrupo.length ? ` · ${agir.length} para agir hoje` : ""}
-                          </span>
-                        </h3>
-                        {agir.length > 0 && <ul className="space-y-2">{agir.map((x) => leadDoGrupo(p, x, doLead(x)))}</ul>}
-                        {(
-                          [
-                            ["Esperar", esperar],
-                            ["Nutrição", nutricao],
-                          ] as [string, ItemGrupo[]][]
-                        ).map(([rot, lista]) =>
-                          lista.length ? (
-                            <details key={rot} className="group">
-                              <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
-                                <ChevronDown className="w-3.5 h-3.5 transition-transform group-open:rotate-180" /> {rot} ({lista.length})
-                              </summary>
-                              <ul className="space-y-2 mt-2">{lista.map((x) => leadDoGrupo(p, x, doLead(x)))}</ul>
-                            </details>
-                          ) : null
+                      <section aria-label="Leads do dia por etapa" className="space-y-3">
+                        {prios.length > 0 && (
+                          <div className="space-y-1">
+                            <div className="flex items-center justify-between text-xs text-muted-foreground tabular-nums">
+                              <span>Progresso do dia</span>
+                              <span className="font-semibold text-foreground">
+                                {feitosPlano} de {prios.length} feitos
+                              </span>
+                            </div>
+                            <div className="h-2 rounded-full bg-muted overflow-hidden" role="progressbar" aria-valuemin={0} aria-valuemax={prios.length} aria-valuenow={feitosPlano}>
+                              <div className="h-full rounded-full bg-emerald-500 transition-all duration-500" style={{ width: `${Math.round((feitosPlano / prios.length) * 100)}%` }} />
+                            </div>
+                          </div>
+                        )}
+                        <div className="grid gap-1.5 rounded-xl bg-muted/50 p-1" style={{ gridTemplateColumns: `repeat(${etapas.length}, minmax(0, 1fr))` }} role="tablist">
+                          {etapas.map((g) => {
+                            const ativo = g.etapa === atual.etapa;
+                            return (
+                              <button
+                                key={g.etapa}
+                                type="button"
+                                role="tab"
+                                aria-selected={ativo}
+                                onClick={() => setAbaPlano((s) => ({ ...s, [p.id]: { etapa: g.etapa } }))}
+                                className={`rounded-lg px-2 py-2 text-left transition-all min-w-0 ${ativo ? "bg-background shadow-sm" : "hover:bg-background/50 text-muted-foreground"}`}
+                              >
+                                <span className="flex items-center gap-1.5 text-xs font-bold truncate">
+                                  <span className={`w-2 h-2 rounded-full shrink-0 ${COR_ETAPA[g.etapa]}`} aria-hidden />
+                                  {g.titulo}
+                                </span>
+                                <span className="block text-[11px] tabular-nums truncate mt-0.5">
+                                  <span className={`text-base font-extrabold ${ativo ? "text-foreground" : ""}`}>{g.abertosG.length}</span>
+                                  {g.agir > 0 ? ` · ${g.agir} hoje` : g.abertosG.length === 0 ? " · tudo feito" : ""}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <div className="flex gap-1.5 overflow-x-auto pb-0.5 -mx-1 px-1">
+                          {SITUACOES.map((o) => {
+                            const n = conta(o.v);
+                            if (!n && o.v !== "todos" && o.v !== sit) return null;
+                            const ativo = o.v === sit;
+                            return (
+                              <button
+                                key={o.v}
+                                type="button"
+                                onClick={() => setAbaPlano((s) => ({ ...s, [p.id]: { etapa: atual.etapa, sit: o.v } }))}
+                                className={`shrink-0 rounded-full border px-3 py-1 text-xs font-semibold tabular-nums transition-colors ${ativo ? "bg-primary text-primary-foreground border-primary" : "bg-background hover:bg-muted text-muted-foreground"}`}
+                              >
+                                {o.rot} {n}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {lista.length > 0 ? (
+                          <ul className="space-y-2">{lista.map((x) => leadDoGrupo(p, x, doLead(x)))}</ul>
+                        ) : (
+                          <div className="rounded-xl border border-dashed px-3 py-6 text-center text-sm text-muted-foreground">
+                            {atual.abertosG.length === 0 ? (
+                              <span className="inline-flex items-center gap-1.5">
+                                <Check className="w-4 h-4 text-emerald-600" /> Tudo feito nesta etapa.
+                              </span>
+                            ) : (
+                              "Nada aqui. Veja os outros filtros."
+                            )}
+                          </div>
                         )}
                       </section>
                     );
-                  })}
+                  })()}
                   {grupos.rotina.some((x) => !x.feito) && (
                     <details className="group" open>
                       <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground inline-flex items-center gap-1 select-none">
