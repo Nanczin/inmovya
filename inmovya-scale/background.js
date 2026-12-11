@@ -101,6 +101,19 @@ async function comPrioridade(fn) {
   }
 }
 
+// O Plano: abre o WhatsApp Web (aba em segundo plano) quando ele está fechado. Uma vez só, mesmo com vários pedidos ao mesmo tempo.
+let abrindoWhatsApp = null;
+function abrirWhatsAppParaLeitura() {
+  if (abrindoWhatsApp) return abrindoWhatsApp;
+  abrindoWhatsApp = (async () => {
+    try {
+      const tab = await chrome.tabs.create({ url: 'https://web.whatsapp.com/', active: false });
+      await waitForTabComplete(tab.id, 60000).catch(() => {});
+    } catch (_) { /* sem permissão ou janela fechada: o Inmovya mostra o aviso */ }
+  })().finally(() => setTimeout(() => { abrindoWhatsApp = null; }, 5000));
+  return abrindoWhatsApp;
+}
+
 async function waitForTabComplete(tabId, timeoutMs = 30000) {
   const current = await chrome.tabs.get(tabId);
   if (current.status === 'complete') return;
@@ -573,8 +586,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // O Plano: o Inmovya pede as conversas do WhatsApp Web aberto (só leitura, não abre conversa nem envia nada)
   if (request?.action === 'ler_conversas') {
     (async () => {
-      const abas = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' })).filter(a => !String(a.url || '').includes('inmovya_auto'));
-      if (!abas.length) return { ok: false, error: 'O WhatsApp Web não está aberto' };
+      const todasWA = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' });
+      const abas = todasWA.filter(a => !String(a.url || '').includes('inmovya_auto'));
+      if (!abas.length) {
+        // só a aba escondida da esteira está aberta: não abre outra (o WhatsApp só aceita uma janela por vez)
+        if (todasWA.length) return { ok: false, error: 'O WhatsApp Web não está aberto (a esteira está usando o WhatsApp agora)' };
+        // WhatsApp fechado: abre em segundo plano para a leitura; o Inmovya espera as conversas carregarem
+        await abrirWhatsAppParaLeitura();
+        return { ok: false, error: 'as conversas do WhatsApp ainda não carregaram (abri o WhatsApp Web, carregando…)' };
+      }
       let ultimoErro = '';
       for (const aba of abas) {
         const r = await new Promise(res => chrome.tabs.sendMessage(aba.id, { action: 'ler_conversas_aba', args: request.args || {} }, x => res(chrome.runtime.lastError ? { ok: false, error: chrome.runtime.lastError.message } : x)));

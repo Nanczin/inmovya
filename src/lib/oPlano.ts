@@ -235,7 +235,7 @@ export type ProntidaoWA = { pronto: boolean; motivo: MotivoWA; texto: string; di
 const PRONTIDAO: Record<Exclude<MotivoWA, "pronto">, { texto: string; dica: string }> = {
   sem_extensao: { texto: "A extensão Inmovya Scale não respondeu", dica: "Confira se o Inmovya Scale está ligado em chrome://extensions e recarregue esta página (F5)." },
   desatualizada: { texto: "O Inmovya Scale está desatualizado", dica: "Em chrome://extensions, clique em ↻ Recarregar no Inmovya Scale e depois F5 aqui." },
-  sem_aba: { texto: "O WhatsApp Web não está aberto", dica: "Abra web.whatsapp.com neste Chrome e espere as conversas aparecerem." },
+  sem_aba: { texto: "O WhatsApp Web não está aberto", dica: "Abra web.whatsapp.com neste Chrome e espere as conversas aparecerem. (O Inmovya Scale 1.44 ou mais novo abre sozinho.)" },
   carregando: { texto: "O WhatsApp Web ainda está carregando as conversas", dica: "Espere a lista de conversas aparecer no WhatsApp Web. Se demorar, recarregue a aba do WhatsApp (F5)." },
   sem_resposta: { texto: "O WhatsApp Web não respondeu", dica: "Recarregue a aba do WhatsApp Web (F5) e espere as conversas carregarem." },
   erro: { texto: "Não consegui ler o WhatsApp", dica: "Recarregue a aba do WhatsApp Web (F5) e tente de novo." },
@@ -247,6 +247,8 @@ const prontidao = (motivo: Exclude<MotivoWA, "pronto">, detalhe?: string): Pront
   dica: PRONTIDAO[motivo].dica,
 });
 
+/** true quando o Scale abriu o WhatsApp Web agora há pouco (estava fechado): vale esperar mais. */
+let abriuWhatsApp = false;
 /** Uma checagem rápida: a extensão responde e o WhatsApp Web está com as conversas e etiquetas carregadas? */
 export async function verificarWhatsApp(): Promise<ProntidaoWA> {
   if (!(await checarExtensao(2000))) return prontidao("sem_extensao");
@@ -255,6 +257,7 @@ export async function verificarWhatsApp(): Promise<ProntidaoWA> {
   if ("conversas" in r) return { pronto: true, motivo: "pronto", texto: "WhatsApp conectado", dica: `${r.conversas.length} leads com etiqueta 20/50/70`, total: r.conversas.length };
   const e = String(r.erro || "");
   if (/não está aberto/i.test(e)) return prontidao("sem_aba");
+  if (/abri o WhatsApp Web/i.test(e)) abriuWhatsApp = true;
   if (/ainda não carregaram/i.test(e)) return prontidao("carregando");
   if (/demorou|timeout|não respondeu|Receiving end|Could not establish/i.test(e)) return prontidao("sem_resposta");
   return prontidao("erro", e);
@@ -299,8 +302,14 @@ export function registrarDecisaoWhatsApp(fn: typeof abrirDecisao) {
  */
 export async function prepararWhatsApp(aoStatus?: (texto: string) => void): Promise<"ok" | "sem_whatsapp" | "cancelar" | "celular"> {
   if (ehCelular() && !(await checarExtensao(1500))) return "celular";
+  abriuWhatsApp = false;
   for (;;) {
-    const r = await esperarWhatsApp((n, total) => aoStatus?.(n === 1 ? "Carregando conversas do WhatsApp…" : `Carregando conversas do WhatsApp… (tentativa ${n} de ${total})`));
+    let r = await esperarWhatsApp((n, total) => aoStatus?.(n === 1 ? "Carregando conversas do WhatsApp…" : `Carregando conversas do WhatsApp… (tentativa ${n} de ${total})`));
+    // o Scale 1.44+ abre o WhatsApp Web sozinho quando está fechado: o primeiro carregamento demora, espera mais 2 min
+    if (!r.pronto && (r.motivo === "carregando" || r.motivo === "sem_resposta") && abriuWhatsApp) {
+      aoStatus?.("Abri o WhatsApp Web para ler as conversas. Esperando carregar…");
+      r = await esperarWhatsApp((n, total) => aoStatus?.(`Abri o WhatsApp Web. Esperando as conversas carregarem… (${n} de ${total})`), 40, 3000);
+    }
     if (r.pronto) return "ok";
     aoStatus?.("");
     if (!abrirDecisao) {
