@@ -13,6 +13,7 @@ import {
   abrirNoClaude,
   ehCelular,
   enviarEmSegundoPlano,
+  prepararWhatsApp,
   assinarEnvio,
   filaDeEnvio,
   gerarPlanoDoDia,
@@ -117,6 +118,7 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const [carregando, setCarregando] = useState(true);
   const [gerando, setGerando] = useState(false);
   const [leitura, setLeitura] = useState<ProgressoLeitura | null>(null);
+  const [preparando, setPreparando] = useState<string | null>(null);
   const [analisar, setAnalisar] = useState(false);
   const [editando, setEditando] = useState<{ planoId: string; ordem: number; texto: string } | null>(null);
   const [porques, setPorques] = useState<Set<string>>(new Set());
@@ -188,7 +190,11 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
   const planoDoDia = async () => {
     setGerando(true);
     try {
-      await gerarPlanoDoDia(setLeitura);
+      const pronto = await prepararWhatsApp((txt) => setPreparando(txt || null));
+      setPreparando(null);
+      if (pronto === "cancelar") return;
+      await gerarPlanoDoDia(setLeitura, { semWhatsApp: pronto === "sem_whatsapp" });
+      if (pronto === "sem_whatsapp") toast.info("Pedido criado sem o WhatsApp", { description: "Assim que o WhatsApp Web carregar, o Inmovya aberto no computador completa o pedido com as conversas." });
       if (!celular) toast.success("Pedido criado. Abrindo o Claude…");
     } catch (e: any) {
       toast.error("Não consegui criar o pedido", { description: e?.message });
@@ -527,6 +533,12 @@ export function OPlanoModule({ onIr }: { onIr?: (modulo: string, params?: any) =
         <AnalisarLeadsDialog open={analisar} onOpenChange={setAnalisar} />
       </header>
 
+      {preparando && !leitura && (
+        <div className="troca-bloco flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm" aria-live="polite">
+          <Loader2 className="w-4 h-4 animate-spin shrink-0" />
+          {preparando}
+        </div>
+      )}
       {leitura && (
         <div className="troca-bloco flex items-center gap-2 rounded-xl bg-muted/50 px-3 py-2 text-sm" aria-live="polite">
           <Loader2 className="w-4 h-4 animate-spin shrink-0" />

@@ -7,6 +7,7 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
+import { StatusWhatsApp } from "@/components/StatusWhatsApp";
 import { NotificationsDialog } from "@/components/dialogs/NotificationsDialog";
 import { EditProfileDialog } from "@/components/dialogs/EditProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
@@ -111,6 +112,7 @@ export function Header({
 
 
 
+        <StatusWhatsApp />
         <ThemeToggle />
 
         {/* Notifications */}
@@ -172,6 +174,7 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1">
+        <StatusWhatsApp />
         <ThemeToggle />
         <Button variant="ghost" size="icon" onClick={() => setIsSearchOpen(true)}>
           <Search className="w-5 h-5" />

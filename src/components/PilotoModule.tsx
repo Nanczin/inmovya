@@ -6,7 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Check, ChevronDown, Clock, Coffee, Plus, Sparkles, ArrowRight, BookOpen, Compass } from "lucide-react";
 import { PLAYBOOK, ROTINA_SEMANA, minutos, agoraMin, situacao, type Acao, type Bloco, type Metrica } from "@/lib/playbook";
 import { lerChecks, numerosDeHoje, registrarMais1, salvarChecks, type NumerosHoje } from "@/lib/piloto";
-import { ehCelular, gerarPlanoDoDia } from "@/lib/oPlano";
+import { ehCelular, gerarPlanoDoDia, prepararWhatsApp } from "@/lib/oPlano";
 
 type Ir = (modulo: string, params?: any) => void;
 
@@ -15,7 +15,9 @@ export async function executarAcao(a: Acao, onIr?: Ir) {
     if (a.especial === "registrar") return onIr?.("relatorios", { registrar: true });
     const t = toast.loading("Criando o Plano do Dia…");
     try {
-      await gerarPlanoDoDia((p) => p.fase === "conversas" && toast.loading(`Lendo ${p.lidos} de ${p.total} conversas…`, { id: t }));
+      const pronto = await prepararWhatsApp((txt) => txt && toast.loading(txt, { id: t }));
+      if (pronto === "cancelar") return void toast.dismiss(t);
+      await gerarPlanoDoDia((p) => p.fase === "conversas" && toast.loading(`Lendo ${p.lidos} de ${p.total} conversas…`, { id: t }), { semWhatsApp: pronto === "sem_whatsapp" });
       toast.dismiss(t);
     } catch (e: any) {
       toast.error("Não consegui criar o pedido", { id: t, description: e?.message });

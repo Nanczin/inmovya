@@ -10,7 +10,7 @@ import { Loader2, Search, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { FotoLead } from "@/components/FotoLead";
-import { gerarAnaliseDeLeads, MAX_LEADS_ANALISE } from "@/lib/oPlano";
+import { gerarAnaliseDeLeads, MAX_LEADS_ANALISE, prepararWhatsApp } from "@/lib/oPlano";
 
 type LeadMini = { id: string; nome: string; telefone: string | null; status: string | null };
 
@@ -59,12 +59,15 @@ export function AnalisarLeadsDialog({ open, onOpenChange, leadIds }: { open: boo
 
   const analisar = async () => {
     if (!escolhidos.length) return;
-    setGerando("Lendo as conversas no WhatsApp…");
+    setGerando("Carregando conversas do WhatsApp…");
     try {
+      const pronto = await prepararWhatsApp((txt) => txt && setGerando(txt));
+      if (pronto === "cancelar") return;
       await gerarAnaliseDeLeads(
         escolhidos.map((l) => l.id),
         pergunta,
-        (lidos, total) => setGerando(lidos < total ? `Lendo a conversa ${lidos + 1} de ${total}…` : "Criando o pedido…")
+        (lidos, total) => setGerando(lidos < total ? `Lendo a conversa ${lidos + 1} de ${total}…` : "Criando o pedido…"),
+        { semWhatsApp: pronto === "sem_whatsapp" }
       );
       toast.success("Pedido de análise criado", { description: "A análise aparece n'O Plano quando o Claude terminar." });
       onOpenChange(false);
