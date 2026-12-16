@@ -27,6 +27,9 @@ window.IS.Disparo = (() => {
     maxPessoas: 0, // envia para no máximo N pessoas da lista (0 = todas)
     autoVariar: true, // cada envio sai diferente: sinônimos e pontuação sorteados
     tempoAuto: true, // tempo "humano": intervalo, tamanho do lote e pausas sorteados sozinhos
+    // Antes de enviar para cada lead: salvar o contato (com o nome da lista) e pôr numa etiqueta
+    prepSalvar: false,
+    prepEtiqueta: '', // nome da etiqueta do WhatsApp ('' = não põe)
     // Trava de engajamento (termômetro de respostas deste disparo)
     trava: { ligada: true, verde: 40, amarelo: 20, cada: 10, janelaMin: 60 },
   };
@@ -79,6 +82,7 @@ window.IS.Disparo = (() => {
     return d ? `+${d}` : String(t || '');
   };
   const dormir = ms => new Promise(r => setTimeout(r, ms));
+  const agenteNormDsp = s => String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase();
   const hojeStr = () => new Date().toLocaleDateString('pt-BR');
   const uuid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(16).slice(2)}`);
   const sorteio = (a, b) => Math.round(Math.min(a, b) + Math.random() * Math.abs(b - a));
@@ -652,15 +656,45 @@ window.IS.Disparo = (() => {
     return true;
   });
 
-  async function enviarUm(contato) {
+  // Antes de enviar: abre a conversa aqui, põe a etiqueta escolhida e salva o contato com o nome da lista.
+  // Devolve { invalido } quando o número não tem WhatsApp; senão anota em contato.prep o que foi feito.
+  async function prepararLead(contato, cfg) {
+    const feito = [];
+    const aberto = await abrirAqui(contato);
+    if (aberto === 'invalido') return { invalido: true };
+    if (aberto !== true) { contato.prep = 'não consegui abrir a conversa para salvar/etiquetar'; return {}; }
+    await dormir(800);
+    if (cfg.prepEtiqueta) {
+      const chatId = (await loja('ativa', {}, 3000))?.dados?.chatId;
+      const r = chatId ? await loja('adicionarEtiqueta', { chatId, nome: cfg.prepEtiqueta }, 10000) : null;
+      const d = r?.dados;
+      feito.push(d?.ok ? `🏷️ ${cfg.prepEtiqueta}${d.jaEstava ? ' (já tinha)' : ''}` : `🏷️ não pus "${cfg.prepEtiqueta}"${d?.erro ? ` (${d.erro})` : ''}`);
+      await dormir(600);
+    }
+    if (cfg.prepSalvar) {
+      if (!String(contato.nome || '').trim()) feito.push('👤 sem nome na lista: não salvei');
+      else if (typeof agenteSalvarContato !== 'function') feito.push('👤 salvar contato indisponível');
+      else {
+        let c;
+        try { c = await agenteSalvarContato(contato.nome, contato.telefone); } catch (e) { c = { salvo: false, motivo: e.message }; }
+        feito.push(c?.salvo ? (c.jaEstava ? '👤 já era contato' : '👤 contato salvo') : `👤 não salvei (${c?.motivo || 'erro'})`);
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+        await dormir(1000);
+      }
+    }
+    contato.prep = feito.join(' · ');
+    return {};
+  }
+
+  async function enviarUm(contato, anteriorForcado) {
     const { texto, anexos, registro } = montarEnvio(contato);
     contato.textoEnviado = registro;
     const pedido = { text: texto, attachments: anexos, envioId: contato.envioId, gapMinMs: 1500, gapMaxMs: 4000 };
     // 1º jeito: aqui mesmo, na aba que você está usando (sem reiniciar o WhatsApp).
     // Com a aba escondida o Chrome deixa a página lenta; aí usa a janelinha de reserva.
     if (typeof window.IS?.enviarCampanhaNaAba === 'function' && !document.hidden) {
-      let anterior = null;
-      try { anterior = (await loja('ativa', {}, 3000))?.dados?.chatId || null; } catch (_) { anterior = null; }
+      let anterior = anteriorForcado || null;
+      if (!anterior) try { anterior = (await loja('ativa', {}, 3000))?.dados?.chatId || null; } catch (_) { anterior = null; }
       const aberto = await abrirAqui(contato);
       if (aberto === 'invalido') return { ok: false, error: 'número sem WhatsApp' };
       if (aberto === true) {
@@ -747,7 +781,20 @@ window.IS.Disparo = (() => {
         item.status = 'enviando';
         st.atual = item;
         render();
-        const r = await enviarUm(item);
+        let r;
+        const cfgPrep = normalizarCfg(c.cfg || {});
+        if ((cfgPrep.prepSalvar || cfgPrep.prepEtiqueta) && !item.prepFeito) {
+          // antes de enviar: põe na etiqueta e salva o contato (uma vez por lead)
+          let anterior = null;
+          try { anterior = (await loja('ativa', {}, 3000))?.dados?.chatId || null; } catch (_) { anterior = null; }
+          let p;
+          try { p = await prepararLead(item, cfgPrep); } catch (e) { p = {}; item.prep = `erro ao salvar/etiquetar: ${e.message}`; }
+          item.prepFeito = true;
+          await salvarCampanha();
+          r = p.invalido ? { ok: false, error: 'número sem WhatsApp', semWhatsapp: true } : await enviarUm(item, anterior);
+        } else {
+          r = await enviarUm(item);
+        }
         item.em = Date.now();
         if (r && r.ok) {
           item.status = 'enviado';
@@ -835,6 +882,8 @@ window.IS.Disparo = (() => {
       autoVariar: c.autoVariar !== false,
       maxPessoas: n(c.maxPessoas, 0, 100000, 0),
       tempoAuto: c.tempoAuto !== false,
+      prepSalvar: c.prepSalvar === true,
+      prepEtiqueta: String(c.prepEtiqueta || '').trim().slice(0, 80),
       trava: (() => {
         const t = c.trava || {};
         const r = {
@@ -867,9 +916,9 @@ window.IS.Disparo = (() => {
   function baixarRelatorio() {
     const c = st.campanha;
     if (!c) return;
-    const linhas = [['Nome', 'Telefone', 'Situação', 'Motivo', 'Quando', 'Mensagem enviada'].join(';')];
+    const linhas = [['Nome', 'Telefone', 'Situação', 'Motivo', 'Antes do envio', 'Quando', 'Mensagem enviada'].join(';')];
     for (const x of c.contatos) {
-      linhas.push([x.nome, telBonito(x.telefone), x.status, x.erro || '', x.em ? new Date(x.em).toLocaleString('pt-BR') : '', tirarMarcas(x.textoEnviado || '')].map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'));
+      linhas.push([x.nome, telBonito(x.telefone), x.status, x.erro || '', x.prep || '', x.em ? new Date(x.em).toLocaleString('pt-BR') : '', tirarMarcas(x.textoEnviado || '')].map(v => `"${String(v).replace(/"/g, '""')}"`).join(';'));
     }
     const blob = new Blob(['﻿' + linhas.join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a');
@@ -1111,7 +1160,21 @@ window.IS.Disparo = (() => {
       </div>
 
       <div class="dsp-sec">
-        <div class="dsp-tit"><span class="dsp-num">4</span> Proteção contra bloqueio</div>
+        <div class="dsp-tit"><span class="dsp-num">4</span> Antes de enviar <span class="dsp-mini" style="font-weight:400">(opcional · fica salvo)</span></div>
+        <label class="dsp-mini" style="display:flex;align-items:center;gap:6px;color:inherit"><input type="checkbox" data-cfg-bool="prepSalvar" ${cfg.prepSalvar ? 'checked' : ''} style="width:auto"> <span><b>👤 Salvar o contato</b> no WhatsApp com o nome da lista (quem já é contato fica como está)</span></label>
+        <label class="dsp-mini" style="display:flex;align-items:center;gap:6px;color:inherit;flex-wrap:wrap">🏷️ <b>Pôr na etiqueta</b>
+          <select data-cfg-prep-et style="flex:1;min-width:140px">
+            <option value="">(não pôr etiqueta)</option>
+            ${(st.etiquetas || []).map(e => `<option value="${esc(e.nome)}" ${agenteNormDsp(e.nome) === agenteNormDsp(cfg.prepEtiqueta) ? 'selected' : ''}>${esc(e.nome)}</option>`).join('')}
+            ${cfg.prepEtiqueta && !(st.etiquetas || []).some(e => agenteNormDsp(e.nome) === agenteNormDsp(cfg.prepEtiqueta)) ? `<option value="${esc(cfg.prepEtiqueta)}" selected>${esc(cfg.prepEtiqueta)}</option>` : ''}
+          </select></label>
+        ${st.etiquetas === undefined ? '<div class="dsp-mini">Carregando etiquetas…</div>' : ''}
+        ${cfg.prepSalvar || cfg.prepEtiqueta ? `<div class="dsp-ok">✓ Na vez de cada lead: abre a conversa${cfg.prepEtiqueta ? `, põe em <b>${esc(cfg.prepEtiqueta)}</b>` : ''}${cfg.prepSalvar ? ', salva o contato' : ''} e só depois manda a mensagem.</div>` : ''}
+        ${cfg.prepSalvar && st.contatos.length && st.contatos.some(c => !String(c.nome || '').trim()) ? `<div class="dsp-alerta">${st.contatos.filter(c => !String(c.nome || '').trim()).length} pessoa(s) da lista estão sem nome: para elas só a etiqueta (o contato não é salvo).</div>` : ''}
+      </div>
+
+      <div class="dsp-sec">
+        <div class="dsp-tit"><span class="dsp-num">5</span> Proteção contra bloqueio</div>
         <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px">
           <label class="dsp-mini" style="display:flex;align-items:flex-start;gap:6px;color:inherit"><input type="radio" name="dsp-tempo" data-tempo="auto" ${auto ? 'checked' : ''} style="width:auto;margin-top:2px"> <span><b>⏱️ Automático (recomendado)</b> — sorteia de 2 a 4,3 min entre um envio e outro (às vezes um pouco mais) e faz uma pausa de ${TEMPO_AUTO.pausaMin} a ${TEMPO_AUTO.pausaMax} min a cada ${TEMPO_AUTO.loteMin}–${TEMPO_AUTO.loteMax} envios</span></label>
           <label class="dsp-mini" style="display:flex;align-items:center;gap:6px;color:inherit;flex-wrap:wrap"><input type="radio" name="dsp-tempo" data-tempo="fixo" ${!auto ? 'checked' : ''} style="width:auto"> <b>Definir o tempo:</b> entre
@@ -1223,7 +1286,7 @@ window.IS.Disparo = (() => {
   function linhaLog(x) {
     const marca = { enviado: '✅', erro: '⚠️', pulado: '⏭️', enviando: '⏳' };
     const info = esc(x.status === 'enviado' ? (x.em ? new Date(x.em).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' }) : '') : x.erro || '');
-    const cab = `<span>${marca[x.status] || ''}</span><b>${esc(x.nome || telBonito(x.telefone))}</b>${x.repetido && x.status === 'enviado' ? `<span class="dsp-mini" title="Já tinha recebido disparo ${esc(quandoFoi(x.repetido))}">🔁 de novo</span>` : ''}<span class="dsp-mini">${info}</span>`;
+    const cab = `<span>${marca[x.status] || ''}</span><b>${esc(x.nome || telBonito(x.telefone))}</b>${x.prep ? `<span class="dsp-mini" title="Antes do envio">${esc(x.prep)}</span>` : ''}${x.repetido && x.status === 'enviado' ? `<span class="dsp-mini" title="Já tinha recebido disparo ${esc(quandoFoi(x.repetido))}">🔁 de novo</span>` : ''}<span class="dsp-mini">${info}</span>`;
     if (x.status === 'enviado' && x.textoEnviado) {
       return `<details class="dsp-enviado"><summary>${cab}</summary><div class="dsp-previa">${marcasHtml(x.textoEnviado.replace(/^\s*===\s*$/gm, '— — —'))}</div></details>`;
     }
@@ -1342,6 +1405,12 @@ window.IS.Disparo = (() => {
       st.cfg = normalizarCfg(st.cfg);
       chrome.storage.local.set({ [CHAVE_CFG]: st.cfg }).catch(() => {});
       if (window.IS.trava) window.IS.trava.cfg({ origem: 'disparo', nome: 'Disparo', cfg: st.cfg.trava });
+      return redesenhar();
+    }
+    if ('cfgPrepEt' in el.dataset) {
+      st.cfg.prepEtiqueta = el.value;
+      st.cfg = normalizarCfg(st.cfg);
+      chrome.storage.local.set({ [CHAVE_CFG]: st.cfg }).catch(() => {});
       return redesenhar();
     }
     if (el.dataset.cfgBool) {
