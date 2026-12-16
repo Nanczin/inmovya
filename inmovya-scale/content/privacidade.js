@@ -242,20 +242,29 @@
       avisar('Posição automática');
     });
   }
-  function posicaoAutomatica() {
+  // acompanha o zoom e a largura da lista na hora (sem esperar o próximo segundo)
+  let listaObservada = null, quadro = 0;
+  const reposicionar = () => { if (quadro) return; quadro = requestAnimationFrame(() => { quadro = 0; botao(); }); };
+  const obs = typeof ResizeObserver === 'function' ? new ResizeObserver(reposicionar) : null;
+  function observarLista(lista) {
+    if (!obs || lista === listaObservada) return;
+    if (listaObservada) obs.unobserve(listaObservada);
+    listaObservada = lista;
+    obs.observe(lista);
+  }
+  function posicaoAutomatica(rs) {
     const r = tituloWhatsApp();
-    if (r) return { l: r.right + 12, t: r.top + r.height / 2 - 16 };
+    // o nome "WhatsApp" tem que estar dentro da lista, no topo (não um texto da tela de carregamento)
+    if (r && r.left >= rs.left - 4 && r.right <= rs.right + 4 && r.top < rs.top + 160) return { l: r.right + 12, t: r.top + r.height / 2 - 16 };
     // sem achar o nome: guia pela caixa "Pesquisar" (o nome "WhatsApp" fica logo acima dela, alinhado à esquerda)
     const busca = document.querySelector('#side [contenteditable="true"][role="textbox"], #side input[type="text"], [aria-label*="Pesquisar" i][contenteditable], input[placeholder*="Pesquisar" i]');
     const rb = busca && busca.getBoundingClientRect();
     if (rb && rb.width) {
       const caixa = busca.closest('div[class]') || busca;
       const rc = caixa.getBoundingClientRect();
-      return { l: Math.min(rb.left, rc.left) + 112, t: Math.max(6, Math.min(rb.top, rc.top) - 52) };
+      if (rb.left >= rs.left - 4 && rb.right <= rs.right + 4) return { l: Math.min(rb.left, rc.left) + 112, t: Math.max(6, Math.min(rb.top, rc.top) - 52) };
     }
-    const lista = document.getElementById('pane-side') || document.getElementById('side');
-    const rl = lista ? lista.getBoundingClientRect() : { left: 70, top: 110 };
-    return { l: rl.left + 136, t: Math.max(8, rl.top - 140) };
+    return null;
   }
   function topo() {
     let box = document.getElementById('is-topo');
@@ -267,7 +276,14 @@
       ligarArraste(box);
     }
     if (arrastando) return box;
-    ultimaAuto = posicaoAutomatica();
+    // só aparece quando a lista de conversas já está na tela (na tela de carregamento fica escondido)
+    const lista = document.getElementById('side') || document.getElementById('pane-side');
+    const rs = lista && lista.getBoundingClientRect();
+    if (!rs || rs.width < 150 || rs.height < 150) { box.classList.remove('on'); return box; }
+    observarLista(lista);
+    const auto = posicaoAutomatica(rs);
+    if (!auto) { box.classList.remove('on'); return box; }
+    ultimaAuto = auto;
     const dx = posSalva && typeof posSalva.dx === 'number' ? posSalva.dx : 0;
     const dy = posSalva && typeof posSalva.dy === 'number' ? posSalva.dy : 0;
     prender(box, ultimaAuto.l + dx, ultimaAuto.t + dy);
@@ -308,6 +324,7 @@
   } catch (_) { /* segue */ }
 
   botao();
-  setInterval(botao, 1000); // o WhatsApp redesenha a página: garante os botões no lugar
-  window.addEventListener('resize', botao);
+  setInterval(botao, 400); // o WhatsApp redesenha a página: garante os botões no lugar
+  // zoom da página (Ctrl + / Ctrl -) muda o tamanho da janela: reposiciona logo e de novo quando o WhatsApp terminar de redesenhar
+  window.addEventListener('resize', () => { botao(); setTimeout(botao, 120); setTimeout(botao, 400); });
 })();
