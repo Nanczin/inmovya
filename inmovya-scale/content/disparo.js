@@ -27,6 +27,7 @@ window.IS.Disparo = (() => {
     maxPessoas: 0, // envia para no máximo N pessoas da lista (0 = todas)
     autoVariar: true, // cada envio sai diferente: sinônimos e pontuação sorteados
     tempoAuto: true, // tempo "humano": intervalo, tamanho do lote e pausas sorteados sozinhos
+    semIntervalo: false, // sem espera entre um contato e outro (risco alto de bloqueio)
     // Antes de enviar para cada lead: salvar o contato (com o nome da lista) e pôr numa etiqueta
     prepSalvar: false,
     prepEtiqueta: '', // nome da etiqueta do WhatsApp ('' = não põe)
@@ -99,21 +100,89 @@ window.IS.Disparo = (() => {
     return h < 12 ? 'Bom dia' : h < 18 ? 'Boa tarde' : 'Boa noite';
   };
 
-  // spintax {Oi|Olá|Oii} (aceita um dentro do outro); {{variáveis}} ficam protegidas
-  // marcar=true: o trecho sorteado fica entre \u0002 e \u0003 (para mostrar o que variou)
+  // ---------- SPINTAX AVANÇADO ----------
+  // {Oi|Olá|Oii}        sorteia uma opção (aceita um dentro do outro)
+  // {Oi|Olá||}          opção vazia = às vezes não aparece nada
+  // {Oi::3|Olá}         peso: "Oi" sai 3x mais que "Olá"
+  // {?texto}            aparece em metade dos envios
+  // {~frase A|frase B}  todas, em ordem embaralhada (separadas por espaço)
+  // {+a|b|c}            todas, embaralhadas, em forma de lista: "b, c e a"
+  // {2:a|b|c|d}         escolhe 2 diferentes, em lista: "d e a"
+  // {@ola=Oi|Olá} ... {@ola}   sorteia uma vez e repete a MESMA escolha onde aparecer {@ola}
+  // {{variáveis}} ficam protegidas. marcar=true: o sorteado fica entre \u0002 e \u0003 (para a prévia)
+  const SPIN_MODELOS = [
+    ['{Oi|Olá|Oii}', 'sorteia uma opção'],
+    ['{Oi::3|Olá}', 'peso: "Oi" sai 3 vezes mais que "Olá"'],
+    ['{ 😊| 🙂|}', 'opção vazia: às vezes não aparece nada'],
+    ['{?Tudo bem? }', 'aparece em metade dos envios'],
+    ['{~Frase A.|Frase B.|Frase C.}', 'todas as frases, em ordem diferente para cada um'],
+    ['{+lazer completo|metrô perto|varanda gourmet}', 'todas, embaralhadas em lista: "metrô perto, varanda gourmet e lazer completo"'],
+    ['{2:lazer completo|metrô perto|varanda|vaga}', 'escolhe 2 diferentes, em lista'],
+    ['{@ola=Oi|Olá}', 'sorteia uma vez e guarda...'],
+    ['{@ola}', '...e repete a mesma escolha onde aparecer'],
+  ];
+  const embaralhar = arr => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
+  const emLista = arr => (arr.length <= 1 ? arr.join('') : `${arr.slice(0, -1).join(', ')} e ${arr[arr.length - 1]}`);
+  function opcoesComPeso(dentro) {
+    return dentro.split('|').map(o => {
+      const m = o.match(/^([\s\S]*?)::(\d{1,3})$/);
+      return m ? { t: m[1], p: Math.max(0, Number(m[2])) } : { t: o, p: 1 };
+    });
+  }
+  function sortearPeso(ops) {
+    const total = ops.reduce((x, o) => x + o.p, 0);
+    if (total <= 0) return ops[0]?.t ?? '';
+    let r = Math.random() * total;
+    for (const o of ops) { if ((r -= o.p) < 0) return o.t; }
+    return ops[ops.length - 1].t;
+  }
+  function resolverGrupo(dentro, memo) {
+    let m;
+    if ((m = dentro.match(/^@([\wÀ-ÿ]+)=([\s\S]*)$/))) { const v = sortearPeso(opcoesComPeso(m[2])); memo[m[1].toLowerCase()] = v; return { v, variou: true }; }
+    if ((m = dentro.match(/^@([\wÀ-ÿ]+)$/))) return { v: memo[m[1].toLowerCase()] ?? '', variou: false };
+    if (dentro.startsWith('?')) { const sim = Math.random() < 0.5; return { v: sim ? dentro.slice(1) : '', variou: true }; }
+    if (dentro.startsWith('~')) return { v: embaralhar(dentro.slice(1).split('|').map(x => x.trim()).filter(Boolean)).join(' '), variou: true };
+    if (dentro.startsWith('+')) return { v: emLista(embaralhar(dentro.slice(1).split('|').map(x => x.trim()).filter(Boolean))), variou: true };
+    if ((m = dentro.match(/^(\d{1,2}):(?!\d)([\s\S]*)$/))) {
+      const itens = m[2].split('|').map(x => x.trim()).filter(Boolean);
+      return { v: emLista(embaralhar(itens).slice(0, Math.min(itens.length, Number(m[1]) || 1))), variou: true };
+    }
+    const ops = opcoesComPeso(dentro);
+    return { v: sortearPeso(ops), variou: ops.length > 1 };
+  }
   function spin(texto, marcar = false) {
     const vars = [];
     let t = String(texto || '').replace(/\{\{[^{}]*\}\}/g, m => `\u0000${vars.push(m) - 1}\u0000`);
-    for (let i = 0; i < 20; i++) {
+    const memo = {};
+    // as definições {@x=...} são resolvidas antes das repetições {@x}, na ordem em que aparecem
+    for (let i = 0; i < 30; i++) {
       const antes = t;
-      t = t.replace(/\{([^{}]*)\}/g, (_, dentro) => {
-        const op = dentro.split('|');
-        const escolhido = op[Math.floor(Math.random() * op.length)];
-        return marcar && op.length > 1 ? `\u0002${escolhido.replace(/[\u0002\u0003]/g, '')}\u0003` : escolhido;
+      t = t.replace(/\{([^{}]*)\}/g, (inteiro, dentro) => {
+        if (/^@[\wÀ-ÿ]+$/.test(dentro) && !(dentro.slice(1).toLowerCase() in memo)) return inteiro; // espera a definição
+        const { v, variou } = resolverGrupo(dentro, memo);
+        return marcar && variou ? `\u0002${v.replace(/[\u0002\u0003]/g, '')}\u0003` : v;
       });
       if (t === antes) break;
     }
-    return t.replace(/\u0000(\d+)\u0000/g, (_, i) => vars[+i]);
+    t = t.replace(/\{@[\wÀ-ÿ]+\}/g, ''); // repetição sem definição: some
+    return t.replace(/\u0000(\d+)\u0000/g, (_, i) => vars[+i])
+      .replace(/\u0002\u0003/g, '')
+      .replace(/[ \t]{2,}/g, ' ') // opção vazia não deixa espaço duplo
+      .replace(/ +([,.!?])/g, '$1');
+  }
+  // erros comuns de escrita do spintax (para avisar antes de enviar)
+  function problemasSpintax(texto) {
+    const t = String(texto || '').replace(/\{\{[^{}]*\}\}/g, '');
+    let nivel = 0;
+    for (const ch of t) {
+      if (ch === '{') nivel++;
+      else if (ch === '}') { nivel--; if (nivel < 0) return 'tem uma } sobrando (fechou sem abrir)'; }
+    }
+    if (nivel > 0) return `tem ${nivel} { sem fechar`;
+    const defs = new Set((t.match(/\{@([\wÀ-ÿ]+)=/g) || []).map(x => x.slice(2, -1).toLowerCase()));
+    const sem = (t.match(/\{@([\wÀ-ÿ]+)\}/g) || []).map(x => x.slice(2, -1)).filter(x => !defs.has(x.toLowerCase()));
+    if (sem.length) return `{@${sem[0]}} é usado mas não foi definido (escreva antes {@${sem[0]}=opção 1|opção 2})`;
+    return '';
   }
   // ---------- gerador automático de variações (sinônimos em português) ----------
   // cada grupo: palavras/expressões que podem trocar de lugar sem mudar o sentido
@@ -164,6 +233,22 @@ window.IS.Disparo = (() => {
     ['muito', 'bastante'],
     ['porque', 'pois'],
     ['então', 'aí'],
+    ['empreendimento', 'projeto'],
+    ['rentabilidade', 'retorno'],
+    ['valorização', 'potencial de valorização'],
+    ['perto', 'próximo'],
+    ['dá uma olhada', 'veja', 'confere'],
+    ['me conta', 'me diz'],
+    ['novidade', 'notícia'],
+    ['vale a pena', 'compensa'],
+    ['consegue', 'pode'],
+    ['seria ótimo', 'seria muito bom'],
+    ['agendar', 'marcar'],
+    ['horário', 'momento'],
+    ['rápido', 'breve'],
+    ['tem interesse', 'faz sentido para você'],
+    ['passando para', 'vim'],
+    ['com certeza', 'certamente'],
   ];
   const semAcento = t => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
   const LETRA = 'A-Za-zÀ-ÖØ-öø-ÿ';
@@ -205,13 +290,27 @@ window.IS.Disparo = (() => {
   }
 
   function combinacoes(texto) {
+    const fat = n => { let r = 1; for (let i = 2; i <= n; i++) r *= i; return r; };
     let total = 1;
-    const t = String(texto || '').replace(/\{\{[^{}]*\}\}/g, '');
-    const re = /\{([^{}]*)\}/g;
-    let m;
-    while ((m = re.exec(t))) total *= Math.max(1, m[1].split('|').length);
-    return total;
+    let t = String(texto || '').replace(/\{\{[^{}]*\}\}/g, '');
+    for (let i = 0; i < 30; i++) {
+      const antes = t;
+      t = t.replace(/\{([^{}]*)\}/g, (_, d) => {
+        let n = 1, m;
+        if (/^@[\wÀ-ÿ]+$/.test(d)) n = 1;
+        else if ((m = d.match(/^@[\wÀ-ÿ]+=([\s\S]*)$/))) n = m[1].split('|').length;
+        else if (d.startsWith('?')) n = 2;
+        else if (d.startsWith('~') || d.startsWith('+')) n = fat(d.slice(1).split('|').filter(x => x.trim()).length);
+        else if ((m = d.match(/^(\d{1,2}):(?!\d)([\s\S]*)$/))) { const k = m[2].split('|').filter(x => x.trim()).length; const q = Math.min(k, Number(m[1]) || 1); n = fat(k) / fat(k - q); }
+        else n = d.split('|').length;
+        total *= Math.max(1, n);
+        return 'x';
+      });
+      if (t === antes) break;
+    }
+    return Math.min(total, 1e15);
   }
+  const hashTexto = t => { let h = 5381; const x = String(t || '').replace(/\s+/g, ' ').trim().toLowerCase(); for (let i = 0; i < x.length; i++) h = ((h << 5) + h + x.charCodeAt(i)) | 0; return h; };
   const tirarMarcas = t => String(t || '').replace(/[\u0002\u0003]/g, '');
   const marcasHtml = t => esc(t).replace(/\u0002/g, '<mark>').replace(/\u0003/g, '</mark>');
   function montarTexto(modelo, contato, auto = false, marcar = false) {
@@ -519,7 +618,12 @@ window.IS.Disparo = (() => {
   function montarEnvio(contato) {
     const partes = String(st.campanha.mensagem || '');
     const auto = !!st.campanha.cfg?.autoVariar;
-    const marcado = montarTexto(partes, contato, auto, true);
+    // nunca o mesmo texto para duas pessoas desta lista (sorteia de novo até 15 vezes)
+    const usados = (st.campanha.textosUsados ||= []);
+    let marcado = montarTexto(partes, contato, auto, true);
+    for (let i = 0; i < 15 && usados.includes(hashTexto(tirarMarcas(marcado))); i++) marcado = montarTexto(partes, contato, auto, true);
+    usados.push(hashTexto(tirarMarcas(marcado)));
+    if (usados.length > 2000) usados.splice(0, usados.length - 2000);
     const texto = tirarMarcas(marcado);
     const nPartes = texto.split(/^\s*===\s*$/m).length;
     const anexos = (st.anexos || []).map(a => ({
@@ -813,7 +917,7 @@ window.IS.Disparo = (() => {
         st.atual = null;
         await salvarCampanha();
         render();
-        if (c.status === 'rodando' && c.contatos.some(x => x.status === 'pendente')) {
+        if (c.status === 'rodando' && c.contatos.some(x => x.status === 'pendente') && !cfg.semIntervalo) {
           const fator = st.fatorTrava || 1;
           await esperar(proximoIntervalo(cfg) * 1000 * fator, fator > 1 ? 'Próximo envio em (🟡 poucas respostas: intervalo dobrado)' : 'Próximo envio em');
         }
@@ -833,6 +937,7 @@ window.IS.Disparo = (() => {
 
   // segundos até o próximo envio
   function proximoIntervalo(cfg) {
+    if (cfg.semIntervalo) return 0;
     if (!cfg.tempoAuto) return sorteio(cfg.intervaloMin, cfg.intervaloMax);
     let s = sorteio(TEMPO_AUTO.min, TEMPO_AUTO.max);
     if (Math.random() < 0.12) s += sorteio(60, 240); // de vez em quando "se distrai" um pouco mais
@@ -842,6 +947,7 @@ window.IS.Disparo = (() => {
   async function iniciar() {
     if (!st.contatos.length) { st.erro = 'Monte a lista primeiro (etiqueta ou planilha).'; return render(); }
     if (!st.mensagem.trim() && !st.anexos.length) { st.erro = 'Escreva a mensagem ou anexe um arquivo.'; return render(); }
+    { const p = problemasSpintax(st.mensagem + ' ' + st.anexos.map(a => a.legendaTexto || '').join(' ')); if (p) { st.erro = `Spintax com erro: ${p}.`; return render(); } }
     st.hist = await historico();
     const repetidos = jaReceberam();
     if (repetidos.length && !st.repetir) { st.erro = `${repetidos.length} pessoa(s) da lista já receberam disparo. Escolha lá em cima se quer enviar de novo ou pular.`; return render(); }
@@ -881,7 +987,8 @@ window.IS.Disparo = (() => {
       evitarDias: n(c.evitarDias, 0, 90, CFG_PADRAO.evitarDias),
       autoVariar: c.autoVariar !== false,
       maxPessoas: n(c.maxPessoas, 0, 100000, 0),
-      tempoAuto: c.tempoAuto !== false,
+      tempoAuto: c.semIntervalo === true ? false : c.tempoAuto !== false,
+      semIntervalo: c.semIntervalo === true,
       prepSalvar: c.prepSalvar === true,
       prepEtiqueta: String(c.prepEtiqueta || '').trim().slice(0, 80),
       trava: (() => {
@@ -1067,8 +1174,9 @@ window.IS.Disparo = (() => {
     const cfg = st.cfg;
     const comb = combinacoes(st.mensagem);
     const partes = st.mensagem.trim() ? st.mensagem.split(/^\s*===\s*$/m).length : 0;
-    const auto = cfg.tempoAuto !== false;
-    const medioSeg = auto ? (TEMPO_AUTO.min + TEMPO_AUTO.max) / 2 + 0.12 * 150 : (cfg.intervaloMin + cfg.intervaloMax) / 2;
+    const zero = cfg.semIntervalo === true;
+    const auto = !zero && cfg.tempoAuto !== false;
+    const medioSeg = zero ? 15 : auto ? (TEMPO_AUTO.min + TEMPO_AUTO.max) / 2 + 0.12 * 150 : (cfg.intervaloMin + cfg.intervaloMax) / 2;
     const loteMedio = auto ? (TEMPO_AUTO.loteMin + TEMPO_AUTO.loteMax) / 2 : cfg.lote;
     const pausaMedia = auto ? (TEMPO_AUTO.pausaMin + TEMPO_AUTO.pausaMax) / 2 : cfg.pausaLote;
     const qtd = cfg.maxPessoas > 0 ? Math.min(cfg.maxPessoas, st.contatos.length) : st.contatos.length;
@@ -1130,6 +1238,13 @@ window.IS.Disparo = (() => {
         <div class="dsp-mini">{{nome}} = primeiro nome · {{saudacao}} = Bom dia/Boa tarde/Boa noite · {Oi|Olá} = cada um recebe uma opção · uma linha só com === separa em várias mensagens</div>
         <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center"><span class="dsp-mini">Inserir:</span>${[...VARIAVEIS_FIXAS, ...variaveisDaLista()].map(k => `<button type="button" class="dsp-var" data-inserir-var="${esc(k)}">{{${esc(k)}}}</button>`).join('')}</div>
         ${(() => { const d = variaveisDesconhecidas(st.mensagem + ' ' + st.anexos.map(a => a.legendaTexto || '').join(' ')); return d.length ? `<div class="dsp-alerta">A lista não tem ${d.map(k => `<code>{{${esc(k)}}}</code>`).join(', ')}: vai sair em branco. Confira o nome da coluna.</div>` : ''; })()}
+        ${(() => { const p = problemasSpintax(st.mensagem); return p ? `<div class="dsp-alerta">⚠️ Spintax com erro: ${esc(p)}. Corrija antes de enviar.</div>` : ''; })()}
+        <details class="dsp-mini" style="color:inherit"><summary style="cursor:pointer"><b>🧩 Spintax avançado</b> — como usar (toque para inserir)</summary>
+          <div style="display:flex;flex-direction:column;gap:4px;margin-top:6px">
+            ${SPIN_MODELOS.map(([cod, expl]) => `<div style="display:flex;gap:6px;align-items:flex-start"><button type="button" class="dsp-var" data-inserir-spin="${esc(cod)}" style="white-space:nowrap">${esc(cod)}</button><span>${esc(expl)}</span></div>`).join('')}
+            <div>Ninguém da mesma lista recebe exatamente o mesmo texto: se sortear igual, sorteia de novo.</div>
+          </div>
+        </details>
         <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center">
           <button type="button" class="dsp-btn dsp-sec2" data-gerar-spin title="Coloca opções {a|b|c} nas palavras que têm sinônimo">✨ Gerar variações (spintax)</button>
           ${st.textoAntesSpin != null ? '<button type="button" class="dsp-btn dsp-sec2" data-desfazer-spin>↩ Desfazer</button>' : ''}
@@ -1177,11 +1292,13 @@ window.IS.Disparo = (() => {
         <div class="dsp-tit"><span class="dsp-num">5</span> Proteção contra bloqueio</div>
         <div style="display:flex;flex-direction:column;gap:6px;margin-bottom:6px">
           <label class="dsp-mini" style="display:flex;align-items:flex-start;gap:6px;color:inherit"><input type="radio" name="dsp-tempo" data-tempo="auto" ${auto ? 'checked' : ''} style="width:auto;margin-top:2px"> <span><b>⏱️ Automático (recomendado)</b> — sorteia de 2 a 4,3 min entre um envio e outro (às vezes um pouco mais) e faz uma pausa de ${TEMPO_AUTO.pausaMin} a ${TEMPO_AUTO.pausaMax} min a cada ${TEMPO_AUTO.loteMin}–${TEMPO_AUTO.loteMax} envios</span></label>
-          <label class="dsp-mini" style="display:flex;align-items:center;gap:6px;color:inherit;flex-wrap:wrap"><input type="radio" name="dsp-tempo" data-tempo="fixo" ${!auto ? 'checked' : ''} style="width:auto"> <b>Definir o tempo:</b> entre
-            <input type="number" min="2" step="0.5" data-cfg-min="intervaloMin" value="${Math.round(cfg.intervaloMin / 6) / 10}" style="width:64px" ${auto ? 'disabled' : ''}> e
-            <input type="number" min="2" step="0.5" data-cfg-min="intervaloMax" value="${Math.round(cfg.intervaloMax / 6) / 10}" style="width:64px" ${auto ? 'disabled' : ''}> minutos</label>
+          <label class="dsp-mini" style="display:flex;align-items:center;gap:6px;color:inherit;flex-wrap:wrap"><input type="radio" name="dsp-tempo" data-tempo="fixo" ${!auto && !zero ? 'checked' : ''} style="width:auto"> <b>Definir o tempo:</b> entre
+            <input type="number" min="2" step="0.5" data-cfg-min="intervaloMin" value="${Math.round(cfg.intervaloMin / 6) / 10}" style="width:64px" ${auto || zero ? 'disabled' : ''}> e
+            <input type="number" min="2" step="0.5" data-cfg-min="intervaloMax" value="${Math.round(cfg.intervaloMax / 6) / 10}" style="width:64px" ${auto || zero ? 'disabled' : ''}> minutos</label>
+          <label class="dsp-mini" style="display:flex;align-items:flex-start;gap:6px;color:inherit"><input type="radio" name="dsp-tempo" data-tempo="zero" ${zero ? 'checked' : ''} style="width:auto;margin-top:2px"> <span><b>🚀 Sem intervalo</b> — manda um atrás do outro, sem esperar</span></label>
         </div>
-        ${auto ? '' : `<div class="dsp-mini">Os dois números iguais = tempo exato. Mínimo de 2 min para não arriscar bloqueio.</div>`}
+        ${zero ? `<div class="dsp-alerta">⚠️ <b>Risco alto de bloqueio do número.</b> Sem intervalo, o WhatsApp percebe envio em massa muito rápido, principalmente para quem não tem seu contato. Use para listas pequenas ou de clientes que já falam com você. Se quiser um respiro, coloque uma pausa a cada X envios logo abaixo.</div>`
+          : auto ? '' : `<div class="dsp-mini">Os dois números iguais = tempo exato. Mínimo de 2 min para não arriscar bloqueio.</div>`}
         <div class="dsp-grade">
           ${auto ? '' : `<label>Pausar a cada (envios, 0 = sem pausa)<input type="number" min="0" data-cfg="lote" value="${cfg.lote}"></label>
           <label>Pausa de (minutos)<input type="number" min="1" data-cfg="pausaLote" value="${cfg.pausaLote}"></label>`}
@@ -1392,6 +1509,8 @@ window.IS.Disparo = (() => {
     if (el.dataset.repetir) { st.repetir = el.dataset.repetir; st.erro = ''; return redesenhar(); }
     if (el.dataset.tempo) {
       st.cfg.tempoAuto = el.dataset.tempo === 'auto';
+      st.cfg.semIntervalo = el.dataset.tempo === 'zero';
+      if (st.cfg.semIntervalo && !(Number(st.cfg.lote) > 0)) { st.cfg.lote = 0; }
       st.cfg = normalizarCfg(st.cfg);
       chrome.storage.local.set({ [CHAVE_CFG]: st.cfg }).catch(() => {});
       return redesenhar();
@@ -1437,6 +1556,17 @@ window.IS.Disparo = (() => {
     if ('atualizarEt' in d) { st.etiquetas = undefined; redesenhar(); return listarEtiquetas(); }
     if ('carregarEt' in d) return carregarDasEtiquetas();
     if ('carregarPl' in d) return carregarDaPlanilha();
+    if (d.inserirSpin) {
+      const ta = document.getElementById('is-dsp')?.querySelector('#dsp-msg');
+      const tag = d.inserirSpin;
+      if (ta) {
+        const ini = ta.selectionStart ?? st.mensagem.length;
+        const fim = ta.selectionEnd ?? ini;
+        st.mensagem = st.mensagem.slice(0, ini) + tag + st.mensagem.slice(fim);
+      } else st.mensagem += tag;
+      st.previa = '';
+      return redesenhar();
+    }
     if (d.inserirVar) {
       const ta = document.getElementById('is-dsp')?.querySelector('#dsp-msg');
       const tag = `{{${d.inserirVar}}}`;
@@ -1524,7 +1654,7 @@ window.IS.Disparo = (() => {
     setInterval(botao, 5000); // o WhatsApp às vezes refaz o <body>
   }
 
-  return { iniciar: iniciarModulo, _st: st, _lerTabela: lerTabela, _analisarTabela: analisarTabela, _montarTexto: montarTexto, _combinacoes: combinacoes, _telInternacional: telInternacional };
+  return { iniciar: iniciarModulo, _st: st, _htmlNovo: () => htmlNovo(), _lerTabela: lerTabela, _analisarTabela: analisarTabela, _montarTexto: montarTexto, _combinacoes: combinacoes, _telInternacional: telInternacional };
 })();
 
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', () => window.IS.Disparo.iniciar());
