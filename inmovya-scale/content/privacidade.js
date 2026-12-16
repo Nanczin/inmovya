@@ -182,10 +182,28 @@
   }
   // caixinha ao lado do nome "WhatsApp": olho da privacidade + botão do Disparo
   // posição escolhida arrastando (fica lembrada)
-  const CHAVE_POS = 'privTopoPos';
+  // A posição arrastada é guardada RELATIVA ao nome "WhatsApp" (não em pixels da tela),
+  // e os botões nunca saem do topo da lista de conversas (nem vão para cima da conversa).
+  const CHAVE_POS = 'privTopoRel';
   let posSalva = null;
-  try { chrome.storage.local.get(CHAVE_POS, r => { posSalva = r && r[CHAVE_POS] ? r[CHAVE_POS] : null; }); } catch (_) { /* segue */ }
+  try {
+    chrome.storage.local.remove('privTopoPos'); // posição antiga em pixels da tela: descartada
+    chrome.storage.local.get(CHAVE_POS, r => { posSalva = r && r[CHAVE_POS] ? r[CHAVE_POS] : null; });
+  } catch (_) { /* segue */ }
   let arrastando = false;
+  let ultimaAuto = { l: 0, t: 0 };
+  function limitesDoTopo(box) {
+    const lista = document.getElementById('side') || document.getElementById('pane-side');
+    const rl = lista ? lista.getBoundingClientRect() : { left: 0, right: window.innerWidth * 0.4 };
+    const larg = box.getBoundingClientRect().width || 76;
+    // reserva os últimos 110 px do topo da lista para os ícones do WhatsApp (⋮ e nova conversa)
+    return { minL: rl.left + 4, maxL: Math.max(rl.left + 4, rl.right - 110 - larg), minT: 4, maxT: 120 };
+  }
+  function prender(box, l, t) {
+    const lim = limitesDoTopo(box);
+    box.style.left = `${Math.round(Math.min(lim.maxL, Math.max(lim.minL, l)))}px`;
+    box.style.top = `${Math.round(Math.min(lim.maxT, Math.max(lim.minT, t)))}px`;
+  }
   function ligarArraste(box) {
     let ini = null;
     box.addEventListener('pointerdown', e => {
@@ -196,19 +214,19 @@
     window.addEventListener('pointermove', e => {
       if (!ini) return;
       const dx = e.clientX - ini.x, dy = e.clientY - ini.y;
-      if (!ini.moveu && Math.abs(dx) + Math.abs(dy) < 5) return;
+      // só conta como arraste se mexer de verdade (um clique com a mão tremendo não move nada)
+      if (!ini.moveu && Math.abs(dx) + Math.abs(dy) < 14) return;
       ini.moveu = true;
       arrastando = true;
-      box.style.left = `${Math.round(Math.min(window.innerWidth - 40, Math.max(0, ini.l + dx)))}px`;
-      box.style.top = `${Math.round(Math.min(window.innerHeight - 40, Math.max(0, ini.t + dy)))}px`;
+      prender(box, ini.l + dx, ini.t + dy);
       box.style.cursor = 'grabbing';
     });
     window.addEventListener('pointerup', () => {
       if (!ini) return;
       if (ini.moveu) {
-        posSalva = { x: parseFloat(box.style.left), y: parseFloat(box.style.top) };
+        posSalva = { dx: parseFloat(box.style.left) - ultimaAuto.l, dy: parseFloat(box.style.top) - ultimaAuto.t };
         try { chrome.storage.local.set({ [CHAVE_POS]: posSalva }); } catch (_) { /* segue */ }
-        avisar('Posição salva');
+        avisar('Posição salva (duplo clique volta ao lugar padrão)');
         // o clique que termina o arraste não liga/desliga nada
         setTimeout(() => { arrastando = false; }, 50);
       }
@@ -224,52 +242,35 @@
       avisar('Posição automática');
     });
   }
+  function posicaoAutomatica() {
+    const r = tituloWhatsApp();
+    if (r) return { l: r.right + 12, t: r.top + r.height / 2 - 16 };
+    // sem achar o nome: guia pela caixa "Pesquisar" (o nome "WhatsApp" fica logo acima dela, alinhado à esquerda)
+    const busca = document.querySelector('#side [contenteditable="true"][role="textbox"], #side input[type="text"], [aria-label*="Pesquisar" i][contenteditable], input[placeholder*="Pesquisar" i]');
+    const rb = busca && busca.getBoundingClientRect();
+    if (rb && rb.width) {
+      const caixa = busca.closest('div[class]') || busca;
+      const rc = caixa.getBoundingClientRect();
+      return { l: Math.min(rb.left, rc.left) + 112, t: Math.max(6, Math.min(rb.top, rc.top) - 52) };
+    }
+    const lista = document.getElementById('pane-side') || document.getElementById('side');
+    const rl = lista ? lista.getBoundingClientRect() : { left: 70, top: 110 };
+    return { l: rl.left + 136, t: Math.max(8, rl.top - 140) };
+  }
   function topo() {
     let box = document.getElementById('is-topo');
     if (!box) {
       box = document.createElement('div');
       box.id = 'is-topo';
-      box.title = 'Arraste para mudar de lugar';
+      box.title = 'Arraste para mudar de lugar (duplo clique volta ao padrão)';
       document.body.appendChild(box);
       ligarArraste(box);
     }
     if (arrastando) return box;
-    if (posSalva) {
-      box.style.left = `${Math.round(Math.min(window.innerWidth - 80, Math.max(0, posSalva.x)))}px`;
-      box.style.top = `${Math.round(Math.min(window.innerHeight - 40, Math.max(0, posSalva.y)))}px`;
-      box.classList.add('on');
-      return box;
-    }
-    const r = tituloWhatsApp();
-    if (r) {
-      box.style.left = `${Math.round(r.right + 12)}px`;
-      box.style.top = `${Math.round(r.top + r.height / 2 - 16)}px`;
-    } else {
-      // sem achar o nome: guia pela caixa "Pesquisar" (o nome "WhatsApp" fica logo acima dela, alinhado à esquerda)
-      const busca = document.querySelector('#side [contenteditable="true"][role="textbox"], #side input[type="text"], [aria-label*="Pesquisar" i][contenteditable], input[placeholder*="Pesquisar" i]');
-      const rb = busca && busca.getBoundingClientRect();
-      if (rb && rb.width) {
-        const caixa = busca.closest('div[class]') || busca;
-        const rc = caixa.getBoundingClientRect();
-        box.style.left = `${Math.round(Math.min(rb.left, rc.left) + 112)}px`;
-        box.style.top = `${Math.round(Math.max(6, Math.min(rb.top, rc.top) - 52))}px`;
-      } else {
-        const lista = document.getElementById('pane-side') || document.getElementById('side');
-        const rl = lista ? lista.getBoundingClientRect() : { left: 70, top: 110 };
-        box.style.left = `${Math.round(rl.left + 136)}px`;
-        box.style.top = `${Math.round(Math.max(8, rl.top - 140))}px`;
-      }
-    }
-    // nunca encostar nos ícones do WhatsApp (⋮ e nova conversa): reserva os últimos 110 px do topo da lista
-    {
-      const lista = document.getElementById('pane-side') || document.getElementById('side');
-      if (lista) {
-        const rl = lista.getBoundingClientRect();
-        const larg = box.getBoundingClientRect().width || 76;
-        const max = rl.right - 110 - larg;
-        if (parseFloat(box.style.left) > max) box.style.left = `${Math.round(Math.max(rl.left + 8, max))}px`;
-      }
-    }
+    ultimaAuto = posicaoAutomatica();
+    const dx = posSalva && typeof posSalva.dx === 'number' ? posSalva.dx : 0;
+    const dy = posSalva && typeof posSalva.dy === 'number' ? posSalva.dy : 0;
+    prender(box, ultimaAuto.l + dx, ultimaAuto.t + dy);
     box.classList.add('on');
     return box;
   }
