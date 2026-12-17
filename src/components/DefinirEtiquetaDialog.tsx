@@ -12,7 +12,9 @@ import { supabase } from "@/integrations/supabase/client";
 import { checarExtensao, extensaoAtualizada } from "@/lib/esteiras";
 import { FotoLead } from "@/components/FotoLead";
 
-export type LeadMini = { id: string; nome: string; telefone?: string | null; tags?: string[] | null };
+export type LeadMini = { id: string; nome: string; telefone?: string | null; tags?: string[] | null; naEsteira?: boolean };
+// decidir antes do fim tira o lead da esteira na hora (não recebe mais nada dela)
+const SAIR_DA_ESTEIRA = { esteira_id: null, esteira_passo: 0, esteira_proximo: null };
 
 const ETIQUETAS_DE_ETAPA = ["20%", "50%", "70%", "Fechado", "Lead", "Nutrição"];
 type Opcao = { etiqueta: string; titulo: string; desc: string; status: string; tirarTags: string[]; porTags: string[] };
@@ -128,7 +130,7 @@ export function DefinirEtiquetaDialog({
       const tirar = new Set(op.tirarTags.map(norm));
       const atuais = (l.tags || []).filter((t) => !tirar.has(norm(t)));
       const tags = Array.from(new Set([...atuais, ...op.porTags.filter((t) => !atuais.some((a) => norm(a) === norm(t)))]));
-      const { error } = await supabase.from("leads").update({ status: op.status, tags }).eq("id", l.id);
+      const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: op.status, tags } as any).eq("id", l.id);
       if (error) throw error;
       await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → ${op.titulo}`, description: "Decisão do Estevão ao terminar a esteira.", author: "Inmovya" } as any);
       if (!temScale || !l.telefone) return "semWA";
@@ -143,7 +145,7 @@ export function DefinirEtiquetaDialog({
       const tirar = new Set(["disparo", "nutrição", "nutricao"].map(norm));
       const tags = Array.from(new Set([...(l.tags || []).filter((t) => !tirar.has(norm(t))), nome]));
       // sai da Lista fria: fica sem etapa, só com a etiqueta escolhida (que vira tag)
-      const { error } = await supabase.from("leads").update({ status: "Nenhuma", tags }).eq("id", l.id);
+      const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: "Nenhuma", tags } as any).eq("id", l.id);
       if (error) throw error;
       await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → etiqueta ${nome}`, description: "Decisão do Estevão ao terminar a esteira.", author: "Inmovya" } as any);
       if (!temScale || !l.telefone) return "semWA";
@@ -176,7 +178,9 @@ export function DefinirEtiquetaDialog({
             {!varios && alvo[0] && <FotoLead leadId={alvo[0].id} nome={alvo[0].nome} tamanho={40} />}
             <div className="min-w-0">
               <DialogTitle className="truncate">{varios ? `${alvo.length} leads` : alvo[0]?.nome}</DialogTitle>
-              <DialogDescription>Terminou a esteira. O que fazer com {varios ? "eles" : "ele"}?</DialogDescription>
+              <DialogDescription>
+                {alvo.some((l) => l.naEsteira) ? "Está no fim da esteira (sai dela ao decidir)." : "Terminou a esteira."} O que fazer com {varios ? "eles" : "ele"}?
+              </DialogDescription>
             </div>
           </div>
         </DialogHeader>
