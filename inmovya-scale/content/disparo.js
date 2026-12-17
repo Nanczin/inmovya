@@ -790,7 +790,51 @@ window.IS.Disparo = (() => {
     return {};
   }
 
-  async function enviarUm(contato, anteriorForcado) {
+  // ---------- Fila única do WhatsApp (com a esteira e o 1º contato) ----------
+  const pedirBg = (m) => new Promise(res => {
+    try { chrome.runtime.sendMessage(m, r => res(chrome.runtime.lastError ? null : r)); } catch (_) { res(null); }
+  });
+  const textoFila = f => {
+    if (!f) return '';
+    const agora = f.agora ? `${f.agora.quem} está usando o WhatsApp agora` : 'o WhatsApp está terminando outra tarefa';
+    const outros = (f.esperando || []).filter(x => x.quem !== 'Disparo').map(x => `${x.quem}${x.n > 1 ? ` (${x.n})` : ''}`);
+    return `⏳ Na fila: ${agora}.${outros.length ? ` Também esperando: ${outros.join(', ')}.` : ''} O Disparo segue sozinho quando for a vez dele.`;
+  };
+  let senhaAtual = null, vigiaSenha = null;
+  // pega a vez; devolve false se você pausou enquanto esperava
+  async function pegarVez() {
+    const r = await pedirBg({ action: 'fila_entrar', quem: 'Disparo' });
+    if (!r?.senha) return true; // extensão antiga/sem resposta: segue como antes
+    senhaAtual = r.senha;
+    let mostrando = false;
+    for (;;) {
+      if (!st.campanha || st.campanha.status !== 'rodando') { await soltarVez(); return false; }
+      const v = await pedirBg({ action: 'fila_vez', senha: senhaAtual });
+      if (!v || v.estado === 'vez') break;
+      if (v.estado === 'perdida' || v.estado === 'fim') { // perdeu a senha (Chrome reiniciou a extensão): pega outra
+        const n = await pedirBg({ action: 'fila_entrar', quem: 'Disparo' });
+        senhaAtual = n?.senha || null;
+        if (!senhaAtual) break;
+      }
+      const txt = textoFila(v.fila);
+      if (txt !== st.espera) { st.espera = txt; st.proximoEm = 0; mostrando = true; render(); }
+      await dormir(1500);
+    }
+    if (mostrando) { st.espera = ''; render(); }
+    // enquanto o Disparo usa o WhatsApp, avisa a fila que continua vivo
+    clearInterval(vigiaSenha);
+    vigiaSenha = setInterval(() => { if (senhaAtual) pedirBg({ action: 'fila_vez', senha: senhaAtual }); }, 10000);
+    return true;
+  }
+  async function soltarVez() {
+    clearInterval(vigiaSenha);
+    vigiaSenha = null;
+    const s = senhaAtual;
+    senhaAtual = null;
+    if (s) await pedirBg({ action: 'fila_sair', senha: s });
+  }
+
+  async function enviarUm(contato, anteriorForcado, antesDaReserva) {
     const { texto, anexos, registro } = montarEnvio(contato);
     contato.textoEnviado = registro;
     const pedido = { text: texto, attachments: anexos, envioId: contato.envioId, gapMinMs: 1500, gapMaxMs: 4000 };
@@ -809,7 +853,8 @@ window.IS.Disparo = (() => {
         return r || { ok: false, error: 'sem resposta' };
       }
     }
-    // reserva: janelinha de envio (só quando não deu para abrir a conversa aqui)
+    // reserva: janelinha de envio (só quando não deu para abrir a conversa aqui). Ela entra na fila: solta a vez antes.
+    if (antesDaReserva) await antesDaReserva();
     return new Promise(resolve => {
       try {
         chrome.runtime.sendMessage(
@@ -882,10 +927,13 @@ window.IS.Disparo = (() => {
           continue;
         }
         st.fatorTrava = tv?.fator || 1;
+        // fila única: espera a esteira / o 1º contato terminarem o que estão fazendo no WhatsApp
+        if (!(await pegarVez())) break;
         item.status = 'enviando';
         st.atual = item;
         render();
         let r;
+        try {
         const cfgPrep = normalizarCfg(c.cfg || {});
         if ((cfgPrep.prepSalvar || cfgPrep.prepEtiqueta) && !item.prepFeito) {
           // antes de enviar: põe na etiqueta e salva o contato (uma vez por lead)
@@ -895,9 +943,12 @@ window.IS.Disparo = (() => {
           try { p = await prepararLead(item, cfgPrep); } catch (e) { p = {}; item.prep = `erro ao salvar/etiquetar: ${e.message}`; }
           item.prepFeito = true;
           await salvarCampanha();
-          r = p.invalido ? { ok: false, error: 'número sem WhatsApp', semWhatsapp: true } : await enviarUm(item, anterior);
+          r = p.invalido ? { ok: false, error: 'número sem WhatsApp', semWhatsapp: true } : await enviarUm(item, anterior, soltarVez);
         } else {
-          r = await enviarUm(item);
+          r = await enviarUm(item, null, soltarVez);
+        }
+        } finally {
+          await soltarVez(); // solta a vez durante o intervalo: a esteira e o 1º contato usam esse tempo
         }
         item.em = Date.now();
         if (r && r.ok) {

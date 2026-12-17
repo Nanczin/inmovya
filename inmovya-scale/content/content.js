@@ -1022,6 +1022,28 @@ function roboClicarUsarAqui() {
   b.click();
   return true;
 }
+// Fila única: antes de passar a vez para quem usa esta aba, a extensão pede para ela voltar a ser a dona do WhatsApp.
+// Clica em "Usar aqui" (se estiver nessa tela) e responde só quando a lista de conversas estiver na tela.
+if (!location.search.includes('inmovya_auto')) {
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (msg?.action !== 'retomar_aba') return;
+    (async () => {
+      const fim = Date.now() + 40000;
+      let clicou = false;
+      while (Date.now() < fim) {
+        if (roboBotaoUsarAqui()) {
+          if (!clicou) { roboClicarUsarAqui(); clicou = true; }
+        } else if (document.querySelector('#pane-side')) {
+          if (clicou) await new Promise(r => setTimeout(r, 2500)); // deixa o WhatsApp terminar de reconectar
+          return { ok: true, clicou };
+        }
+        await new Promise(r => setTimeout(r, 600));
+      }
+      return { ok: false };
+    })().then(sendResponse).catch(() => sendResponse({ ok: false }));
+    return true;
+  });
+}
 // Na aba principal: quando cair em "Usar aqui", pergunta à extensão se nenhuma janelinha está usando o WhatsApp e volta sozinho.
 (() => {
   if (location.search.includes('inmovya_auto')) return;

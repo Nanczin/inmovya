@@ -35,17 +35,65 @@ chrome.action.onClicked.addListener((tab) => {
 // PRIORIDADE: o 1º contato de lead novo (e a conferência de WhatsApp da captura) passa na frente da esteira
 // e do disparo, para não perder o tempo do lead. Enquanto o 1º contato está atendendo um lead
 // (conferir conversa → salvar contato → enviar), a esteira espera ele terminar.
+// FILA ÚNICA (1.47): o Disparo (que trabalha na aba principal) também pega senha aqui, e antes de
+// passar a vez para quem usa a aba principal a fila devolve o WhatsApp para ela ("Usar aqui") e espera carregar.
 const filaWAAlta = [];
 const filaWANormal = [];
 let filaWARodando = false;
 let prioridadeAtiva = 0; // > 0: um atendimento de 1º contato em andamento
+let filaWAAgora = null; // { quem, desde } — quem está usando o WhatsApp agora
+let abaPrincipalCedida = false; // uma janelinha do WhatsApp (inmovya_auto) roubou a sessão da aba principal
 function naVezWA(tarefa, opcoes = {}) {
   return new Promise((resolve, reject) => {
-    (opcoes.prioridade ? filaWAAlta : filaWANormal).push({ tarefa, resolve, reject });
+    (opcoes.prioridade ? filaWAAlta : filaWANormal).push({ tarefa, resolve, reject, quem: opcoes.quem || (opcoes.prioridade ? '1º contato' : 'Inmovya'), abaPrincipal: !!opcoes.abaPrincipal, desde: Date.now() });
     processarFilaWA();
   });
 }
-const naVezWAPrioridade = tarefa => naVezWA(tarefa, { prioridade: true });
+const naVezWAPrioridade = (tarefa, quem = '1º contato') => naVezWA(tarefa, { prioridade: true, quem });
+function resumoFilaWA() {
+  const esperando = [...filaWAAlta, ...filaWANormal].map(x => x.quem);
+  const cont = {};
+  for (const q of esperando) cont[q] = (cont[q] || 0) + 1;
+  return {
+    agora: filaWAAgora ? { quem: filaWAAgora.quem, desde: filaWAAgora.desde } : prioridadeAtiva > 0 ? { quem: '1º contato', desde: Date.now() } : null,
+    esperando: Object.entries(cont).map(([quem, n]) => ({ quem, n })),
+    total: esperando.length,
+  };
+}
+// a aba principal do WhatsApp volta a ser a dona da sessão: clica "Usar aqui" e espera a lista de conversas
+async function retomarAbaPrincipal() {
+  if (!abaPrincipalCedida) return;
+  try {
+    // espera as janelinhas fecharem (no máx. 15 s)
+    for (let i = 0; i < 30; i++) {
+      const abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => []);
+      if (!abas.some(t => String(t.url || '').includes('inmovya_auto'))) break;
+      await new Promise(r => setTimeout(r, 500));
+    }
+    const abas = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => [])).filter(t => !String(t.url || '').includes('inmovya_auto'));
+    const aba = abas[0];
+    if (!aba) return;
+    filaWAAgora = { quem: 'devolvendo o WhatsApp para a sua aba', desde: Date.now() };
+    for (let tentativa = 0; tentativa < 4; tentativa++) {
+      const r = await new Promise(res => {
+        try { chrome.tabs.sendMessage(aba.id, { action: 'retomar_aba' }, x => res(chrome.runtime.lastError ? null : x)); } catch (_) { res(null); }
+      });
+      if (r?.ok) return;
+      // a aba recarregou ao clicar em "Usar aqui": espera terminar e confere de novo
+      await waitForTabComplete(aba.id).catch(() => {});
+      await new Promise(res => setTimeout(res, 2000));
+    }
+  } finally {
+    abaPrincipalCedida = false;
+  }
+}
+chrome.tabs.onUpdated.addListener((_id, info, tab) => {
+  const url = info.url || tab?.url || tab?.pendingUrl || '';
+  if (/^https:\/\/web\.whatsapp\.com\/.*inmovya_auto/.test(url)) abaPrincipalCedida = true;
+});
+chrome.tabs.onCreated.addListener(tab => {
+  if (/inmovya_auto/.test(String(tab?.pendingUrl || tab?.url || ''))) abaPrincipalCedida = true;
+});
 async function processarFilaWA() {
   if (filaWARodando) return;
   filaWARodando = true;
@@ -61,15 +109,37 @@ async function processarFilaWA() {
         if (!item) continue;
       }
       try {
+        if (item.abaPrincipal) await retomarAbaPrincipal();
+        filaWAAgora = { quem: item.quem, desde: Date.now() };
         item.resolve(await item.tarefa());
       } catch (err) {
         item.reject(err);
+      } finally {
+        filaWAAgora = null;
       }
     }
   } finally {
     filaWARodando = false;
     if (filaWAAlta.length || filaWANormal.length) processarFilaWA();
   }
+}
+// Senha da fila para quem trabalha na aba principal (Disparo): entrar → perguntar a vez → sair.
+// Quem some (aba fechada, F5) perde a vez sozinho em 45 s sem notícias; ninguém segura a vez mais de 8 min.
+const senhasWA = new Map();
+function entrarNaFilaWA(quem) {
+  const id = crypto.randomUUID();
+  const s = { estado: 'fila', visto: Date.now(), soltar: null };
+  senhasWA.set(id, s);
+  naVezWA(() => new Promise(fim => {
+    if (s.cancelada) return fim();
+    s.estado = 'vez';
+    s.desde = Date.now();
+    const vigia = setInterval(() => {
+      if (Date.now() - s.visto > 45000 || Date.now() - s.desde > 8 * 60000) s.soltar?.();
+    }, 2000);
+    s.soltar = () => { clearInterval(vigia); s.estado = 'fim'; senhasWA.delete(id); fim(); };
+  }), { quem, abaPrincipal: true }).catch(() => {});
+  return id;
 }
 // ---------- Respostas dos leads (tira da esteira na hora) ----------
 // Fila guardada (sobrevive ao Chrome fechar); entregue a toda aba do Inmovya aberta.
@@ -554,7 +624,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
         }
         throw err;
       }
-    })
+    }, { quem: request.quem || 'esteira / envio do Inmovya', abaPrincipal: true })
       .then(result => sendResponse({ ok: true, ...result }))
       .catch(error => sendResponse({ ok: false, error: error.message, semWhatsapp: !!error?.semWhatsapp || /não tem WhatsApp/.test(error?.message || '') }));
     return true;
@@ -708,6 +778,26 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
       await chrome.storage.local.set({ ferramentasWA: { dnm: !!f.dnm, disparo: !!f.disparo } });
       sendResponse({ ok: true, ferramentas: { dnm: !!f.dnm, disparo: !!f.disparo } });
     });
+    return true;
+  }
+  if (request?.action === 'fila_entrar') {
+    sendResponse({ ok: true, senha: entrarNaFilaWA(String(request.quem || 'Disparo')), fila: resumoFilaWA() });
+    return true;
+  }
+  if (request?.action === 'fila_vez') {
+    const s = senhasWA.get(request.senha);
+    if (s) s.visto = Date.now();
+    sendResponse({ ok: true, estado: s ? s.estado : 'perdida', fila: resumoFilaWA() });
+    return true;
+  }
+  if (request?.action === 'fila_sair') {
+    const s = senhasWA.get(request.senha);
+    if (s) { if (s.estado === 'vez') s.soltar?.(); else { s.cancelada = true; senhasWA.delete(request.senha); } }
+    sendResponse({ ok: true });
+    return true;
+  }
+  if (request?.action === 'fila_status') {
+    sendResponse({ ok: true, fila: resumoFilaWA() });
     return true;
   }
   if (request?.action === 'prioridade_status') {

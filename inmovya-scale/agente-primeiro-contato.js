@@ -519,7 +519,7 @@ async function etqProjetoRodada() {
         let status = 'erro';
         let aviso = x.aviso || null;
         try {
-          const rr = await naVezWA(() => agenteNaConversa({ phone: agenteTelefone(x.telefone), background: true, nome: '', etiquetas: x.faltam || [] }, 'agent_save_and_label_tab'));
+          const rr = await naVezWA(() => agenteNaConversa({ phone: agenteTelefone(x.telefone), background: true, nome: '', etiquetas: x.faltam || [] }, 'agent_save_and_label_tab'), { quem: 'etiquetas do 1º contato' });
           const naoExiste = (rr?.etiqueta?.alteracoes || []).some(a => /não existe/.test(a));
           if (rr?.etiqueta && rr.etiqueta.ok !== false && !naoExiste) status = 'aplicada';
           else aviso = [aviso, rr?.etiqueta?.error || (naoExiste ? 'etiqueta não encontrada na tela' : 'não consegui marcar pela tela')].filter(Boolean).join('; ');

@@ -112,7 +112,7 @@ async function roboRodadaAgora() {
       // abre a conversa numa janelinha UMA vez e procura a frase do anúncio nas mensagens dele
       lidas++;
       try {
-        const leitura = await naVezWA(() => agenteNaConversa({ phone: tel, background: true, rapido: true }, 'agent_read_chat_tab'));
+        const leitura = await naVezWA(() => agenteNaConversa({ phone: tel, background: true, rapido: true }, 'agent_read_chat_tab'), { quem: 'leads de anúncio' });
         const dele = (leitura?.mensagens || []).filter(m => m.dir === 'in' && pareceAnuncio(m.texto));
         if (dele.length) mensagem = dele[0].texto;
         else {

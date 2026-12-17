@@ -57,6 +57,10 @@
     }
     #is-topo:hover { background: rgba(0,0,0,.05); }
     #is-topo.on { display: inline-flex; }
+    #is-fila-pill { display: none; align-items: center; gap: 4px; height: 26px; padding: 0 9px; border-radius: 999px;
+      background: #fff7e6; color: #7a4b00; border: 1px solid #f3d39b; font: 600 11.5px/1 system-ui, sans-serif; white-space: nowrap; cursor: default; }
+    #is-fila-pill.on { display: inline-flex; }
+    #is-fila-pill.livre { background: #e8f7ee; color: #146c3a; border-color: #b6e3c6; }
     #is-priv-btn {
       width: 32px; height: 32px; border-radius: 999px; border: 1px solid rgba(0,0,0,.08);
       display: grid; place-items: center; cursor: pointer; padding: 0;
@@ -304,7 +308,31 @@
     // o botão do Disparo vem para cá também (sai do canto de baixo)
     const dsp = document.getElementById('is-dsp-botao');
     if (dsp && dsp.parentElement !== box) box.appendChild(dsp);
+    // 🚦 fila única do WhatsApp: quem está usando agora e quantos esperam
+    let pill = document.getElementById('is-fila-pill');
+    if (!pill) { pill = document.createElement('span'); pill.id = 'is-fila-pill'; }
+    if (pill.parentElement !== box) box.appendChild(pill);
   }
+  let filaUltima = '';
+  function mostrarFila(f) {
+    const pill = document.getElementById('is-fila-pill');
+    if (!pill) return;
+    const agora = f && f.agora ? f.agora.quem : '';
+    const total = f ? f.total || 0 : 0;
+    if (!agora && !total) { pill.classList.remove('on'); filaUltima = ''; return; }
+    const curto = q => (/1º contato/i.test(q) ? '1º contato' : /esteira/i.test(q) ? 'esteira' : /disparo/i.test(q) ? 'Disparo' : /devolvendo/i.test(q) ? 'voltando p/ esta aba' : q);
+    const texto = `🚦 ${agora ? curto(agora) : 'livre'}${total ? ` · ${total} esperando` : ''}`;
+    const dica = `Fila do WhatsApp (uma tarefa por vez)\nAgora: ${agora || 'ninguém'}${(f.esperando || []).length ? `\nEsperando: ${(f.esperando || []).map(x => `${x.quem}${x.n > 1 ? ` (${x.n})` : ''}`).join(', ')}` : ''}`;
+    if (texto + dica === filaUltima) return;
+    filaUltima = texto + dica;
+    pill.textContent = texto;
+    pill.title = dica;
+    pill.classList.toggle('livre', !agora);
+    pill.classList.add('on');
+  }
+  setInterval(() => {
+    try { chrome.runtime.sendMessage({ action: 'fila_status' }, r => { if (!chrome.runtime.lastError) mostrarFila(r && r.fila); }); } catch (_) { /* extensão recarregada */ }
+  }, 2500);
 
   // atalho Alt+P
   document.addEventListener('keydown', e => {
