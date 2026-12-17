@@ -1,4 +1,5 @@
 import { EntradaAutomatica } from "@/components/esteiras/EntradaAutomatica";
+import { FimDaEsteira } from "@/components/esteiras/FimDaEsteira";
 import { avisarTravaMudou } from "@/components/esteiras/TravaQuadro";
 import { travaAlarme, travaPode, travaRegistrar, travaResposta } from "@/lib/trava";
 import { chamadosHojeNoWhatsApp, desdeDaEsteira, respondeuNoWhatsAppAberto, varrerRespostas } from "@/lib/varrerRespostas";
@@ -1895,6 +1896,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <FimDaEsteira leads={leads} aoMudar={() => refreshLeads()} />
       <Tabs value={aba} onValueChange={setAba} className="min-w-0">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <TabsList className="h-10">
