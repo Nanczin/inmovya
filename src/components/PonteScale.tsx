@@ -15,7 +15,7 @@ try {
 import { colocarNaEsteira, tirarDaEsteira, enviadoHoje } from "@/lib/esteiras";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
 
-const CAMPOS = "id, nome, telefone, email, status, tags, origem, observacoes, esteira_id, esteira_passo, esteira_proximo, created_at";
+const CAMPOS = "id, nome, telefone, email, status, tags, origem, observacoes, esteira_id, esteira_passo, esteira_proximo, esteira_parou_id, esteira_parou_passo, esteira_parou_em, created_at";
 const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
 const ult8 = (t?: string | null) => dig(t).slice(-8);
 const emailDeExemplo = (tel?: string | null) => `${dig(tel) || Date.now()}@sememail.inmovya.com`;
@@ -113,6 +113,21 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
       cacheEsteiras = null;
       if (d.esteiraId) await colocarNaEsteira([d.id], d.esteiraId);
       else await tirarDaEsteira([d.id]);
+      return { lead: await lerLead(d.id) };
+    }
+    case "voltarEsteira": {
+      // rastro: devolve o lead para a esteira em que parou, no passo pedido (o seguinte, ou o 1º), com envio para hoje
+      const lead: any = await lerLead(d.id);
+      if (!lead?.esteira_parou_id) throw new Error("Este lead não tem rastro de esteira.");
+      if (lead.esteira_id) throw new Error("Este lead já está numa esteira.");
+      const desde = Math.max(0, Number(d.passo) || 0);
+      const st = String(lead.status || "").trim().toLowerCase();
+      const upd: Record<string, any> = { esteira_id: lead.esteira_parou_id, esteira_passo: desde, esteira_proximo: new Date().toISOString() };
+      if (["respondeu", "nenhuma", "lista fria", "interessado", "novo", ""].includes(st)) upd.status = null;
+      const { error } = await supabase.from("leads").update(upd).eq("id", d.id);
+      if (error) throw error;
+      cacheEsteiras = null;
+      await supabase.from("lead_timeline").insert({ lead_id: d.id, type: "note", title: "Voltou para a esteira (pelo WhatsApp)", description: `Recomeça no passo ${desde + 1}, a partir de hoje.`, author: "Inmovya" } as any);
       return { lead: await lerLead(d.id) };
     }
     case "esteiraDia": {

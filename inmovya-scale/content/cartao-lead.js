@@ -296,6 +296,7 @@
       </div>
       ${htmlTarefas()}
       <div class="sec"><div class="rot">Esteira</div>
+        ${!est ? htmlRastro(l, esteiras) : ''}
         ${est ? `<div class="caixa"><div class="linha"><b style="flex:1">${esc(est.nome)}</b><span class="mini">D${passo}${est.passos ? ` de ${est.passos}` : ''}</span></div>
           ${st.confirmarRepetir ? `<div class="aviso erro">⚠️ Este lead ${esc(st.confirmarRepetir)}. Mandar outra mensagem no mesmo dia aumenta o risco de denúncia e de bloqueio do WhatsApp.</div>` : ''}
           <div class="linha">${st.confirmarRepetir
@@ -395,6 +396,27 @@
   }
 
   // ---------- ações ----------
+  // ---------- Rastro: em que esteira e em que dia o lead parou (para devolver se ele parar de responder) ----------
+  function htmlRastro(l, esteiras) {
+    if (!l || !l.esteira_parou_id) return '';
+    const e = esteiras.find(x => x.id === l.esteira_parou_id);
+    if (!e) return '';
+    const total = Number(e.passos) || (Array.isArray(e.dias) ? e.dias.length : 0);
+    const passo = Math.max(0, Number(l.esteira_parou_passo) || 0); // próximo a enviar
+    const terminou = total && passo >= total;
+    const recebeu = Math.min(passo, total || passo);
+    const titulo = i => (Array.isArray(e.dias) && e.dias[i]) ? ` "${esc(e.dias[i])}"` : '';
+    const quando = l.esteira_parou_em ? new Date(l.esteira_parou_em).toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' }) : '';
+    const texto = terminou
+      ? `Recebeu os ${total} dias.`
+      : recebeu > 0 ? `Recebeu até o D${recebeu}${titulo(recebeu - 1)}. O próximo seria o D${passo + 1}${titulo(passo)}.` : `Saiu antes do 1º envio.`;
+    return `<div class="caixa" style="border-color:#c4b5fd;background:#f5f3ff">
+      <div class="linha"><b style="flex:1">👣 Parou em ${esc(e.nome)}</b>${quando ? `<span class="mini">${quando}</span>` : ''}</div>
+      <div class="mini">${texto}</div>
+      <div class="linha">${terminou || passo === 0 ? '' : `<button type="button" class="btn verde" data-a="voltarEsteira" data-passo="${passo}" ${st.ocupado ? 'disabled' : ''}>↩ Voltar no D${passo + 1}</button>`}<button type="button" class="btn ${passo === 0 ? 'verde' : 'leve'}" data-a="voltarEsteira" data-passo="0" ${st.ocupado ? 'disabled' : ''}>${passo === 0 ? '↩ Voltar no D1' : 'Recomeçar do D1'}</button></div>
+    </div>`;
+  }
+
   // ---------- O Plano (time de agentes no Claude) ----------
   function htmlPlano() {
     return ''; // O Plano foi tirado do Inmovya (1.47.1): sem o botão "Gerar Plano" no cartão
@@ -702,6 +724,18 @@
       return;
     }
     if (a === 'tirarEsteira') return colocarEsteira(null);
+    if (a === 'voltarEsteira') {
+      const passo = Number(b.dataset.passo) || 0;
+      return fazer(async () => {
+        let d;
+        try { d = await op('voltarEsteira', { id: st.lead.id, passo }); } catch (e) {
+          if (/pedido desconhecido/.test(e?.message || '')) throw new Error('Aperte F5 na aba do Inmovya para atualizar e tente de novo.');
+          throw e;
+        }
+        if (d?.lead) Object.assign(st.lead, d.lead);
+        avisar(`Voltou para a esteira no D${passo + 1} (sai na próxima rodada da esteira, ou use "Executar o D${passo + 1} agora").`);
+      });
+    }
     if (a === 'focarInmovya') { inmovya('focarInmovya', {}); return; }
     if (a === 'executarDia') { st.confirmarDia = true; return desenhar(); }
     if (a === 'executarDiaNao') { st.confirmarDia = false; st.confirmarRepetir = null; return desenhar(); }
