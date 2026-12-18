@@ -256,3 +256,92 @@ export function textoWhatsApp(e: FluxoEntrada, r: FluxoResultado) {
   if (r.financiamento.primeira > 0) L.push(`Parcela estimada do financiamento (${e.sistema}, ${pct(e.taxaAno)} a.a., ${e.prazoMeses}x): ≈ ${brl0(r.financiamento.primeira)}`);
   return L.join("\n");
 }
+
+// ---------- Sugestões de fluxo a partir de poucos dados ----------
+// O corretor informa só o que sabe (ato disponível, mensal que cabe, renda, anual máxima, mínimo de obra da
+// incorporadora) e a calculadora testa várias combinações e devolve até 4 opções diferentes que respeitam tudo.
+export type Restricoes = {
+  atoValor?: number | null; // R$ que o cliente tem para o ato
+  atoPct?: number | null; // ou % do ato (se a incorporadora fixa)
+  mensalMax?: number | null; // R$ por mês que o cliente aguenta na obra
+  anualMax?: number | null; // R$ máximo por intermediária (13º, PLR, FGTS…)
+  renda?: number | null; // renda mensal do cliente (para aprovar o financiamento)
+  obraMin?: number | null; // % mínimo pago até as chaves (exigência da incorporadora)
+  obraMax?: number | null; // % máximo (ex.: quer financiar pelo menos X)
+};
+export type Sugestao = { id: string; nome: string; porque: string; entrada: FluxoEntrada; res: FluxoResultado; alertas: string[] };
+
+const positivo = (v?: number | null) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+
+export function sugerirFluxos(base: FluxoEntrada, rest: Restricoes): Sugestao[] {
+  const r = sugerirInterno(base, rest);
+  if (r.length || !positivo(rest.obraMin)) return r;
+  // nada cabe com o mínimo de obra pedido: mostra o mais perto, avisando
+  const soltas = sugerirInterno(base, { ...rest, obraMin: null }, 10);
+  return soltas.map((s) => ({ ...s, alertas: [`Não chega aos ${pct(rest.obraMin!)} de obra com esses limites (fica em ${pct(s.res.obraPct)})`, ...s.alertas] }));
+}
+
+function sugerirInterno(base: FluxoEntrada, rest: Restricoes, piso = 20): Sugestao[] {
+  const V = Math.max(1, base.valor || 0);
+  const atoFixoPct = positivo(rest.atoValor) ? (rest.atoValor! / V) * 100 : positivo(rest.atoPct);
+  const atos = atoFixoPct ? [atoFixoPct] : [2, 3, 5, 8, 10];
+  const obraMin = positivo(rest.obraMin) ?? piso; // sem informar: pelo menos 20% na obra
+  const obraMax = Math.min(100, positivo(rest.obraMax) ?? Math.max(50, obraMin));
+  const alvos: number[] = [];
+  for (let t = 10; t <= 100; t += 2.5) if (t >= obraMin - 1e-9 && t <= obraMax + 1e-9) alvos.push(t);
+  if (obraMin && !alvos.includes(obraMin)) alvos.unshift(obraMin);
+  const fatiasAnual = [0, 0.25, 0.4, 0.55];
+  const qtdAnuais = Math.max(1, base.intermQtd || 2);
+
+  const candidatos: Sugestao[] = [];
+  for (const ato of atos) {
+    for (const alvo of alvos) {
+      if (ato > alvo) continue;
+      const resto = alvo - ato - (base.chavesPct || 0);
+      if (resto < 2) continue; // sempre sobra algo para as mensais
+      for (const f of fatiasAnual) {
+        const entrada: FluxoEntrada = {
+          ...base,
+          atoPct: Number(ato.toFixed(4)),
+          atoParcelas: base.atoParcelas || 1,
+          intermPct: Number((resto * f).toFixed(4)),
+          intermQtd: f > 0 ? qtdAnuais : 0,
+          mensaisPct: Number((resto * (1 - f)).toFixed(4)),
+        };
+        const res = calcularFluxo(entrada);
+        if (f > 0 && res.interm.qtd === 0) continue; // anual não cabe no prazo
+        const alertas: string[] = [];
+        const mensal = res.mensal.parcela;
+        if (positivo(rest.mensalMax) && mensal > rest.mensalMax! + 0.5) continue;
+        if (positivo(rest.anualMax) && res.interm.parcela > rest.anualMax! + 0.5) continue;
+        if (positivo(rest.renda) && res.financiamento.rendaMinima > rest.renda! + 0.5) alertas.push(`Renda abaixo da exigida pelo banco (precisa ≈ ${brl0(res.financiamento.rendaMinima)})`);
+        if (positivo(rest.atoValor) && res.ato.total > rest.atoValor! + 0.5) continue;
+        candidatos.push({ id: `${ato}-${alvo}-${f}`, nome: "", porque: "", entrada, res, alertas });
+      }
+    }
+  }
+  if (!candidatos.length) return [];
+  const aprovaveis = candidatos.filter((c) => !c.alertas.length);
+  const pool = aprovaveis.length ? aprovaveis : candidatos;
+
+  const escolhidas: Sugestao[] = [];
+  const pegar = (c: Sugestao | undefined, nome: string, porque: string) => {
+    if (!c || escolhidas.some((x) => x.id === c.id)) return;
+    escolhidas.push({ ...c, nome, porque });
+  };
+  const por = (fn: (c: Sugestao) => number) => [...pool].sort((a, b) => fn(a) - fn(b));
+
+  // 1) menor mensal possível (cliente com caixa mensal apertado)
+  pegar(por((c) => c.res.mensal.parcela + c.res.interm.parcela / 1000)[0], "Mensal mais leve", "A menor parcela mensal dentro dos limites; o resto vai para anuais e financiamento.");
+  // 2) equilibrado: perto do mínimo de obra (ou 30%), com parte em anuais
+  const alvoMeio = obraMin ? obraMin : Math.min(obraMax, 30);
+  pegar(por((c) => Math.abs(c.res.obraPct - alvoMeio) * 10 + Math.abs(c.entrada.intermPct / Math.max(1, c.res.obraPct) - 0.3) * 5 + (atoFixoPct ? 0 : Math.abs(c.entrada.atoPct - 5)))[0], "Equilibrado", `Cerca de ${pct(alvoMeio)} na obra, mensais e anuais divididos.`);
+  // 3) sem intermediárias (só mensais)
+  pegar(por((c) => (c.entrada.intermPct > 0 ? 1e9 : 0) + Math.abs(c.res.obraPct - alvoMeio) * 10 + c.res.mensal.parcela / 1e6)[0], "Sem anuais", "Tudo em mensais: o cliente não precisa juntar dinheiro para balões.");
+  // 4) investidor: o máximo pago na obra (financia menos)
+  pegar(por((c) => -c.res.obraPct + c.res.mensal.parcela / 1e7)[0], "Financia menos", "Paga o máximo durante a obra: menos juros do banco depois e maior ganho de valorização no que já pagou.");
+  // 5) entrada menor (se o ato não foi fixado)
+  if (!atoFixoPct) pegar(por((c) => c.entrada.atoPct * 100 + Math.abs(c.res.obraPct - alvoMeio))[0], "Ato menor", "Entrada mais baixa para facilitar o fechamento.");
+
+  return escolhidas.slice(0, 4).map((s) => ({ ...s, alertas: s.alertas.length ? s.alertas : aprovaveis.length ? [] : s.alertas }));
+}
