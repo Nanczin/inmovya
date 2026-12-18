@@ -11,8 +11,11 @@ export type FluxoEntrada = {
   inicio: string; // "AAAA-MM": mês do ato
   entrega: string; // "AAAA-MM": mês das chaves
   atoPct: number; // % do valor no ato
-  atoParcelas: number; // 1 = à vista; 2+ = ato dividido (ato + complementos mensais)
+  atoParcelas: number; // (antigo) 1 = à vista; hoje o ato dividido vira "sinais"
+  sinaisPct: number; // % total dos sinais (parcelas mensais logo depois do ato)
+  sinaisQtd: number; // quantos sinais
   mensaisPct: number; // % total das mensais
+  mensaisQtd: number; // 0 = automático (até "pagar obra até" / mês antes das chaves); >0 = quantidade fixa
   mensaisInicio: number; // meses depois do ato em que começa a 1ª mensal (padrão 1; nunca antes do fim do ato dividido)
   mensaisAte: string; // "AAAA-MM": último mês de pagamento de obra (padrão: mês antes das chaves)
   intermPct: number; // % total das intermediárias
@@ -39,7 +42,10 @@ export const FLUXO_PADRAO: FluxoEntrada = {
   entrega: somarMeses(mesAtual(), 36),
   atoPct: 5,
   atoParcelas: 1,
+  sinaisPct: 0,
+  sinaisQtd: 0,
   mensaisPct: 20,
+  mensaisQtd: 0,
   mensaisInicio: 1,
   mensaisAte: "",
   intermPct: 10,
@@ -56,7 +62,7 @@ export const FLUXO_PADRAO: FluxoEntrada = {
   aluguelPct: 0.5,
 };
 
-export type TipoParcela = "Ato" | "Complemento do ato" | "Mensal" | "Intermediária" | "Chaves";
+export type TipoParcela = "Ato" | "Sinal" | "Mensal" | "Intermediária" | "Chaves";
 export type Parcela = { mes: string; n: number; tipo: TipoParcela; valor: number; corrigido: number; acumulado: number };
 
 export type FluxoResultado = {
@@ -64,6 +70,7 @@ export type FluxoResultado = {
   parcelas: Parcela[];
   porMes: { mes: string; total: number; corrigido: number; tipos: TipoParcela[] }[];
   ato: { total: number; parcela: number; qtd: number };
+  sinais: { total: number; parcela: number; qtd: number; primeira: string | null; ultima: string | null };
   mensal: { total: number; parcela: number; qtd: number; primeira: string | null; ultima: string | null };
   interm: { total: number; parcela: number; qtd: number; meses: string[] };
   chaves: number;
@@ -113,7 +120,23 @@ function dividir(total: number, n: number) {
   return arr;
 }
 
-export function calcularFluxo(e: FluxoEntrada): FluxoResultado {
+// simulações antigas: "ato dividido em N" vira ato + (N-1) sinais; campos novos ganham padrão
+export function normalizarEntrada(x: Partial<FluxoEntrada>): FluxoEntrada {
+  const e = { ...FLUXO_PADRAO, ...x } as FluxoEntrada;
+  if ((e.atoParcelas || 1) > 1 && !(x.sinaisQtd || 0)) {
+    const n = Math.round(e.atoParcelas);
+    e.sinaisQtd = n - 1;
+    e.sinaisPct = (e.atoPct * (n - 1)) / n;
+    e.atoPct = e.atoPct / n;
+  }
+  e.atoParcelas = 1;
+  e.sinaisQtd = Math.max(0, Math.round(e.sinaisQtd || 0));
+  e.mensaisQtd = Math.max(0, Math.round(e.mensaisQtd || 0));
+  return e;
+}
+
+export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
+  const e = normalizarEntrada(entrada);
   const avisos: string[] = [];
   const valor = Math.max(0, Number(e.valor) || 0);
   const inicio = valido(e.inicio) ? e.inicio : mesAtual();
@@ -121,24 +144,30 @@ export function calcularFluxo(e: FluxoEntrada): FluxoResultado {
   const mesesObra = Math.max(0, difMeses(inicio, entrega));
   if (mesesObra <= 0) avisos.push("A entrega precisa ser depois do mês do ato.");
 
-  const atoQtd = Math.max(1, Math.round(e.atoParcelas || 1));
+  const atoQtd = 1;
   const atoTotal = r2((valor * (e.atoPct || 0)) / 100);
+  const sinQtd = e.sinaisPct > 0 ? Math.max(1, e.sinaisQtd || 1) : 0;
+  const sinTotal = r2((valor * (e.sinaisPct || 0)) / 100);
   const mensTotal = r2((valor * (e.mensaisPct || 0)) / 100);
   const intTotal = r2((valor * (e.intermPct || 0)) / 100);
   const chaves = r2((valor * (e.chavesPct || 0)) / 100);
-  const obraPct = (e.atoPct || 0) + (e.mensaisPct || 0) + (e.intermPct || 0) + (e.chavesPct || 0);
+  const obraPct = (e.atoPct || 0) + (e.sinaisPct || 0) + (e.mensaisPct || 0) + (e.intermPct || 0) + (e.chavesPct || 0);
   if (obraPct > 100.0001) avisos.push(`A soma das parcelas passa de 100% (${pct(obraPct)}).`);
 
   // ato (e complementos nos meses seguintes)
   const brutas: { mes: string; tipo: TipoParcela; valor: number }[] = [];
-  dividir(atoTotal, atoQtd).forEach((v, i) => brutas.push({ mes: somarMeses(inicio, i), tipo: i === 0 ? "Ato" : "Complemento do ato", valor: v }));
+  if (atoTotal > 0) brutas.push({ mes: inicio, tipo: "Ato", valor: atoTotal });
+  // sinais: um por mês, a partir do mês seguinte ao ato
+  dividir(sinTotal, sinQtd).forEach((v, i) => brutas.push({ mes: somarMeses(inicio, i + 1), tipo: "Sinal", valor: v }));
 
   // mensais: do mês de início até o último mês de obra
   const ultimoObra = valido(e.mensaisAte) ? e.mensaisAte : somarMeses(entrega, -1);
   if (valido(e.mensaisAte) && difMeses(e.mensaisAte, entrega) < 0) avisos.push("O último pagamento de obra está depois da entrega.");
-  // as mensais começam depois da última parcela do ato (ou mais tarde, se escolher)
-  const primeiraMensal = somarMeses(inicio, Math.max(atoQtd, Math.round(e.mensaisInicio ?? 1)));
-  const qtdMensais = mensTotal > 0 ? Math.max(0, difMeses(primeiraMensal, ultimoObra) + 1) : 0;
+  // as mensais começam depois do último sinal (ou mais tarde, se escolher)
+  const primeiraMensal = somarMeses(inicio, Math.max(atoQtd + sinQtd, Math.round(e.mensaisInicio ?? 1)));
+  const qtdMensais = mensTotal > 0 ? (e.mensaisQtd > 0 ? e.mensaisQtd : Math.max(0, difMeses(primeiraMensal, ultimoObra) + 1)) : 0;
+  if (e.mensaisQtd > 0 && mensTotal > 0 && difMeses(somarMeses(primeiraMensal, qtdMensais - 1), entrega) < 0)
+    avisos.push(`As ${qtdMensais} mensais terminam em ${mesBonito(somarMeses(primeiraMensal, qtdMensais - 1))}, depois da entrega (${mesBonito(entrega)}).`);
   if (mensTotal > 0 && qtdMensais === 0) avisos.push("Não sobra nenhum mês para as mensais: confira as datas.");
   dividir(mensTotal, qtdMensais).forEach((v, i) => brutas.push({ mes: somarMeses(primeiraMensal, i), tipo: "Mensal", valor: v }));
 
@@ -164,7 +193,7 @@ export function calcularFluxo(e: FluxoEntrada): FluxoResultado {
   // correção mensal composta a partir do mês do ato (INCC estimado)
   const iMes = Math.pow(1 + (e.incc || 0) / 100, 1 / 12) - 1;
   const fator = (m: string) => Math.pow(1 + iMes, Math.max(0, difMeses(inicio, m)));
-  const ordemTipo: Record<TipoParcela, number> = { Ato: 0, "Complemento do ato": 1, Mensal: 2, Intermediária: 3, Chaves: 4 };
+  const ordemTipo: Record<TipoParcela, number> = { Ato: 0, Sinal: 1, Mensal: 2, Intermediária: 3, Chaves: 4 };
   brutas.sort((a, b) => a.mes.localeCompare(b.mes) || ordemTipo[a.tipo] - ordemTipo[b.tipo]);
   let acum = 0;
   const cont: Record<string, number> = {};
@@ -183,7 +212,7 @@ export function calcularFluxo(e: FluxoEntrada): FluxoResultado {
     porMesMap.set(p.mes, x);
   }
 
-  const obraTotal = r2(atoTotal + mensTotal + intTotal + chaves);
+  const obraTotal = r2(atoTotal + sinTotal + mensTotal + intTotal + chaves);
   const obraCorrigido = r2(parcelas.reduce((s, p) => s + p.corrigido, 0));
   const financiadoPct = Math.max(0, 100 - obraPct);
   const financiado = r2(Math.max(0, valor - obraTotal));
@@ -221,7 +250,8 @@ export function calcularFluxo(e: FluxoEntrada): FluxoResultado {
     mesesObra,
     parcelas,
     porMes: [...porMesMap.values()],
-    ato: { total: atoTotal, parcela: atoQtd ? r2(atoTotal / atoQtd) : 0, qtd: atoQtd },
+    ato: { total: atoTotal, parcela: atoTotal, qtd: atoTotal > 0 ? 1 : 0 },
+    sinais: { total: sinTotal, parcela: sinQtd ? r2(sinTotal / sinQtd) : 0, qtd: sinQtd, primeira: sinQtd ? somarMeses(inicio, 1) : null, ultima: sinQtd ? somarMeses(inicio, sinQtd) : null },
     mensal: { total: mensTotal, parcela: qtdMensais ? r2(mensTotal / qtdMensais) : 0, qtd: qtdMensais, primeira: qtdMensais ? primeiraMensal : null, ultima: qtdMensais ? somarMeses(primeiraMensal, qtdMensais - 1) : null },
     interm: { total: intTotal, parcela: qtdInt ? r2(intTotal / qtdInt) : 0, qtd: qtdInt, meses: intMeses },
     chaves,
@@ -237,24 +267,102 @@ export function calcularFluxo(e: FluxoEntrada): FluxoResultado {
   };
 }
 
-// Texto pronto para mandar no WhatsApp (valor cheio de tabela; sem descontos)
-export function textoWhatsApp(e: FluxoEntrada, r: FluxoResultado) {
+// Texto pronto para mandar no WhatsApp (valor cheio de tabela; sem descontos), no mesmo formato que o Estevão usa
+const pc2 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado) {
+  const e = normalizarEntrada(entrada);
+  const V = Math.max(1, e.valor);
+  const p = (v: number) => pc2((v / V) * 100);
   const L: string[] = [];
   const titulo = [e.projeto, e.unidade].filter(Boolean).join(" · ");
-  L.push(`*Fluxo de pagamento${titulo ? ` — ${titulo}` : ""}*`);
-  L.push(`Valor: *${brl0(e.valor)}*`);
-  L.push(`Entrega: ${mesBonito(e.entrega)} (${r.mesesObra} meses de obra)`);
+  if (titulo) L.push(`*${titulo}*`, "");
+  const serie = (qtd: number, nome: string, parcela: number, total: number, quando?: string) =>
+    `${qtd} ${nome} de ${brl(parcela)} (${p(parcela)} cada), total de ${brl(total)} (${p(total)})${quando ? ` · ${quando}` : ""}`;
+  if (r.ato.total > 0) L.push(`Ato de ${brl(r.ato.total)} (${p(r.ato.total)})`);
+  if (r.sinais.qtd > 0) L.push(serie(r.sinais.qtd, r.sinais.qtd > 1 ? "sinais" : "sinal", r.sinais.parcela, r.sinais.total));
+  if (r.mensal.qtd > 0) L.push(serie(r.mensal.qtd, r.mensal.qtd > 1 ? "mensais" : "mensal", r.mensal.parcela, r.mensal.total, `${mesBonito(r.mensal.primeira!)} a ${mesBonito(r.mensal.ultima!)}`));
+  if (r.interm.qtd > 0) L.push(serie(r.interm.qtd, e.intermPeriodo === "semestral" ? (r.interm.qtd > 1 ? "semestrais" : "semestral") : r.interm.qtd > 1 ? "anuais" : "anual", r.interm.parcela, r.interm.total, r.interm.meses.map(mesBonito).join(", ")));
+  if (r.chaves > 0) L.push(`Chaves de ${brl(r.chaves)} (${p(r.chaves)}) · ${mesBonito(e.entrega)}`);
   L.push("");
-  if (r.ato.total > 0) L.push(r.ato.qtd > 1 ? `• Ato: ${pct(e.atoPct)} = ${brl(r.ato.total)} em ${r.ato.qtd}x de ${brl(r.ato.parcela)}` : `• Ato: ${pct(e.atoPct)} = ${brl(r.ato.total)}`);
-  if (r.mensal.qtd > 0) L.push(`• Mensais: ${r.mensal.qtd}x de ${brl(r.mensal.parcela)} (${mesBonito(r.mensal.primeira!)} a ${mesBonito(r.mensal.ultima!)}) = ${pct(e.mensaisPct)}`);
-  if (r.interm.qtd > 0) L.push(`• ${r.interm.qtd} ${e.intermPeriodo === "semestral" ? "semestrais" : "anuais"} de ${brl(r.interm.parcela)} (${r.interm.meses.map(mesBonito).join(", ")}) = ${pct(e.intermPct)}`);
-  if (r.chaves > 0) L.push(`• Chaves: ${brl(r.chaves)} em ${mesBonito(e.entrega)} = ${pct(e.chavesPct)}`);
-  L.push(`• Financiamento na entrega: ${brl0(r.financiado)} = ${pct(r.financiadoPct)}`);
-  L.push("");
-  L.push(`Total durante a obra: *${brl0(r.obraTotal)}* (${pct(r.obraPct)})`);
-  if (e.incc > 0) L.push(`_Parcelas corrigidas pelo INCC (estimativa ${pct(e.incc)} a.a.): total na obra ≈ ${brl0(r.obraCorrigido)}_`);
-  if (r.financiamento.primeira > 0) L.push(`Parcela estimada do financiamento (${e.sistema}, ${pct(e.taxaAno)} a.a., ${e.prazoMeses}x): ≈ ${brl0(r.financiamento.primeira)}`);
+  L.push(`*Total pago na obra: ${brl(r.obraTotal)} (${p(r.obraTotal)})*`);
+  L.push(`Financiamento bancário: ${brl(r.financiado)} (${p(r.financiado)})`);
+  L.push(`Valor total do imóvel: ${brl(e.valor)} (100%)`);
+  L.push(`Entrega: ${mesBonito(e.entrega)}`);
+  if (e.incc > 0) L.push(`_Parcelas corrigidas pelo INCC até as chaves (estimativa ${pct(e.incc)} a.a.)_`);
   return L.join("\n");
+}
+
+// ---------- Colar um fluxo em texto ----------
+// Entende linhas como "Ato de R$ 23.016,00 (6,00%)", "5 sinais de R$ 5.800,00 …", "28 mensais de R$ 1.400,00 …",
+// "2 anuais de R$ 16.192,00 …", "Chaves de R$ …", "Financiamento bancário: R$ …", "Valor total do imóvel: R$ …",
+// e datas como "entrega dez/2029" ou "(jan/2027 a abr/2029)".
+const MES_TXT: Record<string, number> = { jan: 1, fev: 2, mar: 3, abr: 4, mai: 5, jun: 6, jul: 7, ago: 8, set: 9, out: 10, nov: 11, dez: 12 };
+const lerMesTexto = (t: string) => {
+  const m = t.toLowerCase().match(/\b(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:\/|de\s+)?\s*(\d{2,4})\b/);
+  if (m) { const a = Number(m[2].length === 2 ? `20${m[2]}` : m[2]); return `${a}-${String(MES_TXT[m[1]]).padStart(2, "0")}`; }
+  const n = t.match(/\b(0?[1-9]|1[0-2])\/(\d{4})\b/);
+  return n ? `${n[2]}-${n[1].padStart(2, "0")}` : null;
+};
+const lerReais = (t: string) => {
+  const m = t.match(/R\$\s*([\d.]+(?:,\d{1,2})?)/gi) || [];
+  return m.map((x) => Number(x.replace(/R\$\s*/i, "").replace(/\./g, "").replace(",", ".")));
+};
+export type LeituraTexto = { entrada: FluxoEntrada; achou: string[]; naoEntendi: string[]; conferencia: string | null };
+export function lerFluxoTexto(texto: string, base: FluxoEntrada): LeituraTexto {
+  const linhas = String(texto || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+  const achou: string[] = [], naoEntendi: string[] = [];
+  let ato = 0, sin = { q: 0, t: 0 }, men = { q: 0, t: 0 }, int = { q: 0, t: 0, sem: false }, chaves = 0, fin = 0, valor = 0, obra = 0;
+  let entrega: string | null = null, primeiraMensal: string | null = null, ultimaMensal: string | null = null, primeiraInt: string | null = null;
+  const serie = (l: string) => {
+    const q = Number((l.match(/^\D*?(\d{1,3})\s*(?:x\s*)?(?:de\s+)?(?:sina|mensa|parcela|anua|semestra|intermedi|bal[õo]|balo|semest)/i) || l.match(/(\d{1,3})\s*x/i) || [])[1] || 0);
+    const vs = lerReais(l);
+    const totalExplicito = /total/i.test(l) && vs.length >= 2 ? vs[vs.length - 1] : 0;
+    const parcela = vs[0] || 0;
+    return { q: q || (totalExplicito && parcela ? Math.round(totalExplicito / parcela) : 1), t: totalExplicito || parcela * (q || 1) };
+  };
+  for (const l of linhas) {
+    const low = l.toLowerCase();
+    const datas = [...low.matchAll(/(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:\/|de\s+)?\s*\d{2,4}/g)].map((m) => lerMesTexto(m[0])!).filter(Boolean);
+    if (/valor\s+(total|do im[óo]vel|de tabela)|^valor\b|pre[çc]o/.test(low)) { valor = lerReais(l)[0] || valor; achou.push("valor do imóvel"); }
+    else if (/financ/.test(low)) { fin = lerReais(l)[0] || 0; achou.push("financiamento"); }
+    else if (/total\s+(pago\s+)?(na|da|durante a)\s+obra|total obra/.test(low)) { obra = lerReais(l)[0] || 0; }
+    else if (/sina/.test(low) && !/^ato\b/.test(low)) { sin = serie(l); achou.push(`${sin.q} sinais`); }
+    else if (/^ato\b|entrada/.test(low)) { ato = lerReais(l)[0] || 0; achou.push("ato"); }
+    else if (/mensa/.test(low)) { men = serie(l); achou.push(`${men.q} mensais`); if (datas[0]) primeiraMensal = datas[0]; if (datas[1]) ultimaMensal = datas[1]; }
+    else if (/anua|semestra|intermedi|bal[õo]|balo/.test(low)) { const s2 = serie(l); int = { ...s2, sem: /semestra/.test(low) }; achou.push(`${int.q} ${int.sem ? "semestrais" : "anuais"}`); if (datas[0]) primeiraInt = datas[0]; }
+    else if (/chave/.test(low)) { chaves = lerReais(l)[0] || 0; achou.push("chaves"); if (datas[0]) entrega = datas[0]; }
+    else if (/entrega|previs[ãa]o/.test(low) && datas[0]) { entrega = datas[0]; achou.push("entrega"); }
+    else if (!/^\*?(fluxo|condi[çc][ãa]o|proposta|simula)/i.test(low)) naoEntendi.push(l);
+  }
+  const somaObra = ato + sin.t + men.t + int.t + chaves;
+  if (!valor) valor = somaObra + fin;
+  const V = Math.max(1, valor);
+  const e: FluxoEntrada = normalizarEntrada({
+    ...base,
+    valor,
+    atoPct: (ato / V) * 100,
+    sinaisPct: (sin.t / V) * 100,
+    sinaisQtd: sin.t ? sin.q : 0,
+    mensaisPct: (men.t / V) * 100,
+    mensaisQtd: men.t ? men.q : 0,
+    intermPct: (int.t / V) * 100,
+    intermQtd: int.t ? int.q : 0,
+    intermPeriodo: int.sem ? "semestral" : "anual",
+    chavesPct: (chaves / V) * 100,
+  });
+  if (entrega) e.entrega = entrega;
+  if (primeiraMensal) {
+    // posiciona o ato para que as mensais comecem no mês informado
+    const offs = 1 + (e.sinaisQtd || 0);
+    e.inicio = somarMeses(primeiraMensal, -offs);
+    e.mensaisInicio = 1;
+  }
+  if (primeiraInt) e.intermMes = Number(primeiraInt.slice(5));
+  if (ultimaMensal && !e.mensaisQtd) e.mensaisAte = ultimaMensal;
+  let conferencia: string | null = null;
+  if (obra && Math.abs(obra - somaObra) > 1) conferencia = `O texto diz ${brl(obra)} na obra, mas as parcelas somam ${brl(somaObra)}.`;
+  else if (fin && Math.abs(valor - somaObra - fin) > 1) conferencia = `Obra (${brl(somaObra)}) + financiamento (${brl(fin)}) dá ${brl(somaObra + fin)}, diferente do valor total (${brl(valor)}).`;
+  return { entrada: e, achou, naoEntendi, conferencia };
 }
 
 // ---------- Sugestões de fluxo a partir de poucos dados ----------
@@ -297,13 +405,12 @@ function sugerirInterno(base: FluxoEntrada, rest: Restricoes, piso = 20): Sugest
   for (const ato of atos) {
     for (const alvo of alvos) {
       if (ato > alvo) continue;
-      const resto = alvo - ato - (base.chavesPct || 0);
+      const resto = alvo - ato - (base.sinaisPct || 0) - (base.chavesPct || 0);
       if (resto < 2) continue; // sempre sobra algo para as mensais
       for (const f of fatiasAnual) {
         const entrada: FluxoEntrada = {
           ...base,
           atoPct: Number(ato.toFixed(4)),
-          atoParcelas: base.atoParcelas || 1,
           intermPct: Number((resto * f).toFixed(4)),
           intermQtd: f > 0 ? qtdAnuais : 0,
           mensaisPct: Number((resto * (1 - f)).toFixed(4)),

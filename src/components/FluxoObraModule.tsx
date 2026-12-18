@@ -5,7 +5,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { AlertTriangle, Calculator, ChevronDown, ChevronUp, Copy, Sparkles, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { AlertTriangle, Calculator, ChevronDown, ChevronUp, ClipboardPaste, Copy, Sparkles, Wand2, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useLeads } from "@/context/LeadsContext";
@@ -19,6 +20,8 @@ import {
   mesBonito,
   pct,
   somarMeses,
+  lerFluxoTexto,
+  normalizarEntrada,
   sugerirFluxos,
   textoWhatsApp,
   type FluxoEntrada,
@@ -32,6 +35,7 @@ const COR = {
   mensal: "bg-amber-500",
   interm: "bg-violet-500",
   chaves: "bg-emerald-500",
+  sinal: "bg-cyan-400",
   fin: "bg-slate-400 dark:bg-slate-600",
 };
 
@@ -129,19 +133,6 @@ function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, classNam
   );
 }
 
-// % do valor do imóvel, com o mesmo campo em R$ ao lado (digitar em qualquer um atualiza o outro)
-function CampoPct({ label, pctV, valorImovel, onChange, dica }: { label: string; pctV: number; valorImovel: number; onChange: (p: number) => void; dica?: string }) {
-  return (
-    <div className="space-y-1">
-      <div className="grid grid-cols-[1fr_1.4fr] gap-2">
-        <CampoNumero label={label} valor={pctV} onChange={onChange} sufixo="%" casas={4} />
-        <CampoNumero label="em R$" valor={(valorImovel * pctV) / 100} onChange={(v) => onChange(valorImovel > 0 ? (v / valorImovel) * 100 : 0)} sufixo="R$" />
-      </div>
-      {dica && <span className="block text-[11px] text-muted-foreground leading-snug">{dica}</span>}
-    </div>
-  );
-}
-
 function CampoMes({ label, valor, onChange, dica, vazio }: { label: string; valor: string; onChange: (v: string) => void; dica?: string; vazio?: string }) {
   return (
     <label className="block space-y-1 min-w-0">
@@ -149,6 +140,38 @@ function CampoMes({ label, valor, onChange, dica, vazio }: { label: string; valo
       <Input type="month" value={valor} onChange={(e) => onChange(e.target.value)} className="h-9" placeholder={vazio} />
       {dica && <span className="block text-[11px] text-muted-foreground leading-snug">{dica}</span>}
     </label>
+  );
+}
+
+// uma faixa da tabela de parcelas: nome e quantidade em cima; valor de cada parcela · total · % embaixo
+// (editar qualquer um recalcula os outros)
+function LinhaParcela({ cor, nome, sub, qtd, qtdFixa, qtdReal, auto, onAuto, parcela, total, pctV, valor, onQtd, onPct }: { cor: string; nome: string; sub?: string; qtd: number; qtdFixa?: boolean; qtdReal?: number; auto?: boolean; onAuto?: () => void; parcela: number; total: number; pctV: number; valor: number; onQtd?: (q: number) => void; onPct: (p: number) => void }) {
+  const q = Math.max(1, qtdReal || qtd || 1);
+  const vazio = !total;
+  return (
+    <div className={`rounded-lg border px-2.5 py-2 space-y-1.5 ${vazio ? "bg-transparent opacity-80" : "bg-background/50"}`}>
+      <div className="flex items-center gap-2">
+        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${cor}`} />
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold leading-tight">{nome}</div>
+          {sub && <div className="text-[10.5px] text-muted-foreground truncate">{sub}</div>}
+          {total > 0 && <div className="sm:hidden text-[10.5px] font-semibold tabular-nums">total {brl(total)}</div>}
+        </div>
+        {qtdFixa ? (
+          <span className="text-xs text-muted-foreground pr-1">1x</span>
+        ) : (
+          <div className="flex items-center gap-1.5">
+            {onAuto && (auto ? <span className="text-[10px] text-muted-foreground">auto</span> : <button type="button" onClick={onAuto} className="text-[10px] text-primary hover:underline">usar auto</button>)}
+            <CampoNumero label="" valor={qtd} onChange={(v) => onQtd?.(Math.max(0, Math.round(v)))} casas={0} className="w-[5.5rem]" />
+          </div>
+        )}
+      </div>
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+        <CampoNumero label="" valor={parcela} onChange={(v) => onPct(valor > 0 ? ((v * q) / valor) * 100 : 0)} sufixo="R$" passo={100} />
+        <CampoNumero label="" valor={total} onChange={(v) => onPct(valor > 0 ? (v / valor) * 100 : 0)} sufixo="R$" className="hidden sm:block" />
+        <CampoNumero label="" valor={pctV} onChange={onPct} sufixo="%" casas={4} />
+      </div>
+    </div>
   );
 }
 
@@ -172,7 +195,7 @@ export function FluxoObraModule() {
   const [e, setE] = useState<FluxoEntrada>(() => {
     try {
       const r = localStorage.getItem(RASCUNHO);
-      if (r) return { ...FLUXO_PADRAO, ...JSON.parse(r) };
+      if (r) return normalizarEntrada(JSON.parse(r));
     } catch {
       /* sem rascunho */
     }
@@ -186,7 +209,18 @@ export function FluxoObraModule() {
   const [salvando, setSalvando] = useState(false);
   const [restr, setRestr] = useState<Restricoes>({});
   const [opcoes, setSugestoesFluxo] = useState<Sugestao[] | null>(null);
-  const [verSugerir, setVerSugerir] = useState(true);
+  const [modo, setModo] = useState<"montar" | "colar" | "sugerir">("montar");
+  const [maisOpcoes, setMaisOpcoes] = useState(false);
+  const [textoColado, setTextoColado] = useState("");
+  const [leitura, setLeitura] = useState<ReturnType<typeof lerFluxoTexto> | null>(null);
+  const montarDoTexto = () => {
+    const l = lerFluxoTexto(textoColado, e);
+    setLeitura(l);
+    if (!l.achou.length) return toast.error("Não encontrei parcelas nesse texto.");
+    setE(l.entrada);
+    setSalvaId(null);
+    toast.success("Fluxo montado a partir do texto. Confira na aba Montar.");
+  };
   const setR = (k: keyof Restricoes, v: number) => setRestr((x) => ({ ...x, [k]: v > 0 ? v : null }));
   const sugerir = () => setSugestoesFluxo(sugerirFluxos(e, restr));
   const usar = (s: Sugestao) => {
@@ -251,7 +285,7 @@ export function FluxoObraModule() {
   };
 
   const abrir = (s: Salva) => {
-    setE({ ...FLUXO_PADRAO, ...s.dados });
+    setE(normalizarEntrada(s.dados));
     setLeadId(s.lead_id);
     setSalvaId(s.id);
     toast.success(`Aberto: ${s.nome}`);
@@ -276,6 +310,7 @@ export function FluxoObraModule() {
 
   const fatias = [
     { k: "ato", rot: "Ato", v: e.atoPct, cor: COR.ato },
+    { k: "sinal", rot: "Sinais", v: e.sinaisPct || 0, cor: COR.sinal },
     { k: "mensal", rot: "Mensais", v: e.mensaisPct, cor: COR.mensal },
     { k: "interm", rot: e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais", v: e.intermPct, cor: COR.interm },
     { k: "chaves", rot: "Chaves", v: e.chavesPct, cor: COR.chaves },
@@ -304,17 +339,38 @@ export function FluxoObraModule() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)] items-start">
         {/* ---------- formulário ---------- */}
         <div className="space-y-3 min-w-0">
-          <section className="rounded-xl border-2 border-primary/30 bg-primary/5 p-3.5 space-y-3">
-            <button type="button" className="flex w-full items-center gap-2 text-left" onClick={() => setVerSugerir((v) => !v)} aria-expanded={verSugerir}>
-              <Sparkles className="w-4 h-4 text-primary" />
-              <span className="flex-1">
-                <span className="block text-sm font-semibold">Sugerir fluxos</span>
-                <span className="block text-[11px] text-muted-foreground">Preencha só o que souber do cliente. Usa o valor e as datas do imóvel abaixo.</span>
-              </span>
-              <ChevronDown className={`w-4 h-4 text-muted-foreground transition-transform ${verSugerir ? "rotate-180" : ""}`} />
-            </button>
-            {verSugerir && (
-              <>
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted/60 p-1" role="tablist" aria-label="Como montar o fluxo">
+            {([
+              ["montar", "Montar", Calculator],
+              ["colar", "Colar texto", ClipboardPaste],
+              ["sugerir", "Sugerir", Sparkles],
+            ] as const).map(([v, rot, Ic]) => (
+              <button key={v} type="button" role="tab" aria-selected={modo === v} onClick={() => setModo(v)} className={`flex items-center justify-center gap-1.5 rounded-lg py-2 text-sm font-semibold transition-colors ${modo === v ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>
+                <Ic className="w-4 h-4" /> {rot}
+              </button>
+            ))}
+          </div>
+
+          {modo === "colar" && (
+            <section className="rounded-xl border bg-card/60 p-3.5 space-y-3">
+              <p className="text-xs text-muted-foreground">Cole o fluxo como você manda para o cliente (ato, sinais, mensais, anuais, chaves, financiamento, valor total). Datas como "entrega dez/2029" ou "(jan/2027 a abr/2029)" também são lidas.</p>
+              <Textarea value={textoColado} onChange={(x) => setTextoColado(x.target.value)} rows={9} className="font-mono text-[12.5px]" placeholder={"Ato de R$ 23.016,00 (6,00%)\n5 sinais de R$ 5.800,00 (1,51% cada), total de R$ 29.000,00 (7,56%)\n28 mensais de R$ 1.400,00 …\n2 anuais de R$ 16.192,00 …\n\nFinanciamento bancário: R$ 260.000,00\nValor total do imóvel: R$ 383.600,00"} />
+              <Button className="w-full gap-1.5 rounded-full" disabled={!textoColado.trim()} onClick={montarDoTexto}>
+                <Wand2 className="w-4 h-4" /> Montar fluxo
+              </Button>
+              {leitura && (
+                <div className="space-y-1.5 text-xs">
+                  {leitura.achou.length > 0 && <p className="text-emerald-700 dark:text-emerald-300">✓ Entendi: {leitura.achou.join(" · ")}</p>}
+                  {leitura.conferencia && <p className="flex gap-1 text-amber-700 dark:text-amber-300"><AlertTriangle className="w-3.5 h-3.5 shrink-0 mt-0.5" /> {leitura.conferencia}</p>}
+                  {leitura.naoEntendi.length > 0 && <p className="text-muted-foreground">Ignorei: {leitura.naoEntendi.join(" · ")}</p>}
+                </div>
+              )}
+            </section>
+          )}
+
+          {modo === "sugerir" && (
+            <section className="rounded-xl border bg-card/60 p-3.5 space-y-3">
+              <p className="text-xs text-muted-foreground">Preencha só o que souber do cliente. Usa o valor e as datas do imóvel (aba Montar).</p>
                 <div className="grid grid-cols-2 gap-2">
                   <CampoNumero opcional label="Tem para o ato" valor={restr.atoValor || 0} onChange={(v) => setR("atoValor", v)} sufixo="R$" />
                   <CampoNumero opcional label="ou ato fixo de" valor={restr.atoPct || 0} onChange={(v) => setR("atoPct", v)} sufixo="%" casas={4} />
@@ -363,17 +419,18 @@ export function FluxoObraModule() {
                             <AlertTriangle className="w-3 h-3 shrink-0 mt-0.5" /> {a}
                           </p>
                         ))}
-                        <Button size="sm" variant="outline" className="mt-auto rounded-full" onClick={() => usar(s)}>
+                        <Button size="sm" variant="outline" className="mt-auto rounded-full" onClick={() => { usar(s); setModo("montar"); }}>
                           Usar este fluxo
                         </Button>
                       </article>
                     ))}
                   </div>
                 )}
-              </>
-            )}
-          </section>
+            </section>
+          )}
 
+          {modo === "montar" && (
+            <>
           <Bloco titulo="Imóvel">
             <div className="grid grid-cols-2 gap-2">
               <label className="block space-y-1">
@@ -427,97 +484,85 @@ export function FluxoObraModule() {
             </div>
           </Bloco>
 
-          <Bloco titulo="Ato / sinal" cor={COR.ato}>
-            <CampoPct label="Ato" pctV={e.atoPct} valorImovel={e.valor} onChange={(v) => set("atoPct", v)} />
-            <CampoNumero label="Dividir o ato em" valor={e.atoParcelas} onChange={(v) => set("atoParcelas", Math.max(1, Math.round(v)))} sufixo="x" casas={0} min={1} dica={e.atoParcelas > 1 ? `Ato + ${e.atoParcelas - 1} complemento(s) nos meses seguintes. As mensais começam depois.` : "1 = tudo no ato."} />
-          </Bloco>
-
-          <Bloco titulo="Mensais (durante a obra)" cor={COR.mensal}>
-            <CampoPct label="Total das mensais" pctV={e.mensaisPct} valorImovel={e.valor} onChange={(v) => set("mensaisPct", v)} />
-            <div className="grid grid-cols-2 gap-2">
-              <CampoNumero label="1ª mensal após o ato" valor={e.mensaisInicio} onChange={(v) => set("mensaisInicio", Math.max(0, Math.round(v)))} sufixo="mês" casas={0} />
-              <CampoMes label="Pagar obra até" valor={e.mensaisAte} onChange={(v) => set("mensaisAte", v)} dica={e.mensaisAte ? "" : "Vazio = até o mês antes das chaves"} />
-            </div>
-            {r.mensal.qtd > 0 && (
-              <p className="text-sm">
-                <b className="tabular-nums">{r.mensal.qtd}x de {brl(r.mensal.parcela)}</b>{" "}
-                <span className="text-muted-foreground">
-                  ({mesBonito(r.mensal.primeira!)} a {mesBonito(r.mensal.ultima!)})
-                </span>
-              </p>
-            )}
-          </Bloco>
-
-          <Bloco
-            titulo="Intermediárias (balões)"
-            cor={COR.interm}
-            direita={
-              <div className="flex rounded-full bg-muted p-0.5 text-xs">
+          <section className="rounded-xl border bg-card/60 p-3.5 space-y-2">
+            <div className="flex items-center justify-between gap-2">
+              <h3 className="text-sm font-semibold">Parcelas</h3>
+              <div className="flex rounded-full bg-muted p-0.5 text-[11px]">
                 {(["anual", "semestral"] as const).map((p) => (
-                  <button key={p} type="button" onClick={() => set("intermPeriodo", p)} className={`rounded-full px-2.5 py-1 font-medium ${e.intermPeriodo === p ? "bg-background shadow-sm" : "text-muted-foreground"}`}>
+                  <button key={p} type="button" onClick={() => set("intermPeriodo", p)} className={`rounded-full px-2.5 py-0.5 font-medium ${e.intermPeriodo === p ? "bg-background shadow-sm" : "text-muted-foreground"}`}>
                     {p === "anual" ? "Anuais" : "Semestrais"}
                   </button>
                 ))}
               </div>
-            }
-          >
-            <CampoPct label="Total das intermediárias" pctV={e.intermPct} valorImovel={e.valor} onChange={(v) => set("intermPct", v)} />
-            <div className="grid grid-cols-2 gap-2">
-              <CampoNumero label="Quantas" valor={e.intermQtd} onChange={(v) => set("intermQtd", Math.max(0, Math.round(v)))} casas={0} />
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-muted-foreground">Mês da 1ª</span>
-                <select value={e.intermMes} onChange={(x) => set("intermMes", Number(x.target.value))} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                  {["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"].map((m, i) => (
-                    <option key={m} value={i + 1}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
-              </label>
             </div>
-            {r.interm.qtd > 0 && (
-              <p className="text-sm">
-                <b className="tabular-nums">{r.interm.qtd}x de {brl(r.interm.parcela)}</b> <span className="text-muted-foreground">({r.interm.meses.map(mesBonito).join(", ")})</span>
-              </p>
-            )}
-          </Bloco>
-
-          <Bloco titulo="Chaves" cor={COR.chaves}>
-            <CampoPct label="Pago na entrega (sem financiar)" pctV={e.chavesPct} valorImovel={e.valor} onChange={(v) => set("chavesPct", v)} dica="O restante até 100% vai para o financiamento." />
-          </Bloco>
-
-          <Bloco
-            titulo="Correção durante a obra (INCC)"
-            direita={<Switch checked={e.incc > 0} onCheckedChange={(v) => set("incc", v ? 6 : 0)} aria-label="Usar correção" />}
-          >
-            {e.incc > 0 ? (
-              <CampoNumero label="INCC estimado" valor={e.incc} onChange={(v) => set("incc", Math.max(0, v))} sufixo="% a.a." dica="Estimativa: o índice real muda mês a mês. O saldo financiado também é corrigido até as chaves." />
-            ) : (
-              <p className="text-xs text-muted-foreground">Desligado: mostra os valores de tabela, sem correção.</p>
-            )}
-          </Bloco>
-
-          <Bloco titulo="Financiamento do saldo">
-            <div className="grid grid-cols-3 gap-2">
-              <CampoNumero label="Juros" valor={e.taxaAno} onChange={(v) => set("taxaAno", v)} sufixo="% a.a." passo={0.25} />
-              <CampoNumero label="Prazo" valor={e.prazoMeses} onChange={(v) => set("prazoMeses", Math.max(1, Math.round(v)))} sufixo="meses" casas={0} passo={12} min={1} />
-              <label className="block space-y-1">
-                <span className="text-xs font-medium text-muted-foreground">Sistema</span>
-                <select value={e.sistema} onChange={(x) => set("sistema", x.target.value as any)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                  <option value="SAC">SAC</option>
-                  <option value="PRICE">Price</option>
-                </select>
-              </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
+              <span>Cada parcela</span><span className="hidden sm:block">Total</span><span>% do imóvel</span>
             </div>
-            <CampoNumero label="Parcela pode usar até" valor={e.comprometimento} onChange={(v) => set("comprometimento", v)} sufixo="% renda" passo={1} dica="Os bancos costumam aceitar até 30% da renda." />
-          </Bloco>
-
-          <Bloco titulo="Visão do investidor">
-            <div className="grid grid-cols-2 gap-2">
-              <CampoNumero label="Valorização até a entrega" valor={e.valorizacaoAno} onChange={(v) => set("valorizacaoAno", v)} sufixo="% a.a." />
-              <CampoNumero label="Aluguel estimado" valor={e.aluguelPct} onChange={(v) => set("aluguelPct", v)} sufixo="%/mês" passo={0.05} dica="% do valor do imóvel por mês" />
+            <LinhaParcela cor={COR.ato} nome="Ato" sub={mesBonito(e.inicio)} qtd={1} qtdFixa parcela={r.ato.total} total={r.ato.total} pctV={e.atoPct} valor={e.valor} onPct={(v) => set("atoPct", v)} />
+            <LinhaParcela cor={COR.sinal} nome="Sinais" sub={r.sinais.qtd ? `${mesBonito(r.sinais.primeira!)} a ${mesBonito(r.sinais.ultima!)}` : "mensais logo após o ato"} qtd={e.sinaisQtd} parcela={r.sinais.parcela} total={r.sinais.total} pctV={e.sinaisPct} valor={e.valor} onQtd={(q) => set("sinaisQtd", q)} onPct={(v) => setE((x) => ({ ...x, sinaisPct: v, sinaisQtd: v > 0 && !x.sinaisQtd ? 1 : x.sinaisQtd }))} />
+            <LinhaParcela cor={COR.mensal} nome="Mensais" sub={r.mensal.qtd ? `${mesBonito(r.mensal.primeira!)} a ${mesBonito(r.mensal.ultima!)}` : ""} qtd={e.mensaisQtd || r.mensal.qtd} auto={!e.mensaisQtd} onAuto={() => set("mensaisQtd", 0)} parcela={r.mensal.parcela} total={r.mensal.total} pctV={e.mensaisPct} valor={e.valor} onQtd={(q) => set("mensaisQtd", q)} onPct={(v) => set("mensaisPct", v)} />
+            <LinhaParcela cor={COR.interm} nome={e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais"} sub={r.interm.meses.map(mesBonito).join(", ")} qtd={e.intermQtd} parcela={r.interm.parcela} total={r.interm.total} pctV={e.intermPct} valor={e.valor} qtdReal={r.interm.qtd} onQtd={(q) => set("intermQtd", q)} onPct={(v) => setE((x) => ({ ...x, intermPct: v, intermQtd: v > 0 && !x.intermQtd ? 1 : x.intermQtd }))} />
+            <LinhaParcela cor={COR.chaves} nome="Chaves" sub={mesBonito(e.entrega)} qtd={1} qtdFixa parcela={r.chaves} total={r.chaves} pctV={e.chavesPct} valor={e.valor} onPct={(v) => set("chavesPct", v)} />
+            <div className="flex items-center gap-2 rounded-lg bg-muted/50 px-2.5 py-2.5 text-sm">
+              <span className={`w-2.5 h-2.5 rounded-full ${COR.fin}`} />
+              <span className="flex-1 font-semibold">Financiamento <span className="text-xs font-normal text-muted-foreground">na entrega · o que sobra</span></span>
+              <span className="font-bold tabular-nums">{brl(r.financiado)}</span>
+              <span className="w-16 text-right tabular-nums">{pct(r.financiadoPct)}</span>
             </div>
-          </Bloco>
+            <div className="flex justify-between border-t pt-2 text-sm font-semibold tabular-nums">
+              <span>Total na obra</span>
+              <span>{brl(r.obraTotal)} · {pct(r.obraPct)}</span>
+            </div>
+          </section>
+
+          <details className="rounded-xl border bg-card/60 p-3.5 group" open={maisOpcoes} onToggle={(x) => setMaisOpcoes((x.target as HTMLDetailsElement).open)}>
+            <summary className="cursor-pointer text-sm font-semibold list-none flex items-center gap-2">
+              <ChevronDown className="w-4 h-4 transition-transform group-open:rotate-180" /> Mais opções
+              <span className="text-xs font-normal text-muted-foreground">datas · INCC · banco · investidor</span>
+            </summary>
+            <div className="mt-3 space-y-4">
+              <div className="grid grid-cols-2 gap-2">
+                <CampoNumero label="1ª mensal após o ato" valor={e.mensaisInicio} onChange={(v) => set("mensaisInicio", Math.max(0, Math.round(v)))} sufixo="mês" casas={0} dica={e.sinaisQtd ? "Nunca antes do último sinal" : undefined} />
+                <CampoMes label="Pagar obra até" valor={e.mensaisAte} onChange={(v) => set("mensaisAte", v)} dica={e.mensaisAte ? "" : "Vazio = até o mês antes das chaves"} />
+                <label className="block space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground">Mês da 1ª {e.intermPeriodo === "semestral" ? "semestral" : "anual"}</span>
+                  <select value={e.intermMes} onChange={(x) => set("intermMes", Number(x.target.value))} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                    {["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"].map((m, i) => (
+                      <option key={m} value={i + 1}>{m}</option>
+                    ))}
+                  </select>
+                </label>
+                <div className="space-y-1">
+                  <span className="text-xs font-medium text-muted-foreground flex items-center justify-between">INCC na obra <Switch checked={e.incc > 0} onCheckedChange={(v) => set("incc", v ? 6 : 0)} aria-label="Usar correção INCC" /></span>
+                  {e.incc > 0 ? <CampoNumero label="" valor={e.incc} onChange={(v) => set("incc", Math.max(0, v))} sufixo="% a.a." /> : <p className="text-[11px] text-muted-foreground pt-1">Desligado: valores de tabela.</p>}
+                </div>
+              </div>
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">Financiamento</h4>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                  <CampoNumero label="Juros" valor={e.taxaAno} onChange={(v) => set("taxaAno", v)} sufixo="% a.a." passo={0.25} />
+                  <CampoNumero label="Prazo" valor={e.prazoMeses} onChange={(v) => set("prazoMeses", Math.max(1, Math.round(v)))} sufixo="meses" casas={0} passo={12} min={1} />
+                  <label className="block space-y-1">
+                    <span className="text-xs font-medium text-muted-foreground">Sistema</span>
+                    <select value={e.sistema} onChange={(x) => set("sistema", x.target.value as any)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                      <option value="SAC">SAC</option>
+                      <option value="PRICE">Price</option>
+                    </select>
+                  </label>
+                  <CampoNumero label="Usa até" valor={e.comprometimento} onChange={(v) => set("comprometimento", v)} sufixo="% renda" passo={1} />
+                </div>
+              </div>
+              <div>
+                <h4 className="text-[11px] font-bold uppercase tracking-wide text-muted-foreground mb-1.5">Investidor</h4>
+                <div className="grid grid-cols-2 gap-2">
+                  <CampoNumero label="Valorização até a entrega" valor={e.valorizacaoAno} onChange={(v) => set("valorizacaoAno", v)} sufixo="% a.a." />
+                  <CampoNumero label="Aluguel estimado" valor={e.aluguelPct} onChange={(v) => set("aluguelPct", v)} sufixo="%/mês" passo={0.05} />
+                </div>
+              </div>
+            </div>
+          </details>
+            </>
+          )}
         </div>
 
         {/* ---------- resultado ---------- */}
@@ -591,7 +636,7 @@ export function FluxoObraModule() {
                 </div>
                 <div className="flex h-20 items-end gap-px" role="img" aria-label="Desembolso por mês">
                   {r.porMes.map((m) => {
-                    const cor = m.tipos.includes("Ato") || m.tipos.includes("Complemento do ato") ? COR.ato : m.tipos.includes("Chaves") ? COR.chaves : m.tipos.includes("Intermediária") ? COR.interm : COR.mensal;
+                    const cor = m.tipos.includes("Ato") ? COR.ato : m.tipos.includes("Sinal") ? COR.sinal : m.tipos.includes("Chaves") ? COR.chaves : m.tipos.includes("Intermediária") ? COR.interm : COR.mensal;
                     return <div key={m.mes} className={`flex-1 min-w-[2px] rounded-t-sm ${cor}`} style={{ height: `${Math.max(3, (m.corrigido / maxMes) * 100)}%` }} title={`${mesBonito(m.mes)}: ${brl(m.corrigido)} (${m.tipos.join(" + ")})`} />;
                   })}
                 </div>

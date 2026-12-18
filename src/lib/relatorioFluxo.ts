@@ -3,10 +3,10 @@
 import { brl, brl0, difMeses, mesBonito, pct, somarMeses, type FluxoEntrada, type FluxoResultado } from "@/lib/fluxoObra";
 
 const AZUL = "#013459";
-const C = { ato: "#0ea5e9", mensal: "#f59e0b", interm: "#8b5cf6", chaves: "#10b981", fin: "#94a3b8", linha: "#013459", grade: "#e5e7eb", texto: "#334155" };
+const C = { ato: "#0ea5e9", sinal: "#22d3ee", mensal: "#f59e0b", interm: "#8b5cf6", chaves: "#10b981", fin: "#94a3b8", linha: "#013459", grade: "#e5e7eb", texto: "#334155" };
 const esc = (t: string) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const k = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mi` : Math.abs(v) >= 1e3 ? `${(v / 1e3).toLocaleString("pt-BR", { maximumFractionDigits: Math.abs(v) >= 1e4 ? 0 : 1 })} mil` : `${Math.round(v)}`);
-const corTipo = (t: string) => (t === "Ato" || t === "Complemento do ato" ? C.ato : t === "Mensal" ? C.mensal : t === "Intermediária" ? C.interm : C.chaves);
+const corTipo = (t: string) => (t === "Ato" ? C.ato : t === "Sinal" ? C.sinal : t === "Mensal" ? C.mensal : t === "Intermediária" ? C.interm : C.chaves);
 
 // arredonda o topo do eixo para um número "bonito"
 function topoBonito(v: number) {
@@ -35,7 +35,7 @@ function graficoMensal(e: FluxoEntrada, r: FluxoResultado) {
   let barras = "";
   porMes.forEach((x, i) => {
     let base = 0;
-    const tipos = ["Ato", "Complemento do ato", "Mensal", "Intermediária", "Chaves"];
+    const tipos = ["Ato", "Sinal", "Mensal", "Intermediária", "Chaves"];
     for (const t of tipos) {
       const v = x.ps.filter((p) => p.tipo === t).reduce((s, p) => s + p.corrigido, 0);
       if (!v) continue;
@@ -132,6 +132,7 @@ function graficoInvestidor(e: FluxoEntrada, r: FluxoResultado) {
 function barraComposicao(e: FluxoEntrada, r: FluxoResultado) {
   const f = [
     ["Ato", e.atoPct, C.ato, r.ato.total],
+    ["Sinais", e.sinaisPct || 0, C.sinal, r.sinais.total],
     ["Mensais", e.mensaisPct, C.mensal, r.mensal.total],
     [e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais", e.intermPct, C.interm, r.interm.total],
     ["Chaves", e.chavesPct, C.chaves, r.chaves],
@@ -145,7 +146,7 @@ function resumoPorAno(e: FluxoEntrada, r: FluxoResultado) {
   const anos = [...new Set(r.parcelas.map((p) => p.mes.slice(0, 4)))];
   const soma = (a: string, f: (t: string) => boolean) => r.parcelas.filter((p) => p.mes.startsWith(a) && f(p.tipo)).reduce((s, p) => s + p.corrigido, 0);
   const linhas = anos.map((a) => {
-    const ato = soma(a, (t) => t === "Ato" || t === "Complemento do ato");
+    const ato = soma(a, (t) => t === "Ato" || t === "Sinal");
     const men = soma(a, (t) => t === "Mensal");
     const int = soma(a, (t) => t === "Intermediária");
     const ch = soma(a, (t) => t === "Chaves");
@@ -158,8 +159,8 @@ function resumoPorAno(e: FluxoEntrada, r: FluxoResultado) {
     }
     return `<tr><td><b>${a}</b> <span class="s">(${meses} meses)</span></td><td>${ato ? brl0(ato) : "—"}</td><td>${men ? brl0(men) : "—"}</td><td>${int ? brl0(int) : "—"}</td><td>${ch ? brl0(ch) : "—"}</td><td><b>${brl0(tot)}</b></td><td>${meses ? brl0(tot / meses) : "—"}</td></tr>`;
   });
-  return `<table class="ano"><thead><tr><th>Ano</th><th>Ato</th><th>Mensais</th><th>${e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais"}</th><th>Chaves</th><th>Total no ano</th><th>Média/mês</th></tr></thead><tbody>${linhas.join("")}
-    <tr class="tot"><td>Obra</td><td>${brl0(r.ato.total)}</td><td>${brl0(r.mensal.total)}</td><td>${brl0(r.interm.total)}</td><td>${brl0(r.chaves)}</td><td>${brl0(r.obraCorrigido)}</td><td></td></tr></tbody></table>`;
+  return `<table class="ano"><thead><tr><th>Ano</th><th>Ato + sinais</th><th>Mensais</th><th>${e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais"}</th><th>Chaves</th><th>Total no ano</th><th>Média/mês</th></tr></thead><tbody>${linhas.join("")}
+    <tr class="tot"><td>Obra</td><td>${brl0(r.ato.total + r.sinais.total)}</td><td>${brl0(r.mensal.total)}</td><td>${brl0(r.interm.total)}</td><td>${brl0(r.chaves)}</td><td>${brl0(r.obraCorrigido)}</td><td></td></tr></tbody></table>`;
 }
 
 // fluxo de obra completo, mês a mês, em duas colunas por página
@@ -170,7 +171,7 @@ function fluxoMesAMes(e: FluxoEntrada, r: FluxoResultado) {
     const ps = r.parcelas.filter((p) => p.mes === m);
     const tot = ps.reduce((s, p) => s + p.corrigido, 0);
     acum += tot;
-    const tipos = ps.map((p) => `<span class="tag" style="background:${corTipo(p.tipo)}">${p.tipo === "Complemento do ato" ? "Ato" : p.tipo === "Intermediária" ? (e.intermPeriodo === "semestral" ? "Semestral" : "Anual") : p.tipo}${p.tipo === "Mensal" ? ` ${p.n}` : ""}</span>`).join(" ");
+    const tipos = ps.map((p) => `<span class="tag" style="background:${corTipo(p.tipo)}">${p.tipo === "Intermediária" ? (e.intermPeriodo === "semestral" ? "Semestral" : "Anual") : p.tipo}${p.tipo === "Mensal" || p.tipo === "Sinal" ? ` ${p.n}` : ""}</span>`).join(" ");
     return `<tr><td>${mesBonito(m)}</td><td>${tipos}</td><td class="n">${brl(tot)}</td><td class="n s">${pct((acum / Math.max(1, e.valor)) * 100)}</td></tr>`;
   });
   const metade = Math.ceil(linhas.length / 2);
@@ -224,7 +225,7 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
   </div>
 
   <div class="cards">
-    ${card("Ato", brl0(r.ato.total), r.ato.qtd > 1 ? `${r.ato.qtd}x de ${brl0(r.ato.parcela)}` : pct(e.atoPct))}
+    ${card("Ato" + (r.sinais.qtd ? " + sinais" : ""), brl0(r.ato.total + r.sinais.total), r.sinais.qtd ? `ato ${brl0(r.ato.total)} + ${r.sinais.qtd}x ${brl0(r.sinais.parcela)}` : pct(e.atoPct))}
     ${card("Mensal na obra", r.mensal.qtd ? brl0(r.mensal.parcela) : "—", r.mensal.qtd ? `${r.mensal.qtd}x · ${mesBonito(r.mensal.primeira!)} a ${mesBonito(r.mensal.ultima!)}` : "")}
     ${card(e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais", r.interm.qtd ? brl0(r.interm.parcela) : "—", r.interm.qtd ? `${r.interm.qtd}x · ${r.interm.meses.map(mesBonito).join(", ")}` : "")}
     ${card("Financiamento", brl0(e.incc > 0 ? r.financiadoCorrigido : r.financiado), `${pct(r.financiadoPct)} na entrega`)}
@@ -235,7 +236,7 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
 
   <h2>Quanto sai em cada mês</h2>
   <div class="graf">
-    <div class="chave"><span><i style="background:${C.ato}"></i>Ato</span><span><i style="background:${C.mensal}"></i>Mensais</span><span><i style="background:${C.interm}"></i>${e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais"}</span><span><i style="background:${C.chaves}"></i>Chaves</span><span><i style="background:${C.linha}"></i>Curva do acumulado</span></div>
+    <div class="chave"><span><i style="background:${C.ato}"></i>Ato</span>${r.sinais.qtd ? `<span><i style="background:${C.sinal}"></i>Sinais</span>` : ""}<span><i style="background:${C.mensal}"></i>Mensais</span><span><i style="background:${C.interm}"></i>${e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais"}</span><span><i style="background:${C.chaves}"></i>Chaves</span><span><i style="background:${C.linha}"></i>Curva do acumulado</span></div>
     ${graficoMensal(e, r)}
   </div>
   <div class="destaques" style="margin-top:8px">
