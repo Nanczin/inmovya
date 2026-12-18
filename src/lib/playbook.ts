@@ -29,8 +29,6 @@ export const ROTINA_SEMANA: Bloco[] = [
     passos: ["Registrar os números de ontem no nine box", "Gerar o Plano do Dia", "Ler as prioridades e aprovar as mensagens"],
     acoes: [
       { rotulo: "Registrar números", especial: "registrar" },
-      { rotulo: "Gerar Plano do Dia", especial: "planoDoDia" },
-      { rotulo: "Abrir O Plano", ir: "o-plano" },
     ],
   },
   {
@@ -133,7 +131,6 @@ export const ROTINA_SEMANA: Bloco[] = [
     passos: ["Preencher o nine box de hoje", "Gerar e aprovar as mensagens de amanhã dos 70%"],
     acoes: [
       { rotulo: "Registrar números", especial: "registrar" },
-      { rotulo: "Abrir O Plano", ir: "o-plano" },
     ],
   },
 ];

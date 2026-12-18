@@ -26,7 +26,6 @@ export async function executarAcao(a: Acao, onIr?: Ir) {
     return;
   }
   // no celular, esteira e 1º contato saem pela Fila do WhatsApp
-  if (a.ir === "esteiras" && ehCelular()) return onIr?.("whatsapp");
   onIr?.(a.ir, a.params);
 }
 

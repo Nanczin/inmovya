@@ -50,8 +50,6 @@ const grupos: { titulo: string; itens: Item[] }[] = [
       { id: "leads", label: "Leads", icon: Users },
       { id: "negocios", label: "Negócios", icon: Briefcase },
       { id: "esteiras", label: "Esteiras", icon: Workflow },
-      { id: "whatsapp", label: "Fila do WhatsApp", icon: MessageCircle },
-      { id: "o-plano", label: "O Plano", icon: Sparkles },
     ],
   },
   {

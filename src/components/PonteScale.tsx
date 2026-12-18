@@ -14,7 +14,6 @@ try {
 }
 import { colocarNaEsteira, tirarDaEsteira, enviadoHoje } from "@/lib/esteiras";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
-import { contextoDoLead, criarPedido, comandoDoPedido, iniciarCompletarPedidos } from "@/lib/oPlano";
 
 const CAMPOS = "id, nome, telefone, email, status, tags, origem, observacoes, esteira_id, esteira_passo, esteira_proximo, created_at";
 const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
@@ -216,27 +215,9 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
       if (error) throw error;
       return { tarefas: await tarefasDoLead(d.id) };
     }
-    case "gerarPlano": {
-      // botão "Gerar Plano" da conversa: acha o lead PELO TELEFONE (nunca pelo nome) e cria o pedido com a conversa
-      const achados = await acharPorTelefone(d.telefone);
-      if (!achados.length) return { semLead: true };
-      const lead = achados[0] as any;
-      const ctx = await contextoDoLead(lead.id);
-      const conversa = (Array.isArray(d.mensagens) ? d.mensagens : []).slice(-30).map((m: any) => ({
-        quem: String(m.quem || ""),
-        texto: String(m.texto || "").slice(0, 2000),
-        hora: m.hora ? String(m.hora) : null,
-      }));
-      const id = await criarPedido("lead", lead.id, "scale", {
-        ...ctx,
-        telefone_da_conversa: String(d.telefone || ""),
-        conversa_whatsapp: conversa,
-        etiquetas_whatsapp: Array.isArray(d.etiquetas) ? d.etiquetas.map(String) : [],
-        leads_com_mesmo_telefone: achados.length,
-      });
-      window.dispatchEvent(new Event("oplano:atualizar"));
-      return { pedidoId: id, comando: comandoDoPedido(id), nome: lead.nome };
-    }
+    case "gerarPlano":
+      // O Plano foi tirado do Inmovya
+      throw new Error("O Plano foi tirado do Inmovya.");
     case "abrir": {
       // com uma esteira rodando nesta aba, não troca de tela (abre outra aba do Inmovya)
       let rodando = false;
@@ -256,8 +237,6 @@ async function atender(op: string, d: any, irPara: (url: string) => void) {
 
 export function PonteScale() {
   const navigate = useNavigate();
-  // pedidos do O Plano feitos no celular: este computador completa com as conversas do WhatsApp
-  useEffect(() => iniciarCompletarPedidos(), []);
   useEffect(() => {
     const ouvir = async (ev: Event) => {
       const { token, op, dados } = ((ev as CustomEvent).detail || {}) as any;

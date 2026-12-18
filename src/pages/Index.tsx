@@ -10,7 +10,6 @@ import { Header } from "@/components/Header";
 import { EsteiraEmAndamento } from "@/components/esteiras/EsteiraEmAndamento";
 import { SincronizarFotos } from "@/components/SincronizarFotos";
 import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
-import { EnvioPlanoFlutuante } from "@/components/EnvioPlanoFlutuante";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
@@ -128,7 +127,7 @@ const Index = () => {
   // Links diretos: /leads?lead=ID · /negocios?coluna=p2 · /esteiras?esteira=ID · /ligacoes · /relatorios?registrar=1 · /agenda
   useEffect(() => {
     const seg = location.pathname.replace(/^\/+/, "").split("/")[0];
-    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", "o-plano": "o-plano", piloto: "piloto", whatsapp: "whatsapp", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
+    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
     const mod = modulos[seg];
     if (!mod) return;
     const p = new URLSearchParams(location.search);
@@ -297,7 +296,6 @@ const Index = () => {
     <RespostasWhatsApp />
     <SincronizarFotos />
     <DecisaoWhatsApp />
-    <EnvioPlanoFlutuante onAbrir={() => setActiveModule("o-plano")} />
     {activeModule !== "esteiras" && <EsteiraEmAndamento onAbrir={() => setActiveModule("esteiras")} />}
     </SidebarProvider>
   );

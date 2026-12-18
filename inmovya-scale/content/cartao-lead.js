@@ -397,6 +397,8 @@
   // ---------- ações ----------
   // ---------- O Plano (time de agentes no Claude) ----------
   function htmlPlano() {
+    return ''; // O Plano foi tirado do Inmovya (1.47.1): sem o botão "Gerar Plano" no cartão
+    // eslint-disable-next-line no-unreachable
     const p = st.planoPedido && st.planoPedido.chatId === st.chatId ? st.planoPedido : null;
     return `<div class="sec"><button type="button" class="btn plano" data-a="gerarPlano" title="Manda as últimas 30 mensagens desta conversa para o time de agentes no Claude. Nada é enviado ao lead." ${st.ocupado ? 'disabled' : ''}>✨ Gerar Plano</button>
       ${p ? `<div class="plano-ok"><button type="button" class="btn" data-a="abrirClaude">Abrir no Claude</button><button type="button" class="btn leve" data-a="copiarComando">Copiar comando</button></div>` : ''}</div>`;
