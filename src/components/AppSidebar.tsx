@@ -21,6 +21,7 @@ import {
   Mail,
   Settings,
   BarChart3,
+  Calculator,
   Phone,
   AtSign,
   Filter,
@@ -62,7 +63,10 @@ const grupos: { titulo: string; itens: Item[] }[] = [
   },
   {
     titulo: "Resultados",
-    itens: [{ id: "relatorios", label: "Relatórios", icon: BarChart3 }],
+    itens: [
+      { id: "relatorios", label: "Relatórios", icon: BarChart3 },
+      { id: "fluxo", label: "Calculadora de fluxo", icon: Calculator },
+    ],
   },
 ];
 

@@ -40,6 +40,7 @@ const moduleNames: Record<string, string> = {
   whatsapp: "WhatsApp",
   arena: "Hoje",
   relatorios: "Relatórios",
+  fluxo: "Calculadora de fluxo",
   settings: "Configurações"
 };
 export function Header({
