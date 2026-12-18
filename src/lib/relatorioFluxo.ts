@@ -235,7 +235,8 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
     ${card("Financiamento", brl0(e.incc > 0 ? r.financiadoCorrigido : r.financiado), `${pct(r.financiadoPct)} na entrega`)}
   </div>
 
-  ${r.his ? `<div class="his ${r.his.acimaTeto || !(e.sistema === "PRICE" ? r.his.rendaPrice : r.his.rendaSac) ? "ruim" : ""}"><b>Ressalva ${r.his.tipo}</b> — ${esc(r.his.ressalva)}<br>
+  ${r.his && r.his.investidor ? `<div class="his ${r.his.acimaTeto ? "ruim" : ""}"><b>Ressalva ${r.his.tipo} · compra como investidor</b> — ${esc(r.his.ressalva)}<br>${r.his.acimaTeto ? "✗ Valor acima do teto" : "✓ Valor dentro do teto"} · ${r.his.regrasInvestidor.map(esc).join(" · ")}</div>` : ""}
+  ${r.his && !r.his.investidor ? `<div class="his ${r.his.acimaTeto || !(e.sistema === "PRICE" ? r.his.rendaPrice : r.his.rendaSac) ? "ruim" : ""}"><b>Ressalva ${r.his.tipo}</b> — ${esc(r.his.ressalva)}<br>
     ${r.his.acimaTeto ? "✗" : "✓"} Valor ${r.his.acimaTeto ? "acima" : "dentro"} do teto${r.financiado > 0 ? ` · ${r.his.rendaSac ? "✓" : "✗"} SAC pede renda ≈ ${brl0(r.tabelas.SAC.rendaMinima)} · ${r.his.rendaPrice ? "✓" : "✗"} Price pede ≈ ${brl0(r.tabelas.PRICE.rendaMinima)} (máx. da faixa ${brl0(r.his.rendaMax)})` : ""}</div>` : ""}
 
   <h2>Como o valor é pago</h2>

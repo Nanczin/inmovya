@@ -538,6 +538,18 @@ export function FluxoObraModule() {
               </label>
             </div>
             {faixaHIS(e.tipoUnidade) && (
+              <div className="flex items-center gap-2 -mt-0.5">
+                <span className="text-xs font-medium text-muted-foreground">Compra como</span>
+                <div className="flex rounded-full bg-muted p-0.5 text-xs">
+                  {(["morador", "investidor"] as const).map((c) => (
+                    <button key={c} type="button" onClick={() => set("compraComo", c)} className={`rounded-full px-3 py-1 font-medium ${(e.compraComo || "morador") === c ? "bg-background shadow-sm" : "text-muted-foreground"}`}>
+                      {c === "morador" ? "Morador (família da faixa)" : "Investidor"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {faixaHIS(e.tipoUnidade) && (
               <p className="text-[11px] text-muted-foreground -mt-1">
                 Teto {e.tipoUnidade} ({TETOS_HIS.ano}): imóvel até <b className={r.his?.acimaTeto ? "text-red-600" : "text-foreground"}>{brl(faixaHIS(e.tipoUnidade)!.teto)}</b> · renda familiar até <b className="text-foreground">{brl0(faixaHIS(e.tipoUnidade)!.renda)}</b>/mês ·{" "}
                 <button type="button" className="text-primary hover:underline" onClick={() => { setRascTetos(JSON.parse(JSON.stringify(TETOS_HIS))); setEditarTetos(true); }}>
@@ -720,9 +732,16 @@ export function FluxoObraModule() {
             </div>
 
             {r.his && (
-              <div className={`rounded-lg border p-3 text-xs space-y-1.5 ${r.his.acimaTeto || (e.sistema === "PRICE" ? !r.his.rendaPrice : !r.his.rendaSac) ? "border-red-400/50 bg-red-500/10" : "border-sky-400/40 bg-sky-500/10"}`}>
-                <div className="flex items-center gap-1.5 font-semibold text-sm"><ShieldAlert className="w-4 h-4" /> Ressalva {r.his.tipo}</div>
+              <div className={`rounded-lg border p-3 text-xs space-y-1.5 ${r.his.acimaTeto || (!r.his.investidor && (e.sistema === "PRICE" ? !r.his.rendaPrice : !r.his.rendaSac)) ? "border-red-400/50 bg-red-500/10" : "border-sky-400/40 bg-sky-500/10"}`}>
+                <div className="flex items-center gap-1.5 font-semibold text-sm"><ShieldAlert className="w-4 h-4" /> Ressalva {r.his.tipo}{r.his.investidor ? " · investidor" : ""}</div>
                 <p className="text-muted-foreground">{r.his.ressalva}</p>
+                {r.his.investidor ? (
+                  <ul className="grid gap-0.5">
+                    <li>{r.his.acimaTeto ? "✗" : "✓"} Valor do imóvel {r.his.acimaTeto ? "acima" : "dentro"} do teto ({brl0(e.valor)} de {brl0(r.his.teto)})</li>
+                    {r.his.regrasInvestidor.map((x) => <li key={x}>• {x}</li>)}
+                    {r.his.aluguelLimitado && <li className="font-semibold">• O aluguel estimado foi limitado a {brl0(r.his.aluguelMax)}/mês.</li>}
+                  </ul>
+                ) : (
                 <ul className="grid gap-0.5">
                   <li>{r.his.acimaTeto ? "✗" : "✓"} Valor do imóvel {r.his.acimaTeto ? "acima" : "dentro"} do teto ({brl0(e.valor)} de {brl0(r.his.teto)})</li>
                   {r.financiado > 0 && (
@@ -732,6 +751,7 @@ export function FluxoObraModule() {
                     </>
                   )}
                 </ul>
+                )}
                 <p className="text-[10.5px] text-muted-foreground">Os tetos mudam todo janeiro (salário mínimo e INCC). A família precisa comprovar a renda da faixa.</p>
               </div>
             )}

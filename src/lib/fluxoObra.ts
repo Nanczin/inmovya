@@ -32,6 +32,7 @@ export const faixaHIS = (t?: TipoUnidade | null) => (t && t !== "mercado" ? TETO
 export type FluxoEntrada = {
   projeto: string;
   tipoUnidade?: TipoUnidade; // HIS-1 / HIS-2 / HMP: valor e renda têm teto
+  compraComo?: "morador" | "investidor"; // investidor não precisa se enquadrar na renda (mas não mora e só aluga/revende para família enquadrada)
   unidade: string;
   valor: number; // valor do imóvel (tabela)
   inicio: string; // "AAAA-MM": mês do ato
@@ -113,7 +114,7 @@ export type FluxoResultado = {
   investidor: { valorEntrega: number; ganho: number; roiCapital: number; aluguel: number; rendaCapital: number };
   avisos: string[];
   // ressalva de HIS/HMP: teto do imóvel, renda máxima da faixa e se o fluxo cabe nela
-  his: null | { tipo: TipoUnidade; teto: number; rendaMax: number; perCapita: number; sm: number; acimaTeto: boolean; rendaSac: boolean; rendaPrice: boolean; ressalva: string };
+  his: null | { tipo: TipoUnidade; investidor: boolean; teto: number; rendaMax: number; perCapita: number; sm: number; acimaTeto: boolean; rendaSac: boolean; rendaPrice: boolean; aluguelMax: number; aluguelLimitado: boolean; ressalva: string; regrasInvestidor: string[] };
 };
 
 // ---------- datas "AAAA-MM" ----------
@@ -285,7 +286,11 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
   const valorEntrega = valor * Math.pow(1 + (e.valorizacaoAno || 0) / 100, anosObra);
   const ganho = valorEntrega - valor - (obraCorrigido - obraTotal) - (financiadoCorrigido - financiado);
   const roiCapital = obraCorrigido > 0 ? (ganho / obraCorrigido) * 100 : 0;
-  const aluguel = (valorEntrega * (e.aluguelPct || 0)) / 100;
+  const fxAl = faixaHIS(e.tipoUnidade);
+  const aluguelLivre = (valorEntrega * (e.aluguelPct || 0)) / 100;
+  // HIS/HMP: aluguel no máximo 30% da renda familiar máxima da faixa
+  const aluguelMaxHIS = fxAl ? fxAl.renda * 0.3 : Infinity;
+  const aluguel = Math.min(aluguelLivre, aluguelMaxHIS);
   const rendaCapital = obraCorrigido > 0 ? (aluguel / obraCorrigido) * 100 : 0;
 
   const fx = faixaHIS(e.tipoUnidade);
@@ -294,9 +299,11 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
     const rSac = financiadoCorrigido > 0 ? (amort + financiadoCorrigido * jurosMes) / comp : 0;
     const rPrice = financiadoCorrigido > 0 ? pmt / comp : 0;
     const usada = e.sistema === "PRICE" ? rPrice : rSac;
-    if (usada > fx.renda + 0.5)
+    if (e.compraComo !== "investidor" && usada > fx.renda + 0.5)
       avisos.push(`Para aprovar no banco (${e.sistema === "PRICE" ? "Price" : "SAC"}) a renda precisa ser ≈ ${brl0(usada)}, acima do máximo de ${e.tipoUnidade} (${brl0(fx.renda)}).${e.sistema !== "PRICE" && rPrice <= fx.renda + 0.5 ? " Na Price cabe." : " Aumente o que paga na obra para financiar menos."}`);
   }
+  if (fxAl && e.compraComo === "investidor" && aluguelLivre > aluguelMaxHIS + 0.5)
+    avisos.push(`Aluguel estimado limitado a ${brl0(aluguelMaxHIS)}/mês: em ${e.tipoUnidade} o aluguel não pode passar de 30% da renda máxima da faixa.`);
   const qtdInt = intMeses.length;
   return {
     mesesObra,
@@ -319,8 +326,18 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
       const f = faixaHIS(e.tipoUnidade);
       if (!f) return null;
       const t = e.tipoUnidade as TipoUnidade;
+      const inv = e.compraComo === "investidor";
       return {
         tipo: t,
+        investidor: inv,
+        aluguelMax: r2(f.renda * 0.3),
+        aluguelLimitado: aluguelLivre > aluguelMaxHIS + 0.5,
+        regrasInvestidor: [
+          "Não precisa se enquadrar na renda da faixa, mas não pode morar no imóvel.",
+          `Por 10 anos, só pode alugar ou revender para família enquadrada em ${t} (renda até ${brl0(f.renda)}/mês).`,
+          `Aluguel máximo: 30% da renda máxima da faixa = ${brl0(f.renda * 0.3)}/mês.`,
+          "Proibido aluguel por temporada (Airbnb e similares) e comodato.",
+        ],
         teto: f.teto,
         rendaMax: f.renda,
         perCapita: f.perCapita,
@@ -328,7 +345,9 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
         acimaTeto: valor > f.teto + 0.005,
         rendaSac: tabelas.SAC.rendaMinima <= f.renda + 0.5,
         rendaPrice: tabelas.PRICE.rendaMinima <= f.renda + 0.5,
-        ressalva: `Unidade ${t}: valor máximo de ${brl(f.teto)} e renda familiar de até ${brl(f.renda)} por mês (${f.sm} salários mínimos) ou ${brl(f.perCapita)} por pessoa — ${TETOS_HIS.decreto}.`,
+        ressalva: inv
+          ? `Unidade ${t} comprada como investidor: valor máximo de ${brl(f.teto)}; o comprador não precisa comprovar a renda da faixa, mas a unidade só pode ser alugada ou revendida para família com renda de até ${brl(f.renda)}/mês — ${TETOS_HIS.decreto}.`
+          : `Unidade ${t}: valor máximo de ${brl(f.teto)} e renda familiar de até ${brl(f.renda)} por mês (${f.sm} salários mínimos) ou ${brl(f.perCapita)} por pessoa — ${TETOS_HIS.decreto}.`,
       };
     })(),
     investidor: { valorEntrega: r2(valorEntrega), ganho: r2(ganho), roiCapital, aluguel: r2(aluguel), rendaCapital },
@@ -357,9 +376,12 @@ export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado, opcoes?:
   L.push(`Financiamento bancário: ${brl(r.financiado)} (${p(r.financiado)})`);
   L.push(`Valor total do imóvel: ${brl(e.valor)} (100%)`);
   L.push(`Entrega: ${mesBonito(e.entrega)}`);
-  if (r.his) {
+  if (r.his && !r.his.investidor) {
     L.push("");
     L.push(`_Unidade ${r.his.tipo}: para famílias com renda de até ${brl0(r.his.rendaMax)}/mês (${r.his.sm} salários mínimos). Valor máximo da unidade ${brl(r.his.teto)} (${TETOS_HIS.ano}). Sujeito à comprovação de renda e às regras da Prefeitura de São Paulo._`);
+  } else if (r.his) {
+    L.push("");
+    L.push(`_Compra como investidor (${r.his.tipo}): não precisa comprovar a renda da faixa. A unidade é para locação ou revenda a famílias com renda de até ${brl0(r.his.rendaMax)}/mês, com aluguel de até ${brl0(r.his.aluguelMax)}/mês (sem Airbnb)._`);
   }
   if (e.incc > 0) L.push(`_Parcelas corrigidas pelo INCC até as chaves (estimativa ${pct(e.incc)} a.a.)_`);
   if (r.financiado > 0 && opcoes?.tabelas) {
@@ -507,7 +529,7 @@ function sugerirInterno(base: FluxoEntrada, rest: Restricoes, piso = 20): Sugest
         if (positivo(rest.anualMax) && res.interm.parcela > rest.anualMax! + 0.5) continue;
         if (positivo(rest.renda) && res.financiamento.rendaMinima > rest.renda! + 0.5) alertas.push(`Renda abaixo da exigida pelo banco (precisa ≈ ${brl0(res.financiamento.rendaMinima)})`);
         const fx = faixaHIS(base.tipoUnidade);
-        if (fx && res.financiamento.rendaMinima > fx.renda + 0.5) alertas.push(`Banco pede renda ≈ ${brl0(res.financiamento.rendaMinima)}, acima do teto de ${base.tipoUnidade} (${brl0(fx.renda)})`);
+        if (fx && base.compraComo !== "investidor" && res.financiamento.rendaMinima > fx.renda + 0.5) alertas.push(`Banco pede renda ≈ ${brl0(res.financiamento.rendaMinima)}, acima do teto de ${base.tipoUnidade} (${brl0(fx.renda)})`);
         if (positivo(rest.atoValor) && res.ato.total > rest.atoValor! + 0.5) continue;
         candidatos.push({ id: `${ato}-${alvo}-${f}`, nome: "", porque: "", entrada, res, alertas });
       }
