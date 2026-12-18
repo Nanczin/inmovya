@@ -6,6 +6,11 @@
   window.addEventListener('message', event => {
     if (event.source !== window) return;
     const d = event.data;
+    if (d && d.__inmovyaMudancas === true && Array.isArray(d.itens)) {
+      // etiquetas/contato mudados (também pelo celular): a extensão guarda e entrega ao Inmovya
+      try { chrome.runtime.sendMessage({ action: 'wa_mudancas', itens: d.itens, todas: d.todas || [] }, () => void chrome.runtime.lastError); } catch (_) { /* recarregada */ }
+      return;
+    }
     if (!d || d.__inmovyaResposta !== true || !d.telefone) return;
     try {
       chrome.runtime.sendMessage({ action: 'lead_respondeu', telefone: String(d.telefone), t: Number(d.t) || Date.now() }, () => void chrome.runtime.lastError);

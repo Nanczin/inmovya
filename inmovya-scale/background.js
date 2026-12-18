@@ -755,6 +755,40 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     })().then(sendResponse);
     return true;
   }
+  // Etiquetas e contatos mudados no WhatsApp (também pelo celular) → Inmovya
+  if (request?.action === 'wa_mudancas') {
+    (async () => {
+      const { waMudancas = [] } = await chrome.storage.local.get('waMudancas');
+      const porTel = new Map(waMudancas.map(x => [String(x.telefone).slice(-8), x]));
+      for (const it of request.itens || []) {
+        const k = String(it.telefone || '').replace(/\D/g, '').slice(-8);
+        if (!k) continue;
+        const velho = porTel.get(k);
+        // junta com o pendente do mesmo telefone (fica a foto mais nova, sem perder que o nome mudou)
+        porTel.set(k, { ...it, antes: velho ? velho.antes : it.antes, mudouEtiqueta: !!(it.mudouEtiqueta || velho?.mudouEtiqueta), mudouNome: !!(it.mudouNome || velho?.mudouNome) });
+      }
+      const lista = [...porTel.values()].filter(x => Date.now() - (x.t || 0) < 7 * 24 * 3600 * 1000).slice(-500);
+      await chrome.storage.local.set({ waMudancas: lista, waTodasEtiquetas: request.todas || [] });
+      const abas = await chrome.tabs.query({ url: 'https://inmovya-main.vercel.app/*' }).catch(() => []);
+      for (const aba of abas) chrome.tabs.sendMessage(aba.id, { action: 'inmovya_wa_mudancas', itens: lista, todas: request.todas || [] }, () => void chrome.runtime.lastError);
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
+  if (request?.action === 'wa_mudancas_pendentes') {
+    chrome.storage.local.get(['waMudancas', 'waTodasEtiquetas']).then(d => sendResponse({ ok: true, itens: d.waMudancas || [], todas: d.waTodasEtiquetas || [] }));
+    return true;
+  }
+  if (request?.action === 'wa_mudancas_ok') {
+    (async () => {
+      const feitos = new Map((request.itens || []).map(x => [String(x.telefone).slice(-8), Number(x.t) || 0]));
+      const { waMudancas = [] } = await chrome.storage.local.get('waMudancas');
+      // só tira o que foi tratado (se chegou mudança mais nova do mesmo telefone, ela fica)
+      await chrome.storage.local.set({ waMudancas: waMudancas.filter(x => { const t = feitos.get(String(x.telefone).slice(-8)); return t === undefined || (x.t || 0) > t; }) });
+      sendResponse({ ok: true });
+    })();
+    return true;
+  }
   if (request?.action === 'respostas_pendentes') {
     chrome.storage.local.get('respostasPendentes').then(d => sendResponse({ ok: true, itens: d.respostasPendentes || [] }));
     return true;

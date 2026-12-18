@@ -90,6 +90,58 @@
   };
   const tentar = setInterval(() => { if (ligar()) clearInterval(tentar); }, 3000);
 
+  // ---------- Etiquetas e contatos mudados (inclusive pelo celular) ----------
+  // A cada 5 s tira uma "foto" de cada conversa: etiquetas + nome salvo do contato. O que mudou em relação à
+  // foto anterior vai para o Inmovya. Nos primeiros 90 s (WhatsApp carregando) só monta a foto, sem avisar.
+  const fotoEtq = new Map(); // chatId -> "etiquetas|nome"
+  const inicioEtq = Date.now();
+  const nomeSalvo = chat => {
+    const c = pegar(chat, 'contact');
+    const n = c && (pegar(c, 'name') || '');
+    return String(n || '').trim();
+  };
+  const ehPessoa = chat => {
+    const srv = servidor(pegar(chat, 'id')) || String(idTexto(pegar(chat, 'id'))).split('@')[1];
+    return srv === 'c.us' || srv === 'lid';
+  };
+  function olharEtiquetas() {
+    try {
+      const labels = lista(colecoes().Label);
+      const chats = lista(colecoes().Chat);
+      if (!labels.length || !chats.length) return;
+      const nomeDe = new Map(labels.map(l => [String(pegar(l, 'id')), String(pegar(l, 'name') || '')]));
+      const todas = [...nomeDe.values()].filter(Boolean);
+      const aquecendo = Date.now() - inicioEtq < 90000;
+      const mudancas = [];
+      for (const chat of chats) {
+        if (!ehPessoa(chat)) continue;
+        const id = idTexto(pegar(chat, 'id'));
+        const etq = (pegar(chat, 'labels') || []).map(String).map(x => nomeDe.get(x)).filter(Boolean).sort();
+        const nome = nomeSalvo(chat);
+        const foto = `${etq.join('\u0001')}|${nome}`;
+        const antes = fotoEtq.get(id);
+        fotoEtq.set(id, foto);
+        if (aquecendo || antes === foto) continue;
+        // conversa nova só interessa se já veio com etiqueta ou contato salvo
+        if (antes === undefined && !etq.length && !nome) continue;
+        const [etqAntes = '', nomeAntes = ''] = (antes || '|').split('|');
+        const telefone = telefoneDaConversa(pegar(chat, 'id'));
+        if (!telefone) continue;
+        mudancas.push({
+          telefone,
+          nome,
+          etiquetas: etq,
+          antes: antes === undefined ? null : etqAntes ? etqAntes.split('\u0001') : [],
+          mudouEtiqueta: antes === undefined ? etq.length > 0 : etqAntes !== etq.join('\u0001'),
+          mudouNome: antes === undefined ? !!nome : nomeAntes !== nome && !!nome,
+          t: Date.now(),
+        });
+      }
+      if (mudancas.length) window.postMessage({ __inmovyaMudancas: true, itens: mudancas.slice(0, 200), todas }, '*');
+    } catch (_) { /* nunca atrapalha o WhatsApp */ }
+  }
+  setInterval(olharEtiquetas, 5000);
+
   // reserva: a cada 20 s confere as conversas cuja última mensagem é do lead e chegou depois da última olhada
   let ultimaOlhada = Date.now();
   setInterval(() => {

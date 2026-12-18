@@ -22,7 +22,7 @@ const ultimos8 = (t?: string | null) => String(t || "").replace(/\D/g, "").slice
 
 // ---------- Etiquetas ----------
 // nome da etiqueta no WhatsApp → chave
-const chaveDaEtiqueta = (nome: string) => {
+export const chaveDaEtiqueta = (nome: string) => {
   const n = semAcento(nome).replace(/\s+/g, "");
   if (n === "fechado" || n === "vendeu") return "fechado";
   if (n === "70%" || n === "75%" || n === "70" || n === "75") return "70";
@@ -195,7 +195,7 @@ const buscarTelefonesAgora = (itens: { id: string; phone: string }[]) =>
   });
 
 // ---------- Regras (as mesmas da auditoria) ----------
-interface LeadBase {
+export interface LeadBase {
   id: string;
   nome: string | null;
   telefone: string | null;
@@ -207,7 +207,7 @@ interface LeadBase {
 const ehHoje = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
 const temTag = (lead: LeadBase, tag: string) => (lead.tags || []).some((t) => semAcento(t) === semAcento(tag));
 
-function julgar(lead: LeadBase, etiquetas: string[]): Pick<ItemConferencia, "situacao" | "motivo" | "correcao"> {
+export function julgar(lead: LeadBase, etiquetas: string[]): Pick<ItemConferencia, "situacao" | "motivo" | "correcao"> {
   const chaves = new Set(etiquetas.map(chaveDaEtiqueta).filter(Boolean) as string[]);
   const etapa = getStageForStatus(lead.status);
   const etapaNome = lead.status && lead.status !== "Nenhuma" ? lead.status : "Nenhuma";

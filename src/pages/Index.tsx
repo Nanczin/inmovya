@@ -11,6 +11,7 @@ import { EsteiraEmAndamento } from "@/components/esteiras/EsteiraEmAndamento";
 import { SincronizarFotos } from "@/components/SincronizarFotos";
 import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
+import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
@@ -294,6 +295,7 @@ const Index = () => {
     />
     <MetasDoDia onAbrirArena={() => setActiveModule("arena")} />
     <RespostasWhatsApp />
+    <SincronizacaoWhatsApp />
     <SincronizarFotos />
     <DecisaoWhatsApp />
     {activeModule !== "esteiras" && <EsteiraEmAndamento onAbrir={() => setActiveModule("esteiras")} />}

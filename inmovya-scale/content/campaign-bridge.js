@@ -139,6 +139,21 @@
       entregarRespostasNaPagina(r?.itens);
     });
   window.addEventListener('INMOVYA_RESPOSTAS_BUSCAR', buscarRespostas);
+  // Etiquetas e contatos mudados no WhatsApp (inclusive pelo celular) → Inmovya
+  const entregarMudancas = (itens, todas) => {
+    if (Array.isArray(itens) && itens.length) window.dispatchEvent(new CustomEvent('INMOVYA_WA_MUDANCAS', { detail: { itens, todas: todas || [] } }));
+  };
+  chrome.runtime.onMessage.addListener(msg => {
+    if (msg?.action === 'inmovya_wa_mudancas') entregarMudancas(msg.itens, msg.todas);
+  });
+  window.addEventListener('INMOVYA_WA_MUDANCAS_BUSCAR', () => {
+    try {
+      chrome.runtime.sendMessage({ action: 'wa_mudancas_pendentes' }, r => { if (!chrome.runtime.lastError) entregarMudancas(r?.itens, r?.todas); });
+    } catch (_) { /* recarregada */ }
+  });
+  window.addEventListener('INMOVYA_WA_MUDANCAS_OK', event => {
+    try { chrome.runtime.sendMessage({ action: 'wa_mudancas_ok', itens: event.detail?.itens || [] }, () => void chrome.runtime.lastError); } catch (_) { /* recarregada */ }
+  });
   window.addEventListener('INMOVYA_RECARREGAR_EXTENSAO', () => {
     chrome.runtime.sendMessage({ action: 'recarregar_extensao' }, () => void chrome.runtime.lastError);
   });
