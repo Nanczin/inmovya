@@ -43,7 +43,7 @@ export const FLUXO_PADRAO: FluxoEntrada = {
   mensaisInicio: 1,
   mensaisAte: "",
   intermPct: 10,
-  intermQtd: 3,
+  intermQtd: 2,
   intermPeriodo: "anual",
   intermMes: 12,
   chavesPct: 0,
