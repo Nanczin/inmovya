@@ -3,7 +3,10 @@
 // a extensão Inmovya Scale apenas envia a mensagem no WhatsApp Web.
 import { spin } from "@/lib/spintax";
 import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 
+// envios e limpezas automáticas da esteira aparecem no Histórico de ações como "Esteira"
+const supaEsteira = supabaseComOrigem("esteira");
 export interface Esteira {
   id: string;
   nome: string;
@@ -946,16 +949,16 @@ export async function avancarLead(
 ) {
   const { update, concluiu, indice } = calcularAvanco(lead, esteira, passos, passoEnviado, opcoes);
 
-  let { error } = await supabase.from("leads").update(update).eq("id", lead.id);
+  let { error } = await supaEsteira.from("leads").update(update).eq("id", lead.id);
   if (error && "status" in update) {
     // Se o banco não aceitar etapa vazia, mantém a etapa e só aplica o resto
     const { status, ...semStatus } = update;
-    ({ error } = await supabase.from("leads").update(semStatus).eq("id", lead.id));
+    ({ error } = await supaEsteira.from("leads").update(semStatus).eq("id", lead.id));
   }
   if (error) throw error;
 
   // a tabela só aceita call/email/meeting/note/status_change ("whatsapp" era recusado em silêncio)
-  const { error: erroHistorico } = await supabase.from("lead_timeline").insert({
+  const { error: erroHistorico } = await supaEsteira.from("lead_timeline").insert({
     lead_id: lead.id,
     type: "note",
     title: `Esteira ${esteira.nome} — ${passoEnviado.titulo || `Passo ${indice + 1}`}`,
@@ -1228,8 +1231,8 @@ export const ehSemWhatsapp = (err: any) => !!err?.semWhatsapp || /não tem Whats
  *  Se o banco não deixar apagar (algo ligado a ele), tira da esteira e manda para Deny List. */
 /** Apaga o lead do CRM (com o histórico). Se o banco não deixar, tira da esteira e manda para Deny List. */
 async function apagarLead(id: string) {
-  await supabase.from("lead_timeline").delete().eq("lead_id", id);
-  const { error } = await supabase.from("leads").delete().eq("id", id);
+  await supaEsteira.from("lead_timeline").delete().eq("lead_id", id);
+  const { error } = await supaEsteira.from("leads").delete().eq("id", id);
   return !error;
 }
 
@@ -1248,7 +1251,7 @@ export async function excluirQuemTerminouSemResposta(): Promise<string[]> {
   excluindoFim = true;
   try {
     await finalizarEsteirasVencidas();
-    const { data, error } = await supabase
+    const { data, error } = await supaEsteira
       .from("leads")
       .select("id, nome, telefone, status, tags")
       .contains("tags", [TAG_EXCLUIR_AO_FIM])
@@ -1258,12 +1261,12 @@ export async function excluirQuemTerminouSemResposta(): Promise<string[]> {
     for (const l of data as any[]) {
       // respondeu no meio do caminho? não apaga, só tira a marca
       if (/^(respondeu|interessado)$/i.test(String(l.status || "").trim())) {
-        await supabase.from("leads").update({ tags: (l.tags || []).filter((t: string) => t !== TAG_EXCLUIR_AO_FIM) }).eq("id", l.id);
+        await supaEsteira.from("leads").update({ tags: (l.tags || []).filter((t: string) => t !== TAG_EXCLUIR_AO_FIM) }).eq("id", l.id);
         continue;
       }
       const ok = await apagarLead(l.id);
       if (!ok) {
-        await supabase
+        await supaEsteira
           .from("leads")
           .update({ status: "Deny List", tags: (l.tags || []).filter((t: string) => t !== TAG_EXCLUIR_AO_FIM) })
           .eq("id", l.id);
@@ -1285,11 +1288,11 @@ export async function excluirQuemTerminouSemResposta(): Promise<string[]> {
 
 export async function excluirSemWhatsapp(lead: { id: string; nome?: string | null; telefone?: string | null }) {
   let como: ExcluidoSemWhats["como"] = "excluido";
-  await supabase.from("lead_timeline").delete().eq("lead_id", lead.id);
-  const { error } = await supabase.from("leads").delete().eq("id", lead.id);
+  await supaEsteira.from("lead_timeline").delete().eq("lead_id", lead.id);
+  const { error } = await supaEsteira.from("leads").delete().eq("id", lead.id);
   if (error) {
     como = "desativado";
-    await supabase
+    await supaEsteira
       .from("leads")
       .update({ esteira_id: null, esteira_passo: 0, esteira_proximo: null, status: "Deny List" })
       .eq("id", lead.id);

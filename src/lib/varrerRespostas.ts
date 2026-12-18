@@ -1,9 +1,11 @@
 // Varredura de respostas: pega todos os leads que estão em esteira e pergunta ao WhatsApp Web
 // (pelo Inmovya Scale) quem mandou mensagem depois do último envio. Quem respondeu sai da esteira
 // e vai para a coluna Respondeu. Pega também respostas que chegaram com o WhatsApp Web fechado.
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { travaResposta } from "@/lib/trava";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "respostas"
+const supabase = supabaseComOrigem("respostas");
 export type ResultadoVarredura = { ok: boolean; conferidos: number; sairam: string[]; erro?: string };
 
 const perguntarAoWhatsApp = (itens: { telefone: string; desde: number }[], timeoutMs = 40000, tipo: "resposta" | "enviado" = "resposta") =>

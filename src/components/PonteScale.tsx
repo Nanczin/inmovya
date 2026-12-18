@@ -3,7 +3,7 @@
 // e esta ponte faz no Inmovya, com o seu login. Não aparece nada na tela e não envia mensagem a ninguém.
 import { useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { lerExecucao } from "@/lib/execucaoEsteira";
 
 // marca da versão carregada nesta aba (ajuda a saber se a aba já pegou a atualização)
@@ -15,6 +15,8 @@ try {
 import { colocarNaEsteira, tirarDaEsteira, enviadoHoje } from "@/lib/esteiras";
 import { NEGOCIO_STAGES } from "@/lib/negociosStages";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "cartao-whatsapp"
+const supabase = supabaseComOrigem("cartao-whatsapp");
 const CAMPOS = "id, nome, telefone, email, status, tags, origem, observacoes, esteira_id, esteira_passo, esteira_proximo, esteira_parou_id, esteira_parou_passo, esteira_parou_em, created_at";
 const dig = (t?: string | null) => String(t || "").replace(/\D/g, "");
 const ult8 = (t?: string | null) => dig(t).slice(-8);

@@ -1,5 +1,7 @@
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "limpeza"
+const supabase = supabaseComOrigem("limpeza");
 // Leads que terminaram a esteira e caíram em Perdido: tira as etiquetas no WhatsApp (pelo Inmovya Scale)
 // e exclui do Inmovya. Lead do Bitrix apagado não volta pela captura (fica marcado como visto no banco).
 

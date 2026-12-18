@@ -1,9 +1,11 @@
 // Piloto automático das esteiras: envia a fila do dia sozinho nos horários escolhidos
 // e, antes de cada envio, confere se o lead já respondeu (aí tira da esteira e manda para Respondeu).
 // Roda neste navegador: precisa do Inmovya aberto numa aba do Chrome com o Inmovya Scale e o WhatsApp Web.
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { naVezDoWhatsApp } from "@/lib/esteiras";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "piloto"
+const supabase = supabaseComOrigem("piloto");
 export interface ConfigPiloto {
   ativo: boolean;
   horarios: string[]; // "HH:MM"

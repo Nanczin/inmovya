@@ -10,7 +10,8 @@
 //  1) agente_reservar(): só UM envio por lead (vários computadores/abas);
 //  2) telefone: se outro lead com o mesmo número já recebeu o 1º contato, pula;
 //  3) WhatsApp: antes de enviar, a extensão lê a conversa; se já existe mensagem sua, pula.
-import { supabase, SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/integrations/supabase/client";
+import { SUPABASE_PUBLISHABLE_KEY, SUPABASE_URL } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { spin } from "@/lib/spintax";
 import {
   checarExtensao,
@@ -26,6 +27,8 @@ import {
   telefoneWhatsApp,
 } from "@/lib/esteiras";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "primeiro-contato"
+const supabase = supabaseComOrigem("primeiro-contato");
 export const VERSAO_SCALE_AGENTE = "1.6.5"; // 1.6.5: sem IA — sua mensagem com spintax; sincroniza o contato com o celular
 
 // ---------- Configuração (no banco: a extensão lê de lá) ----------

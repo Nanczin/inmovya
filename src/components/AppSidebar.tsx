@@ -30,6 +30,7 @@ import {
   Workflow,
   LayoutTemplate,
   Trophy,
+  History,
 } from "lucide-react";
 
 interface AppSidebarProps {
@@ -64,6 +65,7 @@ const grupos: { titulo: string; itens: Item[] }[] = [
     itens: [
       { id: "relatorios", label: "Relatórios", icon: BarChart3 },
       { id: "fluxo", label: "Calculadora de fluxo", icon: Calculator },
+      { id: "historico", label: "Histórico de ações", icon: History },
     ],
   },
 ];

@@ -1,5 +1,6 @@
 // Estado da rodada de envio da esteira FORA da tela: continua valendo ao trocar de aba no Inmovya,
 // para mostrar o andamento em qualquer tela e poder parar o envio.
+import { registrarAcao } from "@/lib/historicoAcoes";
 export type EstadoItem = "pendente" | "enviando" | "enviado" | "erro" | "pulado";
 export type MapaEstado = Record<string, { s: EstadoItem; erro?: string; colado?: boolean }>;
 
@@ -29,7 +30,16 @@ export const assinarExecucao = (f: () => void) => {
 };
 export const lerExecucao = () => atual;
 
-export const setRodandoEsteira = (v: boolean) => mudar(v ? { rodando: true } : { rodando: false, contagem: 0, emPausa: false, atual: "" });
+export const setRodandoEsteira = (v: boolean) => {
+  const antes = atual;
+  if (v && !antes.rodando) registrarAcao("esteira", "▶ Começou a rodada de envio da esteira");
+  if (!v && antes.rodando) {
+    const enviados = Object.values(antes.estado).filter((x) => x.s === "enviado").length;
+    const erros = Object.values(antes.estado).filter((x) => x.s === "erro").length;
+    registrarAcao("esteira", `⏹ Rodada da esteira terminou${parar ? " (parada por você)" : ""}: ${enviados} enviada${enviados === 1 ? "" : "s"}${erros ? `, ${erros} com erro` : ""}${antes.total ? ` de ${antes.total}` : ""}`);
+  }
+  mudar(v ? { rodando: true } : { rodando: false, contagem: 0, emPausa: false, atual: "" });
+};
 export const setContagemEsteira = (n: number) => mudar({ contagem: n });
 export const setEmPausaEsteira = (v: boolean) => mudar({ emPausa: v });
 export const setProgressoEsteira = (feitos: number, total: number, nome = "") => mudar({ feitos, total, atual: nome });

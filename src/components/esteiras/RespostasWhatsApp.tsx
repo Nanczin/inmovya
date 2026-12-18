@@ -2,13 +2,15 @@
 // no WhatsApp, o lead sai da esteira na hora e vai para a coluna Respondeu do Negócios.
 // (Inmovya Scale 1.12.0+. Se o Inmovya estiver fechado, a extensão guarda e entrega quando abrir.)
 import { useEffect, useRef } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { useLeads } from "@/context/LeadsContext";
 import { useToast } from "@/hooks/use-toast";
 import { avisar } from "@/lib/pilotoAutomatico";
 import { varrerRespostas } from "@/lib/varrerRespostas";
 import { excluirQuemTerminouSemResposta } from "@/lib/esteiras";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "respostas"
+const supabase = supabaseComOrigem("respostas");
 type Resposta = { telefone: string; t: number };
 
 /** DDD + últimos 8 dígitos: casa número com ou sem 55 e com ou sem o 9 da frente. */

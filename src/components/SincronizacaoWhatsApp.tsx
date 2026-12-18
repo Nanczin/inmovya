@@ -2,9 +2,11 @@
 // (inclusive as feitas pelo celular) e aplica no Inmovya na hora.
 import { useEffect, useRef } from "react";
 import { toast } from "sonner";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { processarMudancas, sincLigada, type MudancaWA } from "@/lib/sincronizacaoWhatsApp";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "sinc-whatsapp"
+const supabase = supabaseComOrigem("sinc-whatsapp");
 export function SincronizacaoWhatsApp() {
   const rodando = useRef(false);
   useEffect(() => {

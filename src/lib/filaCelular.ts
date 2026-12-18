@@ -1,7 +1,7 @@
 // Fila do WhatsApp (feita para o celular): esteira de hoje e 1º contato, enviados pelo WhatsApp do próprio celular.
 // O Inmovya abre a conversa com o texto pronto; você aperta enviar; o Inmovya registra e avança o lead.
 // Mesmas regras do computador: no mínimo 2 minutos entre envios, nada sai sem o seu toque.
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import {
   ANEXOS_BUCKET,
   avancarLead,
@@ -17,6 +17,8 @@ import {
 import { carregarConfigAgente } from "@/lib/primeiroContato";
 import { INTERVALO_MIN_ENVIO_MS, registrarEnvio, ultimoEnvio } from "@/lib/oPlano";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "fila-celular"
+const supabase = supabaseComOrigem("fila-celular");
 const db = supabase as any;
 const fimDeHoje = () => {
   const d = new Date();

@@ -3,8 +3,10 @@
 // resolver_etiqueta_projeto (supabase/projeto_etiquetas.sql). O banco recalcula sozinho a etiqueta
 // de todo lead novo ou com projeto alterado (captura Bitrix/Midrah, cadastro, importação, edição);
 // o Inmovya Scale põe a etiqueta na conversa do WhatsApp (só adiciona, nunca tira).
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "projeto"
+const supabase = supabaseComOrigem("projeto");
 export interface RegraProjeto {
   id?: string;
   padrao: string; // "collection + vila mariana" (as duas) · "sarutai | saruutai" (qualquer uma) · "*" (qualquer outro)

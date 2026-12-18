@@ -1,0 +1,4 @@
+-- Histórico de ações (aplicado em 18/12/2026 pela migração "historico_acoes").
+-- Tabela acoes_historico + gatilhos zzzzz_historico_leads (leads) e zz_historico_timeline (lead_timeline).
+-- A origem vem do cabeçalho x-inmovya-origem (src/lib/historicoAcoes.ts → supabaseComOrigem).
+-- Ver a definição completa no banco: \df+ public.historico_leads / public.historico_timeline / public.origem_da_acao

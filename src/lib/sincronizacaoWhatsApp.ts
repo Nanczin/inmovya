@@ -6,9 +6,11 @@
 //  • contato salvo/renomeado → nome do lead
 //  • contato com etiqueta que não está no Inmovya → é cadastrado (Bitrix sozinha não: vem pelo cadastro da roleta)
 //  • ficou sem nenhuma etiqueta → NÃO apaga sozinho: avisa e o Estevão decide
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { chaveDaEtiqueta, julgar, type LeadBase } from "@/lib/conferenciaWhatsApp";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "sinc-whatsapp"
+const supabase = supabaseComOrigem("sinc-whatsapp");
 export type MudancaWA = { telefone: string; nome: string; etiquetas: string[]; antes: string[] | null; mudouEtiqueta: boolean; mudouNome: boolean; t: number };
 export type ResultadoSinc = { atualizados: { id: string; nome: string; o: string }[]; cadastrados: { id: string; nome: string }[]; semEtiqueta: { id: string; nome: string }[]; erros: string[] };
 

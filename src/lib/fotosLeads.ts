@@ -2,9 +2,11 @@
 // O Inmovya Scale (1.42+) lê a foto no WhatsApp Web aberto, sem abrir a conversa, e o Inmovya guarda
 // na tabela lead_fotos. Sem foto (ou foto privada): mostra as iniciais.
 import { useEffect, useState } from "react";
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { checarExtensao, extensaoAtualizada } from "@/lib/esteiras";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "fotos"
+const supabase = supabaseComOrigem("fotos");
 const db = supabase as any;
 
 // ---------- cache + carregamento em lote ----------

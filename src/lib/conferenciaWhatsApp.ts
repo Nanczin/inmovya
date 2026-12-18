@@ -5,10 +5,12 @@
 //  1) as etiquetas do WhatsApp e quem está em cada uma (nome do contato), na aba do WhatsApp Web;
 //  2) cada lead pelo TELEFONE (busca do WhatsApp, numa janelinha) → nome do contato no WhatsApp.
 // Juntando os dois, cada lead fica com as etiquetas do contato dele — casado pelo telefone, não pelo nome do Inmovya.
-import { supabase } from "@/integrations/supabase/client";
+import { supabaseComOrigem } from "@/lib/historicoAcoes";
 import { checarExtensao, extensaoAtualizada, naVezDoWhatsApp, telefoneWhatsApp } from "@/lib/esteiras";
 import { getStageForStatus } from "@/lib/negociosStages";
 
+// mudanças feitas aqui aparecem no Histórico de ações como "conferencia"
+const supabase = supabaseComOrigem("conferencia");
 const semAcento = (s: string) =>
   String(s || "")
     .normalize("NFD")

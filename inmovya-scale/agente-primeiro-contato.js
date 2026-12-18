@@ -49,7 +49,7 @@ async function agenteCredenciais() {
 async function agenteRpc(cred, nome, args) {
   const resp = await fetch(`${cred.url}/rest/v1/rpc/${nome}`, {
     method: 'POST',
-    headers: { apikey: cred.anonKey, Authorization: `Bearer ${cred.anonKey}`, 'Content-Type': 'application/json' },
+    headers: { apikey: cred.anonKey, Authorization: `Bearer ${cred.anonKey}`, 'Content-Type': 'application/json', 'x-inmovya-origem': 'primeiro-contato' },
     body: JSON.stringify(args)
   });
   const texto = await resp.text();

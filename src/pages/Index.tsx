@@ -12,6 +12,7 @@ import { SincronizarFotos } from "@/components/SincronizarFotos";
 import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
+import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
 import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
@@ -33,6 +34,7 @@ const NegociosModule = lazy(() => import("@/components/NegociosModule").then((x)
 const FilaWhatsAppModule = lazy(() => import("@/components/FilaWhatsAppModule").then((x) => ({ default: x.FilaWhatsAppModule })));
 const PilotoModule = lazy(() => import("@/components/PilotoModule").then((x) => ({ default: x.PilotoModule })));
 const OPlanoModule = lazy(() => import("@/components/OPlanoModule").then((x) => ({ default: x.OPlanoModule })));
+const HistoricoAcoesModule = lazy(() => import("@/components/HistoricoAcoesModule").then((x) => ({ default: x.HistoricoAcoesModule })));
 const FluxoObraModule = lazy(() => import("@/components/FluxoObraModule").then((x) => ({ default: x.FluxoObraModule })));
 const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
 // Oferta Ativa: as listas (antigo Mailing) e as ligações numa tela só, em duas abas
@@ -236,6 +238,8 @@ const Index = () => {
         return <ArenaModule onIr={handleNavigation} />;
       case "fluxo":
         return <FluxoObraModule />;
+      case "historico":
+        return <HistoricoAcoesModule onIr={handleNavigation} />;
       case "settings":
         return <ConfiguracoesModule />;
       default:
@@ -296,6 +300,7 @@ const Index = () => {
     <MetasDoDia onAbrirArena={() => setActiveModule("arena")} />
     <RespostasWhatsApp />
     <SincronizacaoWhatsApp />
+    {activeModule !== "historico" && <AcaoAoVivo onAbrir={() => setActiveModule("historico")} />}
     <SincronizarFotos />
     <DecisaoWhatsApp />
     {activeModule !== "esteiras" && <EsteiraEmAndamento onAbrir={() => setActiveModule("esteiras")} />}
