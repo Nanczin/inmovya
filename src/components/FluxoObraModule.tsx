@@ -51,10 +51,10 @@ function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, classNam
     if (!foco) setTexto(fmtNum(valor, casas));
   }, [valor, foco, casas]);
   const p = passo ?? passoPadrao(sufixo, casas);
-  // sobe/desce: arredonda no passo para não ficar 5,37 → 5,87
+  // sobe/desce somando o passo exato (383.600 → 393.600)
   const mexer = (dir: 1 | -1, vezes = 1) => {
     const atual = Number.isFinite(valor) ? valor : 0;
-    const prox = Math.max(min, Math.round((atual + dir * p * vezes) / p) * p);
+    const prox = Math.max(min, atual + dir * p * vezes);
     const v = Number(prox.toFixed(4));
     onChange(v);
     setTexto(fmtNum(v, casas));
