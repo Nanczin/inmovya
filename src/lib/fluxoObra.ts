@@ -7,15 +7,26 @@ export type Sistema = "SAC" | "PRICE";
 // Tetos de HIS e HMP na cidade de São Paulo — Decreto Municipal nº 64.895, de 05/01/2026 (salário mínimo R$ 1.621).
 // A Prefeitura atualiza todo janeiro: trocar aqui quando sair o decreto novo.
 export type TipoUnidade = "mercado" | "HIS-1" | "HIS-2" | "HMP";
-export const TETOS_HIS = {
+export type FaixaHIS = { teto: number; renda: number; perCapita: number; sm: number };
+export type TetosHIS = { ano: number; decreto: string; faixas: Record<Exclude<TipoUnidade, "mercado">, FaixaHIS> };
+// valores de fábrica (2026); o Estevão pode trocar na calculadora e eles ficam salvos na conta dele
+export const TETOS_PADRAO: TetosHIS = {
   ano: 2026,
   decreto: "Decreto Municipal nº 64.895/2026 (São Paulo)",
   faixas: {
     "HIS-1": { teto: 276102.2, renda: 4863, perCapita: 810.5, sm: 3 },
     "HIS-2": { teto: 383636.74, renda: 9726, perCapita: 1621, sm: 6 },
     HMP: { teto: 537672.71, renda: 16210, perCapita: 2431.5, sm: 10 },
-  } as Record<Exclude<TipoUnidade, "mercado">, { teto: number; renda: number; perCapita: number; sm: number }>,
+  },
 };
+// tetos em uso (os salvos pelo Estevão, se houver)
+export let TETOS_HIS: TetosHIS = TETOS_PADRAO;
+export function definirTetos(t: Partial<TetosHIS> | null | undefined) {
+  if (!t) { TETOS_HIS = TETOS_PADRAO; return; }
+  const fx = { ...TETOS_PADRAO.faixas } as TetosHIS["faixas"];
+  for (const k of Object.keys(fx) as (keyof TetosHIS["faixas"])[]) fx[k] = { ...TETOS_PADRAO.faixas[k], ...(t.faixas?.[k] || {}) };
+  TETOS_HIS = { ano: t.ano || TETOS_PADRAO.ano, decreto: t.decreto || TETOS_PADRAO.decreto, faixas: fx };
+}
 export const faixaHIS = (t?: TipoUnidade | null) => (t && t !== "mercado" ? TETOS_HIS.faixas[t] : null);
 
 export type FluxoEntrada = {

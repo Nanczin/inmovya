@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { AlertTriangle, ShieldAlert, Calculator, ChevronDown, ChevronUp, ClipboardPaste, Copy, Sparkles, Wand2, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
@@ -22,10 +23,14 @@ import {
   somarMeses,
   lerFluxoTexto,
   normalizarEntrada,
+  TETOS_HIS,
+  TETOS_PADRAO,
+  definirTetos,
   faixaHIS,
   sugerirFluxos,
   textoWhatsApp,
   type FluxoEntrada,
+  type TetosHIS,
   type TipoUnidade,
   type Restricoes,
   type Sugestao,
@@ -264,6 +269,29 @@ export function FluxoObraModule() {
   const [opcoes, setSugestoesFluxo] = useState<Sugestao[] | null>(null);
   const [modo, setModo] = useState<"montar" | "colar" | "sugerir">("montar");
   const [comTabelas, setComTabelas] = useState(true);
+  // tetos de HIS/HMP editáveis (a Prefeitura muda todo janeiro); versaoTetos força recalcular
+  const [versaoTetos, setVersaoTetos] = useState(0);
+  const [editarTetos, setEditarTetos] = useState(false);
+  const [rascTetos, setRascTetos] = useState<TetosHIS>(TETOS_HIS);
+  useEffect(() => {
+    (async () => {
+      const { data } = await (supabase as any).from("fluxo_tetos").select("dados").maybeSingle();
+      if (data?.dados) {
+        definirTetos(data.dados);
+        setVersaoTetos((v) => v + 1);
+      }
+    })();
+  }, []);
+  const salvarTetos = async (t: TetosHIS | null) => {
+    definirTetos(t);
+    setVersaoTetos((v) => v + 1);
+    const { error } = t
+      ? await (supabase as any).from("fluxo_tetos").upsert({ dados: t, updated_at: new Date().toISOString() })
+      : await (supabase as any).from("fluxo_tetos").delete().eq("user_id", (await supabase.auth.getUser()).data.user?.id ?? "");
+    if (error) toast.error("Não consegui salvar os tetos", { description: error.message });
+    else toast.success(t ? "Tetos de HIS/HMP salvos" : "Voltei aos tetos de 2026");
+    setEditarTetos(false);
+  };
   const [maisOpcoes, setMaisOpcoes] = useState(false);
   const [textoColado, setTextoColado] = useState("");
   const [leitura, setLeitura] = useState<ReturnType<typeof lerFluxoTexto> | null>(null);
@@ -299,7 +327,8 @@ export function FluxoObraModule() {
     carregarSalvas();
   }, []);
 
-  const r = useMemo(() => calcularFluxo(e), [e]);
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const r = useMemo(() => calcularFluxo(e), [e, versaoTetos]);
   const lead = leadId ? leads.find((l) => l.id === leadId) : null;
   const sugestoes = useMemo(() => {
     const q = buscaLead.trim().toLowerCase();
@@ -510,7 +539,10 @@ export function FluxoObraModule() {
             </div>
             {faixaHIS(e.tipoUnidade) && (
               <p className="text-[11px] text-muted-foreground -mt-1">
-                Teto {e.tipoUnidade}: imóvel até <b className={r.his?.acimaTeto ? "text-red-600" : "text-foreground"}>{brl(faixaHIS(e.tipoUnidade)!.teto)}</b> · renda familiar até <b className="text-foreground">{brl0(faixaHIS(e.tipoUnidade)!.renda)}</b>/mês
+                Teto {e.tipoUnidade} ({TETOS_HIS.ano}): imóvel até <b className={r.his?.acimaTeto ? "text-red-600" : "text-foreground"}>{brl(faixaHIS(e.tipoUnidade)!.teto)}</b> · renda familiar até <b className="text-foreground">{brl0(faixaHIS(e.tipoUnidade)!.renda)}</b>/mês ·{" "}
+                <button type="button" className="text-primary hover:underline" onClick={() => { setRascTetos(JSON.parse(JSON.stringify(TETOS_HIS))); setEditarTetos(true); }}>
+                  editar tetos
+                </button>
               </p>
             )}
             <div className="grid grid-cols-2 gap-2">
@@ -839,6 +871,43 @@ export function FluxoObraModule() {
           <p className="text-[11px] text-muted-foreground px-1">Simulação sem valor de proposta. Correção, valorização, aluguel e parcela do banco são estimativas.</p>
         </div>
       </div>
+      <Dialog open={editarTetos} onOpenChange={setEditarTetos}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Tetos de HIS e HMP</DialogTitle>
+            <DialogDescription>A Prefeitura de São Paulo atualiza todo janeiro. Coloque aqui os valores do decreto novo: ficam salvos na sua conta.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3">
+            <div className="grid grid-cols-[5rem_minmax(0,1fr)] gap-2">
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Ano</span>
+                <Input type="number" min={2020} max={2100} value={rascTetos.ano} onChange={(x) => setRascTetos((t) => ({ ...t, ano: Math.round(Number(x.target.value) || t.ano) }))} className="h-9 tabular-nums" />
+              </label>
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Decreto / fonte</span>
+                <Input value={rascTetos.decreto} onChange={(x) => setRascTetos((t) => ({ ...t, decreto: x.target.value }))} className="h-9" />
+              </label>
+            </div>
+            {(["HIS-1", "HIS-2", "HMP"] as const).map((k) => (
+              <div key={k} className="rounded-lg border p-2.5 space-y-1.5">
+                <div className="text-sm font-semibold">{k}</div>
+                <div className="grid grid-cols-3 gap-1.5">
+                  <CampoNumero label="Valor máx. do imóvel" valor={rascTetos.faixas[k].teto} onChange={(v) => setRascTetos((t) => ({ ...t, faixas: { ...t.faixas, [k]: { ...t.faixas[k], teto: v } } }))} sufixo="R$" />
+                  <CampoNumero label="Renda familiar máx." valor={rascTetos.faixas[k].renda} onChange={(v) => setRascTetos((t) => ({ ...t, faixas: { ...t.faixas, [k]: { ...t.faixas[k], renda: v } } }))} sufixo="R$" passo={100} />
+                  <CampoNumero label="Por pessoa máx." valor={rascTetos.faixas[k].perCapita} onChange={(v) => setRascTetos((t) => ({ ...t, faixas: { ...t.faixas, [k]: { ...t.faixas[k], perCapita: v } } }))} sufixo="R$" passo={10} />
+                </div>
+              </div>
+            ))}
+            <div className="flex flex-wrap justify-between gap-2 pt-1">
+              <Button variant="ghost" size="sm" onClick={() => salvarTetos(null)}>Voltar aos de {TETOS_PADRAO.ano}</Button>
+              <div className="flex gap-2">
+                <Button variant="outline" size="sm" onClick={() => setEditarTetos(false)}>Cancelar</Button>
+                <Button size="sm" onClick={() => salvarTetos(rascTetos)}>Salvar tetos</Button>
+              </div>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
