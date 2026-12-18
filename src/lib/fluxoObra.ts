@@ -57,6 +57,7 @@ export type FluxoEntrada = {
   sistema: Sistema;
   comprometimento: number; // % da renda que a parcela pode ocupar (bancos: 30%)
   // investidor
+  refMensal?: number; // referência de rentabilidade em % ao mês (padrão 1%)
   valorizacaoAno: number; // % ao ano até a entrega
   aluguelPct: number; // % do valor do imóvel por mês (aluguel estimado)
 };
@@ -111,7 +112,26 @@ export type FluxoResultado = {
   financiamento: { primeira: number; ultima: number; rendaMinima: number; totalPago: number; jurosMes: number };
   // as duas tabelas lado a lado
   tabelas: { SAC: Tabela; PRICE: Tabela };
-  investidor: { valorEntrega: number; ganho: number; roiCapital: number; aluguel: number; rendaCapital: number };
+  investidor: {
+    valorHoje: number; // valor de tabela
+    valorEntrega: number; // valor estimado de mercado nas chaves
+    limitadoTeto: boolean; // HIS/HMP: revenda limitada ao teto da faixa
+    valorizacao: number; // R$
+    valorizacaoPct: number; // % no período da obra
+    valorizacaoMes: number; // % ao mês equivalente
+    capital: number; // quanto sai do bolso até as chaves (obra, corrigido)
+    saldoBanco: number; // saldo que vai para o banco nas chaves
+    recebeRevenda: number; // vendendo nas chaves: valor de mercado − saldo do banco
+    ganho: number; // lucro na revenda = recebe − capital
+    roiCapital: number; // % sobre o capital, no período
+    tirMes: number; // rentabilidade ao mês (TIR) considerando quando cada parcela foi paga
+    ref: number; // referência de rentabilidade (% a.m.)
+    aluguel: number; // aluguel estimado nas chaves
+    aluguelPctValor: number; // % do valor de mercado por mês
+    rendaCapital: number; // aluguel ÷ capital, % a.m.
+    parcelaBanco: number; // 1ª parcela do banco (tabela em uso)
+    sobraAluguel: number; // aluguel − parcela do banco
+  };
   avisos: string[];
   // ressalva de HIS/HMP: teto do imóvel, renda máxima da faixa e se o fluxo cabe nela
   his: null | { tipo: TipoUnidade; investidor: boolean; teto: number; rendaMax: number; perCapita: number; sm: number; acimaTeto: boolean; rendaSac: boolean; rendaPrice: boolean; aluguelMax: number; aluguelLimitado: boolean; ressalva: string; regrasInvestidor: string[] };
@@ -281,17 +301,45 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
   const primeira = t.primeira, ultima = t.ultima, totalPago = t.totalPago;
   const rendaMinima = t.rendaMinima;
 
-  // investidor: valorização até a entrega e aluguel estimado
+  // investidor: valorização até a entrega, revenda nas chaves e aluguel
   const anosObra = mesesObra / 12;
-  const valorEntrega = valor * Math.pow(1 + (e.valorizacaoAno || 0) / 100, anosObra);
-  const ganho = valorEntrega - valor - (obraCorrigido - obraTotal) - (financiadoCorrigido - financiado);
-  const roiCapital = obraCorrigido > 0 ? (ganho / obraCorrigido) * 100 : 0;
   const fxAl = faixaHIS(e.tipoUnidade);
+  const valorMercado = valor * Math.pow(1 + (e.valorizacaoAno || 0) / 100, anosObra);
+  // HIS/HMP: a revenda também respeita o teto da faixa (corrigido pelo INCC estimado até as chaves)
+  // (sem INCC ligado, considera que o teto acompanha a valorização)
+  const reajTeto = (e.incc || 0) > 0 ? e.incc : e.valorizacaoAno || 0;
+  const tetoNaEntrega = fxAl ? fxAl.teto * Math.pow(1 + reajTeto / 100, anosObra) : Infinity;
+  const valorEntrega = Math.min(valorMercado, tetoNaEntrega);
+  const capital = obraCorrigido;
+  const saldoBanco = financiadoCorrigido;
+  const recebeRevenda = valorEntrega - saldoBanco;
+  const ganho = recebeRevenda - capital;
+  const roiCapital = capital > 0 ? (ganho / capital) * 100 : 0;
+  // TIR mensal: cada parcela sai no mês em que é paga; na entrega entra o que sobra da revenda
+  const fluxoCaixa: number[] = Array(mesesObra + 1).fill(0);
+  for (const p of brutas) {
+    const i = Math.min(mesesObra, Math.max(0, difMeses(inicio, p.mes)));
+    fluxoCaixa[i] -= p.valor * fator(p.mes);
+  }
+  fluxoCaixa[mesesObra] += recebeRevenda;
+  const vpl = (taxa: number) => fluxoCaixa.reduce((s, v, i) => s + v / Math.pow(1 + taxa, i), 0);
+  let tirMes = NaN;
+  if (capital > 0 && mesesObra > 0 && fluxoCaixa.some((v) => v > 0)) {
+    let lo = -0.5, hi = 1;
+    if (vpl(lo) * vpl(hi) < 0) {
+      for (let k = 0; k < 200; k++) {
+        const mid = (lo + hi) / 2;
+        if (vpl(lo) * vpl(mid) <= 0) hi = mid;
+        else lo = mid;
+      }
+      tirMes = ((lo + hi) / 2) * 100;
+    }
+  }
   const aluguelLivre = (valorEntrega * (e.aluguelPct || 0)) / 100;
   // HIS/HMP: aluguel no máximo 30% da renda familiar máxima da faixa
   const aluguelMaxHIS = fxAl ? fxAl.renda * 0.3 : Infinity;
   const aluguel = Math.min(aluguelLivre, aluguelMaxHIS);
-  const rendaCapital = obraCorrigido > 0 ? (aluguel / obraCorrigido) * 100 : 0;
+  const rendaCapital = capital > 0 ? (aluguel / capital) * 100 : 0;
 
   const fx = faixaHIS(e.tipoUnidade);
   if (fx) {
@@ -350,7 +398,26 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
           : `Unidade ${t}: valor máximo de ${brl(f.teto)} e renda familiar de até ${brl(f.renda)} por mês (${f.sm} salários mínimos) ou ${brl(f.perCapita)} por pessoa — ${TETOS_HIS.decreto}.`,
       };
     })(),
-    investidor: { valorEntrega: r2(valorEntrega), ganho: r2(ganho), roiCapital, aluguel: r2(aluguel), rendaCapital },
+    investidor: {
+      valorHoje: valor,
+      valorEntrega: r2(valorEntrega),
+      limitadoTeto: valorMercado > tetoNaEntrega + 0.5,
+      valorizacao: r2(valorEntrega - valor),
+      valorizacaoPct: valor > 0 ? (valorEntrega / valor - 1) * 100 : 0,
+      valorizacaoMes: valor > 0 && mesesObra > 0 ? (Math.pow(valorEntrega / valor, 1 / mesesObra) - 1) * 100 : 0,
+      capital: r2(capital),
+      saldoBanco: r2(saldoBanco),
+      recebeRevenda: r2(recebeRevenda),
+      ganho: r2(ganho),
+      roiCapital,
+      tirMes,
+      ref: e.refMensal ?? 1,
+      aluguel: r2(aluguel),
+      aluguelPctValor: valorEntrega > 0 ? (aluguel / valorEntrega) * 100 : 0,
+      rendaCapital,
+      parcelaBanco: r2(primeira),
+      sobraAluguel: r2(aluguel - primeira),
+    },
     avisos,
   };
 }

@@ -255,7 +255,16 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
 
   <div class="dois" style="margin-top:12px">
     ${r.financiamento.primeira > 0 ? `<div class="graf"><h3>Financiamento: SAC x Price</h3><p>${brl0(r.financiadoCorrigido)} · ${pct(e.taxaAno)} a.a. · ${e.prazoMeses}x · <span style="color:${C.ato}">━</span> SAC cai todo mês · <span style="color:${C.mensal}">━</span> Price fixa</p>${graficoFinanciamento(e, r)}${tabelaSacPrice(e, r)}${r.tabelas.PRICE.juros > r.tabelas.SAC.juros ? `<p style="margin-top:4px">No SAC paga <b>${brl0(r.tabelas.PRICE.juros - r.tabelas.SAC.juros)}</b> a menos de juros.</p>` : ""}</div>` : ""}
-    <div class="graf"><h3>Visão do investidor</h3><p><span style="color:${C.chaves}">━</span> valor estimado (${pct(e.valorizacaoAno)} a.a.) · <span style="color:${C.mensal}">━</span> quanto já pagou<br>Na entrega ≈ <b>${brl0(r.investidor.valorEntrega)}</b> · ganho ≈ <b>${brl0(r.investidor.ganho)}</b> (${pct(r.investidor.roiCapital)} sobre o pago)${r.investidor.aluguel > 0 ? ` · aluguel ≈ ${brl0(r.investidor.aluguel)}/mês` : ""}</p>${graficoInvestidor(e, r)}</div>
+    <div class="graf"><h3>Visão do investidor</h3><p><span style="color:${C.chaves}">━</span> valor estimado (${pct(e.valorizacaoAno)} a.a.) · <span style="color:${C.mensal}">━</span> capital colocado</p>
+      <table class="sp inv"><tbody>
+        <tr><td>Hoje → na entrega</td><td class="n">${brl0(r.investidor.valorHoje)} → <b>${brl0(r.investidor.valorEntrega)}</b></td></tr>
+        <tr><td>Valorização</td><td class="n"><b>+${brl0(r.investidor.valorizacao)}</b> (+${pct(r.investidor.valorizacaoPct)} · ≈ ${pct(r.investidor.valorizacaoMes)} a.m.)</td></tr>
+        <tr><td>Capital até as chaves</td><td class="n">${brl0(r.investidor.capital)}</td></tr>
+        <tr><td>Recebe revendendo (− saldo do banco)</td><td class="n">${brl0(r.investidor.recebeRevenda)}</td></tr>
+        <tr><td>Lucro na revenda</td><td class="n"><b>${brl0(r.investidor.ganho)}</b> (${pct(r.investidor.roiCapital)})</td></tr>
+        ${Number.isFinite(r.investidor.tirMes) ? `<tr><td>Rentabilidade (TIR)</td><td class="n"><b>${pct(r.investidor.tirMes)} a.m.</b> · ref. ${pct(r.investidor.ref)} a.m.</td></tr>` : ""}
+        ${r.investidor.aluguel > 0 ? `<tr><td>Aluguel x parcela do banco</td><td class="n">${brl0(r.investidor.aluguel)} − ${brl0(r.investidor.parcelaBanco)} = <b>${r.investidor.sobraAluguel >= 0 ? "+" : "−"}${brl0(Math.abs(r.investidor.sobraAluguel))}</b>/mês</td></tr>` : ""}
+      </tbody></table>${graficoInvestidor(e, r)}</div>
   </div>
 
   <h2>Resumo por ano</h2>

@@ -233,6 +233,65 @@ function TabelasBanco({ e, r, escolher }: { e: FluxoEntrada; r: ReturnType<typeo
   );
 }
 
+// Visão do investidor: valorização, capital, revenda nas chaves (com TIR) e aluguel x parcela do banco
+function VisaoInvestidor({ e, r }: { e: FluxoEntrada; r: ReturnType<typeof calcularFluxo> }) {
+  const v = r.investidor;
+  const tir = Number.isFinite(v.tirMes) ? v.tirMes : null;
+  const bate = tir !== null && tir >= v.ref;
+  const linha = (rot: string, val: React.ReactNode, sub?: React.ReactNode) => (
+    <div className="flex items-baseline justify-between gap-3 py-1 border-b border-dashed last:border-0">
+      <span className="text-muted-foreground">{rot}</span>
+      <span className="text-right">
+        <b className="tabular-nums">{val}</b>
+        {sub && <span className="block text-[10.5px] text-muted-foreground tabular-nums">{sub}</span>}
+      </span>
+    </div>
+  );
+  return (
+    <div className="rounded-xl border p-3 space-y-3 text-sm">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Visão do investidor</div>
+        <span className="text-[10.5px] text-muted-foreground">estimativa · valorização {pct(e.valorizacaoAno)} a.a.</span>
+      </div>
+
+      <section>
+        <h4 className="text-xs font-bold mb-1">📈 Valorização até as chaves</h4>
+        {linha("Hoje (tabela)", brl0(v.valorHoje))}
+        {linha(`Na entrega (${mesBonito(e.entrega)})`, brl0(v.valorEntrega), v.limitadoTeto ? `limitado ao teto de ${e.tipoUnidade}` : undefined)}
+        {linha("Valorização", `+${brl0(v.valorizacao)}`, `+${pct(v.valorizacaoPct)} em ${r.mesesObra} meses · ≈ ${pct(v.valorizacaoMes)} ao mês`)}
+      </section>
+
+      <section>
+        <h4 className="text-xs font-bold mb-1">💰 Revendendo nas chaves</h4>
+        {linha("Capital do bolso até as chaves", brl0(v.capital), `ato, sinais, mensais e anuais${e.incc > 0 ? " (com INCC)" : ""}`)}
+        {linha("Saldo que fica com o banco", brl0(v.saldoBanco))}
+        {linha("Recebe na revenda", brl0(v.recebeRevenda), "valor na entrega − saldo do banco")}
+        {linha("Lucro", `${v.ganho >= 0 ? "+" : ""}${brl0(v.ganho)}`, `${pct(v.roiCapital)} sobre o capital`)}
+        <div className={`mt-2 rounded-lg px-3 py-2 ${bate ? "bg-emerald-500/10 text-emerald-800 dark:text-emerald-300" : "bg-amber-500/10 text-amber-800 dark:text-amber-300"}`}>
+          {tir === null ? (
+            <span className="text-xs">Sem rentabilidade mensal para calcular (sem capital ou sem prazo de obra).</span>
+          ) : (
+            <span className="text-xs">
+              Rentabilidade ≈ <b className="text-sm tabular-nums">{pct(tir)} ao mês</b> sobre o dinheiro colocado, contando o mês em que cada parcela foi paga.{" "}
+              {bate ? `Acima da referência de ${pct(v.ref)} a.m.` : `Abaixo da referência de ${pct(v.ref)} a.m.`}
+            </span>
+          )}
+        </div>
+      </section>
+
+      {v.aluguel > 0 && (
+        <section>
+          <h4 className="text-xs font-bold mb-1">🏠 Alugando depois das chaves</h4>
+          {linha("Aluguel estimado", `${brl0(v.aluguel)}/mês`, `${pct(v.aluguelPctValor)} do valor${r.his?.aluguelLimitado ? ` · limitado ao teto de ${e.tipoUnidade}` : ""}`)}
+          {v.parcelaBanco > 0 && linha(`1ª parcela do banco (${e.sistema === "PRICE" ? "Price" : "SAC"})`, `${brl0(v.parcelaBanco)}/mês`)}
+          {v.parcelaBanco > 0 && linha(v.sobraAluguel >= 0 ? "Sobra por mês" : "Falta por mês", `${v.sobraAluguel >= 0 ? "+" : "−"}${brl0(Math.abs(v.sobraAluguel))}`, v.sobraAluguel >= 0 ? "o aluguel paga a parcela" : e.sistema === "SAC" ? "no SAC a parcela cai todo mês" : undefined)}
+          {linha("Aluguel sobre o capital", `${pct(v.rendaCapital)} ao mês`, `${brl0(v.aluguel)} ÷ ${brl0(v.capital)}`)}
+        </section>
+      )}
+    </div>
+  );
+}
+
 function Bloco({ titulo, cor, children, direita }: { titulo: string; cor?: string; children: React.ReactNode; direita?: React.ReactNode }) {
   return (
     <section className="rounded-xl border bg-card/60 p-3.5 space-y-3">
@@ -671,6 +730,7 @@ export function FluxoObraModule() {
                 <div className="grid grid-cols-2 gap-2">
                   <CampoNumero label="Valorização até a entrega" valor={e.valorizacaoAno} onChange={(v) => set("valorizacaoAno", v)} sufixo="% a.a." />
                   <CampoNumero label="Aluguel estimado" valor={e.aluguelPct} onChange={(v) => set("aluguelPct", v)} sufixo="%/mês" passo={0.05} />
+                  <CampoNumero label="Referência de rentabilidade" valor={e.refMensal ?? 1} onChange={(v) => set("refMensal", v)} sufixo="% a.m." passo={0.1} />
                 </div>
               </div>
             </div>
@@ -784,22 +844,7 @@ export function FluxoObraModule() {
 
             {r.financiado > 0 && <TabelasBanco e={e} r={r} escolher={(sis) => set("sistema", sis)} />}
 
-            <div className="rounded-xl border p-3 space-y-1">
-              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Para o investidor</div>
-              <p className="text-sm">
-                Valor estimado na entrega: <b className="tabular-nums">{brl0(r.investidor.valorEntrega)}</b>{" "}
-                <span className="text-muted-foreground">({pct(e.valorizacaoAno)} a.a.)</span>
-              </p>
-              <p className="text-sm">
-                Ganho sobre o que pagou na obra: <b className="tabular-nums">{brl0(r.investidor.ganho)}</b>{" "}
-                <span className="text-muted-foreground tabular-nums">({pct(r.investidor.roiCapital)} sobre {brl0(r.obraCorrigido)})</span>
-              </p>
-              {r.investidor.aluguel > 0 && (
-                <p className="text-sm">
-                  Aluguel estimado: <b className="tabular-nums">{brl0(r.investidor.aluguel)}/mês</b> <span className="text-muted-foreground tabular-nums">({pct(r.investidor.rendaCapital)} a.m. sobre o capital da obra)</span>
-                </p>
-              )}
-            </div>
+            <VisaoInvestidor e={e} r={r} />
 
             <div className="flex flex-wrap gap-2">
               <Button className="gap-1.5 rounded-full" onClick={copiar}>
