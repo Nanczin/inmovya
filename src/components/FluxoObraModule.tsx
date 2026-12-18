@@ -39,6 +39,17 @@ const lerNumero = (t: string) => {
   const v = Number(n);
   return Number.isFinite(v) ? v : 0;
 };
+// formata ENQUANTO digita: pontos de milhar na parte inteira e no máximo `casas` depois da vírgula.
+// "383600" → "383.600" · "1234,5" → "1.234,5" · "5," fica "5," (esperando o centavo)
+function formatarDigitando(bruto: string, casas: number) {
+  let t = String(bruto || "").replace(/[^\d,]/g, "");
+  const temVirgula = casas > 0 && t.includes(",");
+  let [int, dec = ""] = t.split(",");
+  int = int.replace(/^0+(?=\d)/, "");
+  const intFmt = int ? Number(int).toLocaleString("pt-BR") : temVirgula ? "0" : "";
+  dec = dec.replace(/,/g, "").slice(0, casas);
+  return temVirgula ? `${intFmt},${dec}` : intFmt;
+}
 const fmtNum = (v: number, casas = 2) => (Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { maximumFractionDigits: casas });
 
 // passo padrão das setinhas: inteiros de 1 em 1, % de 0,5 em 0,5, R$ de 1.000 em 1.000
@@ -69,8 +80,24 @@ function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, classNam
           onFocus={() => setFoco(true)}
           onBlur={() => setFoco(false)}
           onChange={(e) => {
-            setTexto(e.target.value);
-            onChange(lerNumero(e.target.value));
+            const el = e.target;
+            const bruto = el.value;
+            // um ponto digitado sozinho no fim vira vírgula (teclado numérico)
+            const ajustado = casas > 0 && /\.$/.test(bruto) && !bruto.includes(",") ? bruto.slice(0, -1) + "," : bruto;
+            const novo = formatarDigitando(ajustado, casas);
+            // mantém o cursor depois do mesmo dígito em que estava
+            const pos = el.selectionStart ?? bruto.length;
+            const digitosAntes = ajustado.slice(0, pos).replace(/[^\d,]/g, "").length;
+            setTexto(novo);
+            onChange(lerNumero(novo));
+            requestAnimationFrame(() => {
+              let n = 0, i = 0;
+              while (i < novo.length && n < digitosAntes) {
+                if (/[\d,]/.test(novo[i])) n++;
+                i++;
+              }
+              try { el.setSelectionRange(i, i); } catch { /* campo saiu da tela */ }
+            });
           }}
           onKeyDown={(e) => {
             if (e.key === "ArrowUp" || e.key === "ArrowDown") {
