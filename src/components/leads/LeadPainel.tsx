@@ -15,6 +15,7 @@ import { TaskDialog } from "@/components/dialogs/TaskDialog";
 import { LeadTimeline } from "@/components/LeadTimeline";
 
 import { FotoLead } from "@/components/FotoLead";
+import { RastroEsteira } from "@/components/esteiras/RastroEsteira";
 import { atualizarFotoDoLead } from "@/lib/fotosLeads";
 interface Props {
   leadId: string | null;
@@ -142,6 +143,7 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
           </div>
 
           <div className="p-5 space-y-6">
+            <RastroEsteira lead={lead} />
             <section>
               <label className="text-xs font-semibold text-muted-foreground">Etapa no Negócios</label>
               <Select value={etapa?.value || lead.status || ""} onValueChange={mudarEtapa}>

@@ -57,6 +57,7 @@ import {
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 
 import { FotoLead } from "@/components/FotoLead";
+import { RastroEsteira } from "@/components/esteiras/RastroEsteira";
 /** DDD + últimos 8 dígitos: o mesmo número com ou sem 55 e com ou sem o 9 da frente. */
 const chaveTelefone = (tel?: string | null) => {
   let d = String(tel || "").replace(/\D/g, "");
@@ -2143,6 +2144,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                   Colocar na esteira
                 </Button>
               </div>
+              <RastroEsteira lead={selectedLead} />
             </div>
           </div>
         </DialogContent>

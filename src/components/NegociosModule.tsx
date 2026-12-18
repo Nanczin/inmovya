@@ -687,6 +687,19 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
         </div>
       )}
 
+      {!(lead as any).esteira_id && (lead as any).esteira_parou_id && (() => {
+        // rastro: em que esteira e em que passo o lead parou (para devolver se ele parar de responder)
+        const e = esteirasLista.find((x) => x.id === (lead as any).esteira_parou_id);
+        if (!e) return null;
+        const total = passosLista.filter((p) => p.esteira_id === e.id).length;
+        const recebeu = Math.min(Number((lead as any).esteira_parou_passo || 0), total);
+        return (
+          <div className="mt-2 flex items-center gap-1 rounded-md bg-violet-500/10 px-2 py-1 text-[11px] text-violet-800 dark:text-violet-300" title="Abra o lead para devolver à esteira no mesmo passo">
+            👣 <span className="truncate">{recebeu >= total ? `terminou ${e.nome}` : `parou no passo ${recebeu} de ${total} · ${e.nome}`}</span>
+          </div>
+        );
+      })()}
+
       {!selectMode && getStageForStatus(lead.status)?.id === "lista-fria" && (
         <button
           type="button"
