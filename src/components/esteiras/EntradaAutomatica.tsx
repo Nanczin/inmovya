@@ -64,7 +64,7 @@ const contarPorEtapa = (leads: any[]) =>
     }, {})
   ).sort((a, b) => (b[1] as number) - (a[1] as number)) as [string, number][];
 
-const SQL_ATIVACAO = "-- ENTRADA AUTOMÁTICA NAS ESTEIRAS (aba Esteiras do Inmovya → \"Entrada automática\")\n-- Regra: \"quem entrar com a etiqueta X entra na esteira Y\".\n-- Vale para lead novo (captura Midrah, Bitrix, Meta Ads, cadastro, importação) e para lead que GANHA a\n-- etiqueta depois. Olha tags, etiqueta de projeto, origem e etapa (ex.: 20%).\n-- Não mexe em quem já está numa esteira nem em quem já respondeu/fechou.\n-- Rode uma vez no Supabase: SQL Editor → colar tudo → Run.\n\ncreate table if not exists public.esteira_regras (\n  id uuid primary key default gen_random_uuid(),\n  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,\n  etiqueta text not null,\n  esteira_id uuid not null references public.esteiras(id) on delete cascade,\n  comecar_hoje boolean not null default false,\n  ativo boolean not null default true,\n  created_at timestamptz not null default now()\n);\nalter table public.esteira_regras enable row level security;\ndrop policy if exists esteira_regras_dono on public.esteira_regras;\ncreate policy esteira_regras_dono on public.esteira_regras\n  for all using (user_id = auth.uid()) with check (user_id = auth.uid());\ncreate index if not exists esteira_regras_user_idx on public.esteira_regras (user_id, ativo);\n\ncreate or replace function public.leads_esteira_automatica()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = public\nas $$\ndeclare\n  v_agora text[];\n  v_antes text[] := '{}';\n  v_regra record;\nbegin\n  if new.esteira_id is not null then return new; end if;\n  if coalesce(new.status, '') in ('Respondeu', 'Fechado', 'Perdido', 'Deny List', '20%', '50%', '70%', '75%') then return new; end if;\n\n  v_agora := coalesce(new.tags, '{}'::text[]) || coalesce(new.etiqueta_projeto, '{}'::text[])\n             || array[coalesce(new.origem, ''), coalesce(new.status, '')];\n  if tg_op = 'UPDATE' then\n    v_antes := coalesce(old.tags, '{}'::text[]) || coalesce(old.etiqueta_projeto, '{}'::text[])\n               || array[coalesce(old.origem, ''), coalesce(old.status, '')];\n  end if;\n\n  -- a etiqueta precisa ter acabado de chegar (lead novo ou etiqueta nova)\n  select r.esteira_id, r.comecar_hoje into v_regra\n  from public.esteira_regras r\n  join public.esteiras e on e.id = r.esteira_id\n  where r.user_id = new.user_id and r.ativo\n    and exists (select 1 from unnest(v_agora) x where public.projeto_norm(x) <> '' and public.projeto_norm(x) = public.projeto_norm(r.etiqueta))\n    and not exists (select 1 from unnest(v_antes) x where public.projeto_norm(x) <> '' and public.projeto_norm(x) = public.projeto_norm(r.etiqueta))\n  order by r.created_at\n  limit 1;\n\n  if found then\n    new.esteira_id := v_regra.esteira_id;\n    new.esteira_passo := 0;\n    -- padrão: começa no dia seguinte (o 1º contato sai hoje); ou hoje mesmo\n    new.esteira_proximo := case\n      when v_regra.comecar_hoje then now()\n      else (date_trunc('day', now() at time zone 'America/Sao_Paulo') + interval '1 day') at time zone 'America/Sao_Paulo'\n    end;\n  end if;\n  return new;\nend;\n$$;\n\n-- \"zz_\" para rodar depois do gatilho que calcula a etiqueta de projeto\ndrop trigger if exists zz_leads_esteira_automatica on public.leads;\ncreate trigger zz_leads_esteira_automatica\nbefore insert or update of tags, etiqueta_projeto, origem, status, projeto_origem, observacoes on public.leads\nfor each row execute function public.leads_esteira_automatica();\n\nnotify pgrst, 'reload schema';\n";
+const SQL_ATIVACAO = "-- ENTRADA AUTOMÁTICA NAS ESTEIRAS (aba Esteiras do Inmovya → \"Entrada automática\")\n-- Regra: \"quem entrar com a etiqueta X entra na esteira Y\".\n-- Vale para lead novo (captura Midrah, Bitrix, Meta Ads, cadastro, importação) e para lead que GANHA a\n-- etiqueta depois. Olha tags, etiqueta de projeto, origem e etapa (ex.: 20%).\n-- Não mexe em quem já está numa esteira nem em quem fechou/perdeu (quem respondeu pode entrar de novo).\n-- Rode uma vez no Supabase: SQL Editor → colar tudo → Run.\n\ncreate table if not exists public.esteira_regras (\n  id uuid primary key default gen_random_uuid(),\n  user_id uuid not null default auth.uid() references auth.users(id) on delete cascade,\n  etiqueta text not null,\n  esteira_id uuid not null references public.esteiras(id) on delete cascade,\n  comecar_hoje boolean not null default false,\n  ativo boolean not null default true,\n  created_at timestamptz not null default now()\n);\nalter table public.esteira_regras enable row level security;\ndrop policy if exists esteira_regras_dono on public.esteira_regras;\ncreate policy esteira_regras_dono on public.esteira_regras\n  for all using (user_id = auth.uid()) with check (user_id = auth.uid());\ncreate index if not exists esteira_regras_user_idx on public.esteira_regras (user_id, ativo);\n\ncreate or replace function public.leads_esteira_automatica()\nreturns trigger\nlanguage plpgsql\nsecurity definer\nset search_path = public\nas $$\ndeclare\n  v_agora text[];\n  v_antes text[] := '{}';\n  v_regra record;\nbegin\n  if new.esteira_id is not null then return new; end if;\n  if coalesce(new.status, '') in ('Fechado', 'Perdido', 'Deny List') then return new; end if;\n\n  v_agora := coalesce(new.tags, '{}'::text[]) || coalesce(new.etiqueta_projeto, '{}'::text[])\n             || array[coalesce(new.origem, ''), coalesce(new.status, '')];\n  if tg_op = 'UPDATE' then\n    v_antes := coalesce(old.tags, '{}'::text[]) || coalesce(old.etiqueta_projeto, '{}'::text[])\n               || array[coalesce(old.origem, ''), coalesce(old.status, '')];\n  end if;\n\n  -- a etiqueta precisa ter acabado de chegar (lead novo ou etiqueta nova)\n  select r.esteira_id, r.comecar_hoje into v_regra\n  from public.esteira_regras r\n  join public.esteiras e on e.id = r.esteira_id\n  where r.user_id = new.user_id and r.ativo\n    and exists (select 1 from unnest(v_agora) x where public.projeto_norm(x) <> '' and public.projeto_norm(x) = public.projeto_norm(r.etiqueta))\n    and not exists (select 1 from unnest(v_antes) x where public.projeto_norm(x) <> '' and public.projeto_norm(x) = public.projeto_norm(r.etiqueta))\n  order by r.created_at\n  limit 1;\n\n  if found then\n    new.esteira_id := v_regra.esteira_id;\n    new.esteira_passo := 0;\n    if coalesce(new.status, '') = 'Respondeu' then new.status := null; end if;\n    -- padrão: começa no dia seguinte (o 1º contato sai hoje); ou hoje mesmo\n    new.esteira_proximo := case\n      when v_regra.comecar_hoje then now()\n      else (date_trunc('day', now() at time zone 'America/Sao_Paulo') + interval '1 day') at time zone 'America/Sao_Paulo'\n    end;\n  end if;\n  return new;\nend;\n$$;\n\n-- \"zz_\" para rodar depois do gatilho que calcula a etiqueta de projeto\ndrop trigger if exists zz_leads_esteira_automatica on public.leads;\ncreate trigger zz_leads_esteira_automatica\nbefore insert or update of tags, etiqueta_projeto, origem, status, projeto_origem, observacoes on public.leads\nfor each row execute function public.leads_esteira_automatica();\n\nnotify pgrst, 'reload schema';\n";
 
 export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
   const sqlAtivacao = SQL_ATIVACAO;
@@ -75,6 +75,29 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
   const [carregando, setCarregando] = useState(true);
   const [aberto, setAberto] = useState(false);
   const [sugestoes, setSugestoes] = useState<string[]>([]);
+  // etiquetas do WhatsApp (lidas pelo Inmovya Scale): ligar uma esteira direto a uma etiqueta do WhatsApp
+  const [etiquetasWA, setEtiquetasWA] = useState<string[] | null>(null);
+  useEffect(() => {
+    if (!aberto || etiquetasWA) return;
+    const token = crypto.randomUUID();
+    const fim = window.setTimeout(() => {
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      setEtiquetasWA([]);
+    }, 8000);
+    const ouvir = (ev: CustomEvent) => {
+      if (ev.detail?.token !== token) return;
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      const nomes = ev.detail?.ok ? (ev.detail.conversas || [])[0] : null;
+      setEtiquetasWA(Array.isArray(nomes) ? Array.from(new Set(nomes.map(String))).sort((a, b) => a.localeCompare(b, "pt-BR")) : []);
+    };
+    window.addEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+    window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args: { modo: "nomes_etiquetas" } } }));
+    return () => {
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+    };
+  }, [aberto, etiquetasWA]);
   const [nova, setNova] = useState({ etiqueta: "", esteira_id: "", comecar_hoje: false });
   const [salvando, setSalvando] = useState(false);
   const [copiado, setCopiado] = useState(false);
@@ -267,7 +290,7 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
               ? "Precisa ativar uma vez no Supabase."
               : ativas.length
                 ? ativas.map((r) => `${r.etiqueta} → ${nomeEsteira.get(r.esteira_id)}`).join(" · ")
-                : "Quem entrar com uma etiqueta (ex.: Midrah) entra sozinho na esteira que você escolher."}
+                : "Pôs a etiqueta no WhatsApp (até pelo celular), o lead entra sozinho na esteira que você escolher."}
           </div>
         </div>
         <Button variant="ghost" className="h-10 px-3 text-sm" onClick={() => setAberto((v) => !v)} aria-expanded={aberto}>
@@ -426,6 +449,35 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
                 </div>
               )}
 
+              <div className="rounded-lg border border-emerald-500/30 bg-emerald-500/5 p-2.5 space-y-2">
+                <p className="text-xs">
+                  <b>Ligar a uma etiqueta do WhatsApp:</b> quando você puser o lead nessa etiqueta (no computador ou no celular), ele entra na esteira. Se responder, sai sozinho. Quem já tinha respondido antes também entra de novo.
+                </p>
+                {etiquetasWA === null ? (
+                  <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground"><Loader2 className="w-3 h-3 animate-spin" /> Lendo as etiquetas do WhatsApp…</p>
+                ) : etiquetasWA.length === 0 ? (
+                  <p className="text-[11px] text-muted-foreground">Abra o WhatsApp Web com o Inmovya Scale para escolher pela lista de etiquetas.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {etiquetasWA.map((n) => {
+                      const usada = regras.some((r) => r.ativo && r.etiqueta.trim().toLowerCase() === n.toLowerCase());
+                      return (
+                        <button
+                          key={n}
+                          type="button"
+                          disabled={usada}
+                          onClick={() => setNova({ ...nova, etiqueta: n })}
+                          title={usada ? "Já tem regra para esta etiqueta" : `Usar a etiqueta ${n}`}
+                          className={`rounded-full border px-2.5 py-1 text-xs font-medium transition-colors ${nova.etiqueta === n ? "bg-primary text-primary-foreground border-primary" : usada ? "opacity-50 line-through" : "bg-background hover:bg-muted"}`}
+                        >
+                          🏷️ {n}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               <div className="flex flex-wrap items-end gap-2">
                 <label className="flex flex-col gap-1 text-xs font-semibold text-muted-foreground">
                   Quem entrar com a etiqueta
@@ -437,7 +489,7 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
                     onChange={(ev) => setNova({ ...nova, etiqueta: ev.target.value })}
                   />
                   <datalist id="esteira-regra-etiquetas">
-                    {sugestoes.map((s) => (
+                    {[...(etiquetasWA || []), ...sugestoes.filter((s) => !(etiquetasWA || []).some((w) => w.toLowerCase() === s.toLowerCase()))].map((s) => (
                       <option key={s} value={s} />
                     ))}
                   </datalist>
