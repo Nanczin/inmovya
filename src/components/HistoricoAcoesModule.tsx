@@ -235,7 +235,7 @@ export function AcaoAoVivo({ onAbrir }: { onAbrir: () => void }) {
   const a = ultimas[0];
   const info = origemInfo(a.origem);
   return (
-    <div className="fixed z-50 top-16 right-3 w-[min(92vw,340px)] rounded-xl border border-violet-200 bg-white/95 backdrop-blur shadow-lg text-sm print:hidden">
+    <div className="fixed z-50 top-16 right-3 w-[min(92vw,340px)] rounded-xl border border-violet-300/60 bg-popover/95 text-popover-foreground backdrop-blur shadow-lg text-sm print:hidden">
       <button type="button" className="w-full text-left p-3 pr-8" onClick={onAbrir} title="Abrir o Histórico de ações">
         <div className="flex items-center gap-1.5 text-xs font-semibold text-violet-700 dark:text-violet-300">
           <Zap className="w-3.5 h-3.5" /> {info.icone} {info.nome}
