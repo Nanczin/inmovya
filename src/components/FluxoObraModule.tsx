@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
-import { AlertTriangle, Calculator, Copy, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
+import { AlertTriangle, Calculator, ChevronDown, ChevronUp, Copy, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useLeads } from "@/context/LeadsContext";
@@ -41,12 +41,24 @@ const lerNumero = (t: string) => {
 };
 const fmtNum = (v: number, casas = 2) => (Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { maximumFractionDigits: casas });
 
-function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, className = "" }: { label: string; valor: number; onChange: (v: number) => void; sufixo?: string; dica?: string; casas?: number; className?: string }) {
+// passo padrão das setinhas: inteiros de 1 em 1, % de 0,5 em 0,5, R$ de 1.000 em 1.000
+const passoPadrao = (sufixo?: string, casas = 2) => (casas === 0 ? 1 : sufixo === "R$" ? 1000 : sufixo?.includes("%") ? 0.5 : 1);
+
+function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, className = "", passo, min = 0 }: { label: string; valor: number; onChange: (v: number) => void; sufixo?: string; dica?: string; casas?: number; className?: string; passo?: number; min?: number }) {
   const [texto, setTexto] = useState(fmtNum(valor, casas));
   const [foco, setFoco] = useState(false);
   useEffect(() => {
     if (!foco) setTexto(fmtNum(valor, casas));
   }, [valor, foco, casas]);
+  const p = passo ?? passoPadrao(sufixo, casas);
+  // sobe/desce: arredonda no passo para não ficar 5,37 → 5,87
+  const mexer = (dir: 1 | -1, vezes = 1) => {
+    const atual = Number.isFinite(valor) ? valor : 0;
+    const prox = Math.max(min, Math.round((atual + dir * p * vezes) / p) * p);
+    const v = Number(prox.toFixed(4));
+    onChange(v);
+    setTexto(fmtNum(v, casas));
+  };
   return (
     <label className={`block space-y-1 min-w-0 ${className}`}>
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
@@ -60,9 +72,23 @@ function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, classNam
             setTexto(e.target.value);
             onChange(lerNumero(e.target.value));
           }}
-          className={`h-9 tabular-nums ${sufixo ? "pr-10" : ""}`}
+          onKeyDown={(e) => {
+            if (e.key === "ArrowUp" || e.key === "ArrowDown") {
+              e.preventDefault();
+              mexer(e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? 10 : 1);
+            }
+          }}
+          className={`h-9 tabular-nums ${sufixo ? "pr-[4.5rem]" : "pr-9"}`}
         />
-        {sufixo && <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{sufixo}</span>}
+        {sufixo && <span className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{sufixo}</span>}
+        <span className="absolute right-1 top-1 bottom-1 flex w-6 flex-col overflow-hidden rounded-md border bg-muted/60">
+          <button type="button" tabIndex={-1} aria-label={`Aumentar ${label}`} title={`+${fmtNum(p, 2)} (Shift: +${fmtNum(p * 10, 2)})`} onClick={(e) => { e.preventDefault(); mexer(1, e.shiftKey ? 10 : 1); }} className="flex flex-1 items-center justify-center hover:bg-primary/15 active:bg-primary/25">
+            <ChevronUp className="w-3.5 h-3.5" />
+          </button>
+          <button type="button" tabIndex={-1} aria-label={`Diminuir ${label}`} title={`-${fmtNum(p, 2)} (Shift: -${fmtNum(p * 10, 2)})`} onClick={(e) => { e.preventDefault(); mexer(-1, e.shiftKey ? 10 : 1); }} className="flex flex-1 items-center justify-center border-t hover:bg-primary/15 active:bg-primary/25">
+            <ChevronDown className="w-3.5 h-3.5" />
+          </button>
+        </span>
       </span>
       {dica && <span className="block text-[11px] text-muted-foreground leading-snug">{dica}</span>}
     </label>
@@ -261,7 +287,7 @@ export function FluxoObraModule() {
                 <Input value={e.unidade} onChange={(x) => set("unidade", x.target.value)} placeholder="Ex.: Apto 52 · 2 dorms" className="h-9" />
               </label>
             </div>
-            <CampoNumero label="Valor do imóvel (tabela)" valor={e.valor} onChange={(v) => set("valor", v)} sufixo="R$" />
+            <CampoNumero label="Valor do imóvel (tabela)" valor={e.valor} onChange={(v) => set("valor", v)} sufixo="R$" passo={10000} />
             <div className="grid grid-cols-2 gap-2">
               <CampoMes label="Mês do ato" valor={e.inicio} onChange={(v) => set("inicio", v)} />
               <CampoMes label="Entrega das chaves" valor={e.entrega} onChange={(v) => set("entrega", v)} dica={r.mesesObra > 0 ? `${r.mesesObra} meses de obra` : undefined} />
@@ -305,7 +331,7 @@ export function FluxoObraModule() {
 
           <Bloco titulo="Ato / sinal" cor={COR.ato}>
             <CampoPct label="Ato" pctV={e.atoPct} valorImovel={e.valor} onChange={(v) => set("atoPct", v)} />
-            <CampoNumero label="Dividir o ato em" valor={e.atoParcelas} onChange={(v) => set("atoParcelas", Math.max(1, Math.round(v)))} sufixo="x" casas={0} dica={e.atoParcelas > 1 ? `Ato + ${e.atoParcelas - 1} complemento(s) nos meses seguintes. As mensais começam depois.` : "1 = tudo no ato."} />
+            <CampoNumero label="Dividir o ato em" valor={e.atoParcelas} onChange={(v) => set("atoParcelas", Math.max(1, Math.round(v)))} sufixo="x" casas={0} min={1} dica={e.atoParcelas > 1 ? `Ato + ${e.atoParcelas - 1} complemento(s) nos meses seguintes. As mensais começam depois.` : "1 = tudo no ato."} />
           </Bloco>
 
           <Bloco titulo="Mensais (durante a obra)" cor={COR.mensal}>
@@ -375,8 +401,8 @@ export function FluxoObraModule() {
 
           <Bloco titulo="Financiamento do saldo">
             <div className="grid grid-cols-3 gap-2">
-              <CampoNumero label="Juros" valor={e.taxaAno} onChange={(v) => set("taxaAno", v)} sufixo="% a.a." />
-              <CampoNumero label="Prazo" valor={e.prazoMeses} onChange={(v) => set("prazoMeses", Math.max(1, Math.round(v)))} sufixo="meses" casas={0} />
+              <CampoNumero label="Juros" valor={e.taxaAno} onChange={(v) => set("taxaAno", v)} sufixo="% a.a." passo={0.25} />
+              <CampoNumero label="Prazo" valor={e.prazoMeses} onChange={(v) => set("prazoMeses", Math.max(1, Math.round(v)))} sufixo="meses" casas={0} passo={12} min={1} />
               <label className="block space-y-1">
                 <span className="text-xs font-medium text-muted-foreground">Sistema</span>
                 <select value={e.sistema} onChange={(x) => set("sistema", x.target.value as any)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
@@ -385,13 +411,13 @@ export function FluxoObraModule() {
                 </select>
               </label>
             </div>
-            <CampoNumero label="Parcela pode usar até" valor={e.comprometimento} onChange={(v) => set("comprometimento", v)} sufixo="% renda" dica="Os bancos costumam aceitar até 30% da renda." />
+            <CampoNumero label="Parcela pode usar até" valor={e.comprometimento} onChange={(v) => set("comprometimento", v)} sufixo="% renda" passo={1} dica="Os bancos costumam aceitar até 30% da renda." />
           </Bloco>
 
           <Bloco titulo="Visão do investidor">
             <div className="grid grid-cols-2 gap-2">
               <CampoNumero label="Valorização até a entrega" valor={e.valorizacaoAno} onChange={(v) => set("valorizacaoAno", v)} sufixo="% a.a." />
-              <CampoNumero label="Aluguel estimado" valor={e.aluguelPct} onChange={(v) => set("aluguelPct", v)} sufixo="%/mês" dica="% do valor do imóvel por mês" />
+              <CampoNumero label="Aluguel estimado" valor={e.aluguelPct} onChange={(v) => set("aluguelPct", v)} sufixo="%/mês" passo={0.05} dica="% do valor do imóvel por mês" />
             </div>
           </Bloco>
         </div>
