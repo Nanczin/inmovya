@@ -4,8 +4,23 @@
 export type Periodicidade = "anual" | "semestral";
 export type Sistema = "SAC" | "PRICE";
 
+// Tetos de HIS e HMP na cidade de São Paulo — Decreto Municipal nº 64.895, de 05/01/2026 (salário mínimo R$ 1.621).
+// A Prefeitura atualiza todo janeiro: trocar aqui quando sair o decreto novo.
+export type TipoUnidade = "mercado" | "HIS-1" | "HIS-2" | "HMP";
+export const TETOS_HIS = {
+  ano: 2026,
+  decreto: "Decreto Municipal nº 64.895/2026 (São Paulo)",
+  faixas: {
+    "HIS-1": { teto: 276102.2, renda: 4863, perCapita: 810.5, sm: 3 },
+    "HIS-2": { teto: 383636.74, renda: 9726, perCapita: 1621, sm: 6 },
+    HMP: { teto: 537672.71, renda: 16210, perCapita: 2431.5, sm: 10 },
+  } as Record<Exclude<TipoUnidade, "mercado">, { teto: number; renda: number; perCapita: number; sm: number }>,
+};
+export const faixaHIS = (t?: TipoUnidade | null) => (t && t !== "mercado" ? TETOS_HIS.faixas[t] : null);
+
 export type FluxoEntrada = {
   projeto: string;
+  tipoUnidade?: TipoUnidade; // HIS-1 / HIS-2 / HMP: valor e renda têm teto
   unidade: string;
   valor: number; // valor do imóvel (tabela)
   inicio: string; // "AAAA-MM": mês do ato
@@ -86,6 +101,8 @@ export type FluxoResultado = {
   tabelas: { SAC: Tabela; PRICE: Tabela };
   investidor: { valorEntrega: number; ganho: number; roiCapital: number; aluguel: number; rendaCapital: number };
   avisos: string[];
+  // ressalva de HIS/HMP: teto do imóvel, renda máxima da faixa e se o fluxo cabe nela
+  his: null | { tipo: TipoUnidade; teto: number; rendaMax: number; perCapita: number; sm: number; acimaTeto: boolean; rendaSac: boolean; rendaPrice: boolean; ressalva: string };
 };
 
 // ---------- datas "AAAA-MM" ----------
@@ -260,6 +277,15 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
   const aluguel = (valorEntrega * (e.aluguelPct || 0)) / 100;
   const rendaCapital = obraCorrigido > 0 ? (aluguel / obraCorrigido) * 100 : 0;
 
+  const fx = faixaHIS(e.tipoUnidade);
+  if (fx) {
+    if (valor > fx.teto + 0.005) avisos.push(`O valor (${brl(valor)}) passa do teto de ${e.tipoUnidade} (${brl(fx.teto)}).`);
+    const rSac = financiadoCorrigido > 0 ? (amort + financiadoCorrigido * jurosMes) / comp : 0;
+    const rPrice = financiadoCorrigido > 0 ? pmt / comp : 0;
+    const usada = e.sistema === "PRICE" ? rPrice : rSac;
+    if (usada > fx.renda + 0.5)
+      avisos.push(`Para aprovar no banco (${e.sistema === "PRICE" ? "Price" : "SAC"}) a renda precisa ser ≈ ${brl0(usada)}, acima do máximo de ${e.tipoUnidade} (${brl0(fx.renda)}).${e.sistema !== "PRICE" && rPrice <= fx.renda + 0.5 ? " Na Price cabe." : " Aumente o que paga na obra para financiar menos."}`);
+  }
   const qtdInt = intMeses.length;
   return {
     mesesObra,
@@ -278,6 +304,22 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
     financiadoCorrigido,
     financiamento: { primeira: r2(primeira), ultima: r2(ultima), rendaMinima: r2(rendaMinima), totalPago: r2(totalPago), jurosMes },
     tabelas,
+    his: (() => {
+      const f = faixaHIS(e.tipoUnidade);
+      if (!f) return null;
+      const t = e.tipoUnidade as TipoUnidade;
+      return {
+        tipo: t,
+        teto: f.teto,
+        rendaMax: f.renda,
+        perCapita: f.perCapita,
+        sm: f.sm,
+        acimaTeto: valor > f.teto + 0.005,
+        rendaSac: tabelas.SAC.rendaMinima <= f.renda + 0.5,
+        rendaPrice: tabelas.PRICE.rendaMinima <= f.renda + 0.5,
+        ressalva: `Unidade ${t}: valor máximo de ${brl(f.teto)} e renda familiar de até ${brl(f.renda)} por mês (${f.sm} salários mínimos) ou ${brl(f.perCapita)} por pessoa — ${TETOS_HIS.decreto}.`,
+      };
+    })(),
     investidor: { valorEntrega: r2(valorEntrega), ganho: r2(ganho), roiCapital, aluguel: r2(aluguel), rendaCapital },
     avisos,
   };
@@ -304,6 +346,10 @@ export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado, opcoes?:
   L.push(`Financiamento bancário: ${brl(r.financiado)} (${p(r.financiado)})`);
   L.push(`Valor total do imóvel: ${brl(e.valor)} (100%)`);
   L.push(`Entrega: ${mesBonito(e.entrega)}`);
+  if (r.his) {
+    L.push("");
+    L.push(`_Unidade ${r.his.tipo}: para famílias com renda de até ${brl0(r.his.rendaMax)}/mês (${r.his.sm} salários mínimos). Valor máximo da unidade ${brl(r.his.teto)} (${TETOS_HIS.ano}). Sujeito à comprovação de renda e às regras da Prefeitura de São Paulo._`);
+  }
   if (e.incc > 0) L.push(`_Parcelas corrigidas pelo INCC até as chaves (estimativa ${pct(e.incc)} a.a.)_`);
   if (r.financiado > 0 && opcoes?.tabelas) {
     L.push("");
@@ -373,6 +419,11 @@ export function lerFluxoTexto(texto: string, base: FluxoEntrada): LeituraTexto {
     chavesPct: (chaves / V) * 100,
   });
   if (entrega) e.entrega = entrega;
+  const tipoTxt = String(texto || "").toUpperCase().replace(/\s+/g, " ");
+  if (/\bHMP\b/.test(tipoTxt)) e.tipoUnidade = "HMP";
+  else if (/\bHIS[\s-]*2\b/.test(tipoTxt)) e.tipoUnidade = "HIS-2";
+  else if (/\bHIS[\s-]*1\b/.test(tipoTxt)) e.tipoUnidade = "HIS-1";
+  if (e.tipoUnidade && e.tipoUnidade !== base.tipoUnidade) achou.push(e.tipoUnidade);
   if (primeiraMensal) {
     // posiciona o ato para que as mensais comecem no mês informado
     const offs = 1 + (e.sinaisQtd || 0);
@@ -444,6 +495,8 @@ function sugerirInterno(base: FluxoEntrada, rest: Restricoes, piso = 20): Sugest
         if (positivo(rest.mensalMax) && mensal > rest.mensalMax! + 0.5) continue;
         if (positivo(rest.anualMax) && res.interm.parcela > rest.anualMax! + 0.5) continue;
         if (positivo(rest.renda) && res.financiamento.rendaMinima > rest.renda! + 0.5) alertas.push(`Renda abaixo da exigida pelo banco (precisa ≈ ${brl0(res.financiamento.rendaMinima)})`);
+        const fx = faixaHIS(base.tipoUnidade);
+        if (fx && res.financiamento.rendaMinima > fx.renda + 0.5) alertas.push(`Banco pede renda ≈ ${brl0(res.financiamento.rendaMinima)}, acima do teto de ${base.tipoUnidade} (${brl0(fx.renda)})`);
         if (positivo(rest.atoValor) && res.ato.total > rest.atoValor! + 0.5) continue;
         candidatos.push({ id: `${ato}-${alvo}-${f}`, nome: "", porque: "", entrada, res, alertas });
       }

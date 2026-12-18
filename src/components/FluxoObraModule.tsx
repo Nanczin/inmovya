@@ -6,7 +6,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
-import { AlertTriangle, Calculator, ChevronDown, ChevronUp, ClipboardPaste, Copy, Sparkles, Wand2, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
+import { AlertTriangle, ShieldAlert, Calculator, ChevronDown, ChevronUp, ClipboardPaste, Copy, Sparkles, Wand2, FolderOpen, Printer, RotateCcw, Save, Trash2, UserRound } from "lucide-react";
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useLeads } from "@/context/LeadsContext";
@@ -22,9 +22,11 @@ import {
   somarMeses,
   lerFluxoTexto,
   normalizarEntrada,
+  faixaHIS,
   sugerirFluxos,
   textoWhatsApp,
   type FluxoEntrada,
+  type TipoUnidade,
   type Restricoes,
   type Sugestao,
 } from "@/lib/fluxoObra";
@@ -494,7 +496,23 @@ export function FluxoObraModule() {
                 <Input value={e.unidade} onChange={(x) => set("unidade", x.target.value)} placeholder="Ex.: Apto 52 · 2 dorms" className="h-9" />
               </label>
             </div>
-            <CampoNumero label="Valor do imóvel (tabela)" valor={e.valor} onChange={(v) => set("valor", v)} sufixo="R$" passo={10000} />
+            <div className="grid grid-cols-[minmax(0,1fr)_8.5rem] gap-2">
+              <CampoNumero label="Valor do imóvel (tabela)" valor={e.valor} onChange={(v) => set("valor", v)} sufixo="R$" passo={10000} />
+              <label className="block space-y-1">
+                <span className="text-xs font-medium text-muted-foreground">Tipo de unidade</span>
+                <select value={e.tipoUnidade || "mercado"} onChange={(x) => set("tipoUnidade", x.target.value as TipoUnidade)} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
+                  <option value="mercado">Mercado</option>
+                  <option value="HIS-1">HIS-1</option>
+                  <option value="HIS-2">HIS-2</option>
+                  <option value="HMP">HMP</option>
+                </select>
+              </label>
+            </div>
+            {faixaHIS(e.tipoUnidade) && (
+              <p className="text-[11px] text-muted-foreground -mt-1">
+                Teto {e.tipoUnidade}: imóvel até <b className={r.his?.acimaTeto ? "text-red-600" : "text-foreground"}>{brl(faixaHIS(e.tipoUnidade)!.teto)}</b> · renda familiar até <b className="text-foreground">{brl0(faixaHIS(e.tipoUnidade)!.renda)}</b>/mês
+              </p>
+            )}
             <div className="grid grid-cols-2 gap-2">
               <CampoMes label="Mês do ato" valor={e.inicio} onChange={(v) => set("inicio", v)} />
               <CampoMes label="Entrega das chaves" valor={e.entrega} onChange={(v) => set("entrega", v)} dica={r.mesesObra > 0 ? `${r.mesesObra} meses de obra` : undefined} />
@@ -668,6 +686,23 @@ export function FluxoObraModule() {
                 <div className="text-xs text-muted-foreground tabular-nums">{r.financiamento.primeira ? `renda mínima ≈ ${brl0(r.financiamento.rendaMinima)}` : "financia 0%"}</div>
               </div>
             </div>
+
+            {r.his && (
+              <div className={`rounded-lg border p-3 text-xs space-y-1.5 ${r.his.acimaTeto || (e.sistema === "PRICE" ? !r.his.rendaPrice : !r.his.rendaSac) ? "border-red-400/50 bg-red-500/10" : "border-sky-400/40 bg-sky-500/10"}`}>
+                <div className="flex items-center gap-1.5 font-semibold text-sm"><ShieldAlert className="w-4 h-4" /> Ressalva {r.his.tipo}</div>
+                <p className="text-muted-foreground">{r.his.ressalva}</p>
+                <ul className="grid gap-0.5">
+                  <li>{r.his.acimaTeto ? "✗" : "✓"} Valor do imóvel {r.his.acimaTeto ? "acima" : "dentro"} do teto ({brl0(e.valor)} de {brl0(r.his.teto)})</li>
+                  {r.financiado > 0 && (
+                    <>
+                      <li>{r.his.rendaSac ? "✓" : "✗"} SAC: banco pede renda ≈ {brl0(r.tabelas.SAC.rendaMinima)} {r.his.rendaSac ? "(cabe na faixa)" : `(passa de ${brl0(r.his.rendaMax)})`}</li>
+                      <li>{r.his.rendaPrice ? "✓" : "✗"} Price: banco pede renda ≈ {brl0(r.tabelas.PRICE.rendaMinima)} {r.his.rendaPrice ? "(cabe na faixa)" : `(passa de ${brl0(r.his.rendaMax)})`}</li>
+                    </>
+                  )}
+                </ul>
+                <p className="text-[10.5px] text-muted-foreground">Os tetos mudam todo janeiro (salário mínimo e INCC). A família precisa comprovar a renda da faixa.</p>
+              </div>
+            )}
 
             {r.avisos.length > 0 && (
               <div className="rounded-lg border border-amber-400/50 bg-amber-500/10 p-3 text-xs space-y-1">

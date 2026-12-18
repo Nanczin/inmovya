@@ -215,6 +215,8 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
   .tag { color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 9.5px; font-weight: 700; white-space: nowrap; }
   .fin { background: #f1f5f9; border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
   table.sp { margin-top: 4px; } table.sp td, table.sp th { padding: 3px 6px; font-size: 10.5px; }
+  .his { margin-top: 10px; border: 1px solid #7dd3fc; background: #f0f9ff; border-radius: 10px; padding: 8px 12px; font-size: 10.5px; line-height: 1.5; }
+  .his.ruim { border-color: #fca5a5; background: #fef2f2; }
   .destaques { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .destaques div { border-left: 3px solid #fbbf24; background: #fffbeb; border-radius: 6px; padding: 7px 10px; }
   .nota { color: #64748b; font-size: 9.5px; margin-top: 14px; border-top: 1px solid #e2e8f0; padding-top: 6px; }
@@ -232,6 +234,9 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
     ${card(e.intermPeriodo === "semestral" ? "Semestrais" : "Anuais", r.interm.qtd ? brl0(r.interm.parcela) : "—", r.interm.qtd ? `${r.interm.qtd}x · ${r.interm.meses.map(mesBonito).join(", ")}` : "")}
     ${card("Financiamento", brl0(e.incc > 0 ? r.financiadoCorrigido : r.financiado), `${pct(r.financiadoPct)} na entrega`)}
   </div>
+
+  ${r.his ? `<div class="his ${r.his.acimaTeto || !(e.sistema === "PRICE" ? r.his.rendaPrice : r.his.rendaSac) ? "ruim" : ""}"><b>Ressalva ${r.his.tipo}</b> — ${esc(r.his.ressalva)}<br>
+    ${r.his.acimaTeto ? "✗" : "✓"} Valor ${r.his.acimaTeto ? "acima" : "dentro"} do teto${r.financiado > 0 ? ` · ${r.his.rendaSac ? "✓" : "✗"} SAC pede renda ≈ ${brl0(r.tabelas.SAC.rendaMinima)} · ${r.his.rendaPrice ? "✓" : "✗"} Price pede ≈ ${brl0(r.tabelas.PRICE.rendaMinima)} (máx. da faixa ${brl0(r.his.rendaMax)})` : ""}</div>` : ""}
 
   <h2>Como o valor é pago</h2>
   ${barraComposicao(e, r)}
