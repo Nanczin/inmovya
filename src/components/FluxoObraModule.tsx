@@ -175,6 +175,57 @@ function LinhaParcela({ cor, nome, sub, qtd, qtdFixa, qtdReal, auto, onAuto, par
   );
 }
 
+// SAC x Price lado a lado, com a curva das duas parcelas ao longo do financiamento
+function TabelasBanco({ e, r, escolher }: { e: FluxoEntrada; r: ReturnType<typeof calcularFluxo>; escolher: (s: "SAC" | "PRICE") => void }) {
+  const anos = Math.max(1, Math.round(e.prazoMeses / 12));
+  const W = 300, H = 90, max = Math.max(r.tabelas.SAC.primeira, r.tabelas.PRICE.primeira) * 1.08 || 1;
+  const linha = (fn: (a: number) => number) =>
+    Array.from({ length: anos }, (_, i) => `${((W * i) / Math.max(1, anos - 1)).toFixed(1)},${(H - (fn(i + 1) / max) * H).toFixed(1)}`).join(" ");
+  const economia = r.tabelas.PRICE.juros - r.tabelas.SAC.juros;
+  const col = (k: "SAC" | "PRICE", nome: string, cor: string, desc: string) => {
+    const t = r.tabelas[k];
+    const ativo = e.sistema === k;
+    return (
+      <button type="button" onClick={() => escolher(k)} aria-pressed={ativo} className={`rounded-xl border p-3 text-left transition-all ${ativo ? "ring-2 ring-primary bg-primary/5" : "hover:bg-muted/50"}`}>
+        <div className="flex items-center justify-between gap-1">
+          <span className="flex items-center gap-1.5 text-sm font-bold"><span className="w-3 h-1 rounded-full" style={{ background: cor }} />{nome}</span>
+          {ativo && <span className="text-[10px] font-semibold text-primary">usando</span>}
+        </div>
+        <p className="text-[10.5px] text-muted-foreground mb-1.5">{desc}</p>
+        <dl className="grid grid-cols-[1fr_auto] gap-x-2 gap-y-0.5 text-xs tabular-nums">
+          <dt className="text-muted-foreground">1ª parcela</dt><dd className="text-right font-bold">{brl0(t.primeira)}</dd>
+          <dt className="text-muted-foreground">Última</dt><dd className="text-right font-semibold">{brl0(t.ultima)}</dd>
+          <dt className="text-muted-foreground">Juros no total</dt><dd className="text-right font-semibold">{brl0(t.juros)}</dd>
+          <dt className="text-muted-foreground">Total pago</dt><dd className="text-right font-semibold">{brl0(t.totalPago)}</dd>
+          <dt className="text-muted-foreground">Renda mínima</dt><dd className="text-right font-bold">{brl0(t.rendaMinima)}</dd>
+        </dl>
+      </button>
+    );
+  };
+  return (
+    <div className="rounded-xl border p-3 space-y-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Financiamento: SAC x Price</div>
+        <div className="text-[11px] text-muted-foreground tabular-nums">{brl0(r.financiadoCorrigido)} · {pct(e.taxaAno)} a.a. · {e.prazoMeses}x</div>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        {col("SAC", "SAC", "#0ea5e9", "Começa mais alta e cai todo mês")}
+        {col("PRICE", "Price", "#f59e0b", "Parcela fixa do início ao fim")}
+      </div>
+      <svg viewBox={`-2 -4 ${W + 4} ${H + 18}`} className="w-full h-24" role="img" aria-label="Parcela SAC e Price ao longo dos anos">
+        <line x1="0" x2={W} y1={H} y2={H} stroke="currentColor" opacity="0.2" />
+        <polyline points={linha(r.tabelas.SAC.parcelaNoAno)} fill="none" stroke="#0ea5e9" strokeWidth="2.2" />
+        <polyline points={linha(r.tabelas.PRICE.parcelaNoAno)} fill="none" stroke="#f59e0b" strokeWidth="2.2" />
+        <text x="0" y={H + 13} fontSize="9" fill="currentColor" opacity="0.6">ano 1</text>
+        <text x={W} y={H + 13} fontSize="9" fill="currentColor" opacity="0.6" textAnchor="end">ano {anos}</text>
+      </svg>
+      <p className="text-[11px] text-muted-foreground">
+        {economia > 0 ? <>No SAC o cliente paga <b className="text-foreground">{brl0(economia)} a menos de juros</b>, mas a 1ª parcela é {brl0(r.tabelas.SAC.primeira - r.tabelas.PRICE.primeira)} maior e pede mais renda.</> : "As duas tabelas ficam iguais com juros zero."} Toque numa delas para usar no fluxo.
+      </p>
+    </div>
+  );
+}
+
 function Bloco({ titulo, cor, children, direita }: { titulo: string; cor?: string; children: React.ReactNode; direita?: React.ReactNode }) {
   return (
     <section className="rounded-xl border bg-card/60 p-3.5 space-y-3">
@@ -210,6 +261,7 @@ export function FluxoObraModule() {
   const [restr, setRestr] = useState<Restricoes>({});
   const [opcoes, setSugestoesFluxo] = useState<Sugestao[] | null>(null);
   const [modo, setModo] = useState<"montar" | "colar" | "sugerir">("montar");
+  const [comTabelas, setComTabelas] = useState(true);
   const [maisOpcoes, setMaisOpcoes] = useState(false);
   const [textoColado, setTextoColado] = useState("");
   const [leitura, setLeitura] = useState<ReturnType<typeof lerFluxoTexto> | null>(null);
@@ -257,7 +309,7 @@ export function FluxoObraModule() {
 
   const copiar = async () => {
     try {
-      await navigator.clipboard.writeText(textoWhatsApp(e, r));
+      await navigator.clipboard.writeText(textoWhatsApp(e, r, { tabelas: comTabelas }));
       toast.success("Fluxo copiado. É só colar no WhatsApp.");
     } catch {
       toast.error("Não consegui copiar. Selecione o texto da prévia e copie com Ctrl+C.");
@@ -643,6 +695,8 @@ export function FluxoObraModule() {
               </div>
             )}
 
+            {r.financiado > 0 && <TabelasBanco e={e} r={r} escolher={(sis) => set("sistema", sis)} />}
+
             <div className="rounded-xl border p-3 space-y-1">
               <div className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">Para o investidor</div>
               <p className="text-sm">
@@ -679,7 +733,10 @@ export function FluxoObraModule() {
 
             <details className="rounded-lg bg-muted/40 p-3 text-sm">
               <summary className="cursor-pointer text-xs font-semibold text-muted-foreground">Prévia do texto para o cliente</summary>
-              <pre className="mt-2 whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{textoWhatsApp(e, r)}</pre>
+              <label className="mt-2 flex items-center gap-2 text-xs">
+                <Switch checked={comTabelas} onCheckedChange={setComTabelas} aria-label="Incluir SAC e Price no texto" /> Incluir a simulação SAC e Price no texto
+              </label>
+              <pre className="mt-2 whitespace-pre-wrap font-sans text-[13px] leading-relaxed">{textoWhatsApp(e, r, { tabelas: comTabelas })}</pre>
             </details>
           </section>
 

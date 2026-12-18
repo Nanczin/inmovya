@@ -65,6 +65,7 @@ export const FLUXO_PADRAO: FluxoEntrada = {
 export type TipoParcela = "Ato" | "Sinal" | "Mensal" | "Intermediária" | "Chaves";
 export type Parcela = { mes: string; n: number; tipo: TipoParcela; valor: number; corrigido: number; acumulado: number };
 
+export type Tabela = { primeira: number; ultima: number; totalPago: number; juros: number; rendaMinima: number; parcelaNoAno: (ano: number) => number };
 export type FluxoResultado = {
   mesesObra: number;
   parcelas: Parcela[];
@@ -81,6 +82,8 @@ export type FluxoResultado = {
   financiado: number;
   financiadoCorrigido: number; // o saldo também é corrigido até as chaves
   financiamento: { primeira: number; ultima: number; rendaMinima: number; totalPago: number; jurosMes: number };
+  // as duas tabelas lado a lado
+  tabelas: { SAC: Tabela; PRICE: Tabela };
   investidor: { valorEntrega: number; ganho: number; roiCapital: number; aluguel: number; rendaCapital: number };
   avisos: string[];
 };
@@ -218,24 +221,36 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
   const financiado = r2(Math.max(0, valor - obraTotal));
   const financiadoCorrigido = r2(financiado * fator(entrega));
 
-  // financiamento do saldo (corrigido até as chaves)
+  // financiamento do saldo (corrigido até as chaves), nas duas tabelas: SAC e Price
   const jurosMes = Math.pow(1 + (e.taxaAno || 0) / 100, 1 / 12) - 1;
   const n = Math.max(1, Math.round(e.prazoMeses || 1));
   const P = financiadoCorrigido;
-  let primeira = 0, ultima = 0, totalPago = 0;
-  if (P > 0) {
-    if (e.sistema === "PRICE") {
-      const pmt = jurosMes > 0 ? (P * jurosMes) / (1 - Math.pow(1 + jurosMes, -n)) : P / n;
-      primeira = ultima = pmt;
-      totalPago = pmt * n;
-    } else {
-      const amort = P / n;
-      primeira = amort + P * jurosMes;
-      ultima = amort + amort * jurosMes;
-      totalPago = P + jurosMes * amort * (n * (n + 1)) / 2;
-    }
-  }
-  const rendaMinima = primeira > 0 ? primeira / Math.max(0.01, (e.comprometimento || 30) / 100) : 0;
+  const comp = Math.max(0.01, (e.comprometimento || 30) / 100);
+  const amort = P / n;
+  const pmt = P > 0 ? (jurosMes > 0 ? (P * jurosMes) / (1 - Math.pow(1 + jurosMes, -n)) : P / n) : 0;
+  const sacTotal = P > 0 ? P + (jurosMes * amort * (n * (n + 1))) / 2 : 0;
+  const tabelas = {
+    SAC: {
+      primeira: r2(P > 0 ? amort + P * jurosMes : 0),
+      ultima: r2(P > 0 ? amort + amort * jurosMes : 0),
+      totalPago: r2(sacTotal),
+      juros: r2(Math.max(0, sacTotal - P)),
+      rendaMinima: r2(P > 0 ? (amort + P * jurosMes) / comp : 0),
+      // parcela no começo de cada ano do financiamento (ano 1 = 1ª parcela)
+      parcelaNoAno: (ano: number) => (P > 0 ? amort + (P - amort * Math.min(n - 1, (ano - 1) * 12)) * jurosMes : 0),
+    },
+    PRICE: {
+      primeira: r2(pmt),
+      ultima: r2(pmt),
+      totalPago: r2(pmt * n),
+      juros: r2(Math.max(0, pmt * n - P)),
+      rendaMinima: r2(pmt / comp),
+      parcelaNoAno: () => pmt,
+    },
+  };
+  const t = e.sistema === "PRICE" ? tabelas.PRICE : tabelas.SAC;
+  const primeira = t.primeira, ultima = t.ultima, totalPago = t.totalPago;
+  const rendaMinima = t.rendaMinima;
 
   // investidor: valorização até a entrega e aluguel estimado
   const anosObra = mesesObra / 12;
@@ -262,6 +277,7 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
     financiado,
     financiadoCorrigido,
     financiamento: { primeira: r2(primeira), ultima: r2(ultima), rendaMinima: r2(rendaMinima), totalPago: r2(totalPago), jurosMes },
+    tabelas,
     investidor: { valorEntrega: r2(valorEntrega), ganho: r2(ganho), roiCapital, aluguel: r2(aluguel), rendaCapital },
     avisos,
   };
@@ -269,7 +285,7 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
 
 // Texto pronto para mandar no WhatsApp (valor cheio de tabela; sem descontos), no mesmo formato que o Estevão usa
 const pc2 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
-export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado) {
+export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado, opcoes?: { tabelas?: boolean }) {
   const e = normalizarEntrada(entrada);
   const V = Math.max(1, e.valor);
   const p = (v: number) => pc2((v / V) * 100);
@@ -289,6 +305,12 @@ export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado) {
   L.push(`Valor total do imóvel: ${brl(e.valor)} (100%)`);
   L.push(`Entrega: ${mesBonito(e.entrega)}`);
   if (e.incc > 0) L.push(`_Parcelas corrigidas pelo INCC até as chaves (estimativa ${pct(e.incc)} a.a.)_`);
+  if (r.financiado > 0 && opcoes?.tabelas) {
+    L.push("");
+    L.push(`_Simulação do financiamento (${pct(e.taxaAno)} a.a., ${e.prazoMeses}x):_`);
+    L.push(`• SAC: 1ª ≈ ${brl0(r.tabelas.SAC.primeira)}, caindo até ≈ ${brl0(r.tabelas.SAC.ultima)}`);
+    L.push(`• Price: fixa ≈ ${brl0(r.tabelas.PRICE.primeira)}`);
+  }
   return L.join("\n");
 }
 

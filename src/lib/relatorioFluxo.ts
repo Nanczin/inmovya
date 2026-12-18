@@ -75,29 +75,30 @@ function graficoMensal(e: FluxoEntrada, r: FluxoResultado) {
   </svg>`;
 }
 
-// 2) curva das parcelas do financiamento ao longo dos anos (SAC cai, Price é reta)
+// 2) SAC x Price: curva das duas parcelas ao longo dos anos
 function graficoFinanciamento(e: FluxoEntrada, r: FluxoResultado) {
-  const P = r.financiadoCorrigido, n = Math.max(1, Math.round(e.prazoMeses)), i = r.financiamento.jurosMes;
+  const P = r.financiadoCorrigido;
   if (P <= 0) return "";
   const W = 340, H = 170, L = 46, R = 10, T = 14, B = 26, h = H - T - B;
-  const parcela = (m: number) => (e.sistema === "PRICE" ? r.financiamento.primeira : P / n + (P - (P / n) * (m - 1)) * i);
-  const max = topoBonito(r.financiamento.primeira);
-  const pts: string[] = [];
-  const passos = 60;
-  for (let s = 0; s <= passos; s++) {
-    const m = 1 + Math.round(((n - 1) * s) / passos);
-    pts.push(`${(L + ((W - L - R) * s) / passos).toFixed(1)},${(T + h - (parcela(m) / max) * h).toFixed(1)}`);
-  }
+  const anos = Math.max(1, Math.round(e.prazoMeses / 12));
+  const max = topoBonito(Math.max(r.tabelas.SAC.primeira, r.tabelas.PRICE.primeira));
+  const linha = (fn: (a: number) => number) => Array.from({ length: anos }, (_, i) => `${(L + ((W - L - R) * i) / Math.max(1, anos - 1)).toFixed(1)},${(T + h - (fn(i + 1) / max) * h).toFixed(1)}`).join(" ");
   let grade = "";
   for (let g = 0; g <= 4; g++) {
     const v = (max * g) / 4, yy = T + h - (v / max) * h;
     grade += `<line x1="${L}" x2="${W - R}" y1="${yy.toFixed(1)}" y2="${yy.toFixed(1)}" stroke="${C.grade}"/><text x="${L - 5}" y="${(yy + 3.5).toFixed(1)}" text-anchor="end" font-size="9.5" fill="${C.texto}">${k(v)}</text>`;
   }
-  const anos = Math.round(n / 12);
-  const xs = [0, 0.5, 1].map((f) => `<text x="${(L + (W - L - R) * f).toFixed(1)}" y="${H - 8}" text-anchor="${f === 0 ? "start" : f === 1 ? "end" : "middle"}" font-size="9.5" fill="${C.texto}">${f === 0 ? mesBonito(somarMeses(e.entrega, 1)) : `ano ${Math.round(anos * f)}`}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Parcelas do financiamento">${grade}
-    <polygon points="${L},${T + h} ${pts.join(" ")} ${W - R},${T + h}" fill="${C.fin}" opacity="0.25"/>
-    <polyline points="${pts.join(" ")}" fill="none" stroke="#475569" stroke-width="2"/>${xs}</svg>`;
+  const xs = `<text x="${L}" y="${H - 8}" font-size="9.5" fill="${C.texto}">${mesBonito(somarMeses(e.entrega, 1))}</text><text x="${W - R}" y="${H - 8}" text-anchor="end" font-size="9.5" fill="${C.texto}">ano ${anos}</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="SAC e Price">${grade}
+    <polyline points="${linha(r.tabelas.SAC.parcelaNoAno)}" fill="none" stroke="${C.ato}" stroke-width="2.4"/>
+    <polyline points="${linha(r.tabelas.PRICE.parcelaNoAno)}" fill="none" stroke="${C.mensal}" stroke-width="2.4"/>${xs}</svg>`;
+}
+
+function tabelaSacPrice(e: FluxoEntrada, r: FluxoResultado) {
+  const S = r.tabelas.SAC, Pr = r.tabelas.PRICE;
+  const lin = (rot: string, a: number, b: number, bold = false) => `<tr><td>${rot}</td><td class="n">${bold ? "<b>" : ""}${brl0(a)}${bold ? "</b>" : ""}</td><td class="n">${bold ? "<b>" : ""}${brl0(b)}${bold ? "</b>" : ""}</td></tr>`;
+  return `<table class="sp"><thead><tr><th></th><th class="n" style="color:${C.ato}">SAC${e.sistema === "SAC" ? " ✓" : ""}</th><th class="n" style="color:${C.mensal}">Price${e.sistema === "PRICE" ? " ✓" : ""}</th></tr></thead><tbody>
+    ${lin("1ª parcela", S.primeira, Pr.primeira, true)}${lin("Última parcela", S.ultima, Pr.ultima)}${lin("Juros no total", S.juros, Pr.juros)}${lin("Total pago ao banco", S.totalPago, Pr.totalPago)}${lin("Renda mínima", S.rendaMinima, Pr.rendaMinima, true)}</tbody></table>`;
 }
 
 // 3) valorização estimada do imóvel x o que o cliente já pagou
@@ -213,6 +214,7 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
   .duas { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } table.mes td { font-size: 10.5px; padding: 3px 6px; }
   .tag { color: #fff; border-radius: 999px; padding: 1px 7px; font-size: 9.5px; font-weight: 700; white-space: nowrap; }
   .fin { background: #f1f5f9; border-radius: 10px; padding: 8px 12px; margin-top: 8px; }
+  table.sp { margin-top: 4px; } table.sp td, table.sp th { padding: 3px 6px; font-size: 10.5px; }
   .destaques { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
   .destaques div { border-left: 3px solid #fbbf24; background: #fffbeb; border-radius: 6px; padding: 7px 10px; }
   .nota { color: #64748b; font-size: 9.5px; margin-top: 14px; border-top: 1px solid #e2e8f0; padding-top: 6px; }
@@ -246,7 +248,7 @@ export function htmlRelatorioFluxo(e: FluxoEntrada, r: FluxoResultado, cliente?:
   </div>
 
   <div class="dois" style="margin-top:12px">
-    ${r.financiamento.primeira > 0 ? `<div class="graf"><h3>Parcelas do financiamento</h3><p>${e.sistema === "SAC" ? "SAC: começa mais alta e cai todo mês" : "Price: parcela fixa"} · ${pct(e.taxaAno)} a.a. · ${e.prazoMeses}x<br>1ª ≈ <b>${brl0(r.financiamento.primeira)}</b> · última ≈ ${brl0(r.financiamento.ultima)} · renda mínima ≈ <b>${brl0(r.financiamento.rendaMinima)}</b></p>${graficoFinanciamento(e, r)}</div>` : ""}
+    ${r.financiamento.primeira > 0 ? `<div class="graf"><h3>Financiamento: SAC x Price</h3><p>${brl0(r.financiadoCorrigido)} · ${pct(e.taxaAno)} a.a. · ${e.prazoMeses}x · <span style="color:${C.ato}">━</span> SAC cai todo mês · <span style="color:${C.mensal}">━</span> Price fixa</p>${graficoFinanciamento(e, r)}${tabelaSacPrice(e, r)}${r.tabelas.PRICE.juros > r.tabelas.SAC.juros ? `<p style="margin-top:4px">No SAC paga <b>${brl0(r.tabelas.PRICE.juros - r.tabelas.SAC.juros)}</b> a menos de juros.</p>` : ""}</div>` : ""}
     <div class="graf"><h3>Visão do investidor</h3><p><span style="color:${C.chaves}">━</span> valor estimado (${pct(e.valorizacaoAno)} a.a.) · <span style="color:${C.mensal}">━</span> quanto já pagou<br>Na entrega ≈ <b>${brl0(r.investidor.valorEntrega)}</b> · ganho ≈ <b>${brl0(r.investidor.ganho)}</b> (${pct(r.investidor.roiCapital)} sobre o pago)${r.investidor.aluguel > 0 ? ` · aluguel ≈ ${brl0(r.investidor.aluguel)}/mês` : ""}</p>${graficoInvestidor(e, r)}</div>
   </div>
 
