@@ -9,6 +9,7 @@ import { AlertTriangle, Calculator, ChevronDown, ChevronUp, Copy, Sparkles, Fold
 import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { useLeads } from "@/context/LeadsContext";
+import { htmlRelatorioFluxo } from "@/lib/relatorioFluxo";
 import {
   FLUXO_PADRAO,
   brl,
@@ -269,23 +270,8 @@ export function FluxoObraModule() {
   const imprimir = () => {
     const w = window.open("", "_blank");
     if (!w) return toast.error("O navegador bloqueou a janela. Libere pop-ups para o Inmovya.");
-    const esc = (t: string) => t.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
-    const linhas = r.parcelas
-      .map((p) => `<tr><td>${mesBonito(p.mes)}</td><td>${p.tipo}${p.tipo === "Mensal" || p.tipo === "Intermediária" ? ` ${p.n}` : ""}</td><td>${brl(p.valor)}</td>${e.incc > 0 ? `<td>${brl(p.corrigido)}</td>` : ""}<td>${brl(p.acumulado)}</td></tr>`)
-      .join("");
-    w.document.write(`<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>Fluxo de pagamento</title><style>
-      body{font:13px/1.45 system-ui,sans-serif;color:#111;margin:28px} h1{font-size:20px;margin:0 0 4px} .sub{color:#555;margin-bottom:16px}
-      pre{white-space:pre-wrap;font:inherit;background:#f5f7fa;border-radius:8px;padding:12px} table{border-collapse:collapse;width:100%;margin-top:14px}
-      th,td{border-bottom:1px solid #e5e7eb;padding:5px 8px;text-align:left} th{background:#f5f7fa} td:nth-child(n+3){text-align:right;font-variant-numeric:tabular-nums}
-      .nota{color:#666;font-size:11px;margin-top:14px}</style></head><body>
-      <h1>${esc([e.projeto, e.unidade].filter(Boolean).join(" · ") || "Fluxo de pagamento")}</h1>
-      <div class="sub">${lead ? `Cliente: ${esc(lead.nome)} · ` : ""}Simulação de ${new Date().toLocaleDateString("pt-BR")}</div>
-      <pre>${esc(textoWhatsApp(e, r).replace(/[*_]/g, ""))}</pre>
-      <table><thead><tr><th>Mês</th><th>Parcela</th><th>Valor</th>${e.incc > 0 ? "<th>Corrigido (INCC est.)</th>" : ""}<th>Acumulado</th></tr></thead><tbody>${linhas}</tbody></table>
-      <p class="nota">Simulação sem valor de proposta. Valores de financiamento e correção são estimativas e dependem do banco e da incorporadora.</p>
-      </body></html>`);
+    w.document.write(htmlRelatorioFluxo(e, r, lead?.nome));
     w.document.close();
-    setTimeout(() => w.print(), 300);
   };
 
   const fatias = [
