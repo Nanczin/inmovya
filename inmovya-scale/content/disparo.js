@@ -732,8 +732,8 @@ window.IS.Disparo = (() => {
   });
 
   // UMA ABA SÓ (1.49): o background usa esta aba para tudo (ler conversa, etiquetas, salvar contato…)
-  // travar_aba: reserva a aba (ninguém mais abre conversa aqui) · abrir_conversa_aba: reserva e abre o contato
-  // liberar_aba: volta para a conversa que estava aberta e solta a reserva. Reserva cai sozinha em 3 min.
+  // fila_travar_aba: reserva a aba (ninguém mais abre conversa aqui) · fila_abrir_conversa: reserva e abre o contato
+  // fila_liberar_aba: volta para a conversa que estava aberta (se pedido) e solta a reserva. Reserva cai sozinha em 3 min.
   let reservaTimer = null;
   const reservar = () => {
     ocupadoAqui = true;
@@ -741,9 +741,9 @@ window.IS.Disparo = (() => {
     reservaTimer = setTimeout(() => { ocupadoAqui = false; }, 3 * 60000);
   };
   chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-    if (!['travar_aba', 'abrir_conversa_aba', 'liberar_aba'].includes(msg?.action)) return;
+    if (!['fila_travar_aba', 'fila_abrir_conversa', 'fila_liberar_aba'].includes(msg?.action)) return;
     (async () => {
-      if (msg.action === 'liberar_aba') {
+      if (msg.action === 'fila_liberar_aba') {
         try { if (msg.anterior && msg.anterior !== (await loja('ativa', {}, 3000))?.dados?.chatId) await loja('abrir', { chatId: msg.anterior }, 8000); } catch (_) { /* tudo bem */ }
         clearTimeout(reservaTimer);
         ocupadoAqui = false;
@@ -754,7 +754,7 @@ window.IS.Disparo = (() => {
       reservar();
       let anterior = null;
       try { anterior = (await loja('ativa', {}, 3000))?.dados?.chatId || null; } catch (_) { anterior = null; }
-      if (msg.action === 'travar_aba') return { ok: true, anterior };
+      if (msg.action === 'fila_travar_aba') return { ok: true, anterior };
       try {
         const aberto = await abrirAqui({ telefone: String(msg.phone || '').replace(/\D/g, '') });
         if (aberto === true) return { ok: true, anterior };

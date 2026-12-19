@@ -240,7 +240,8 @@ export function AgendaModule({ initialTaskId }: { initialTaskId?: string }) {
     const l = leads.find((x) => x.id === leadId);
     if (!l) return toast({ title: "Lead não encontrado", description: "Ele pode ter sido excluído.", variant: "destructive" });
     const r = await abrirWhatsApp(l.telefone);
-    if (!r.ok && r.aviso) toast({ title: "Não abri o WhatsApp", description: r.aviso, variant: "destructive" });
+    if (r.naFila) toast({ title: "Na fila do WhatsApp", description: r.aviso });
+    else if (!r.ok && r.aviso) toast({ title: "Não abri o WhatsApp", description: r.aviso, variant: "destructive" });
   };
   /** Vai para o destino escolhido no "Ir para" (sem olhar os vários leads). */
   const irParaDestino = (t: Task) => {

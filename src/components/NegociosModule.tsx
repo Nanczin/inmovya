@@ -1,3 +1,4 @@
+import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { useEffect, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -440,10 +441,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
   const handleDescartar = (lead: Lead) => moveLead(lead.id, stageById(PERDIDO_STAGE_ID));
 
   const handleWhatsApp = (lead: Lead) => {
-    const phone = (lead.telefone || "").replace(/\D/g, "");
-    if (!phone) return;
-    const full = phone.startsWith("55") && phone.length > 11 ? phone : `55${phone}`;
-    window.open(`https://web.whatsapp.com/send?phone=${full}`, "_blank");
+    abrirWhatsAppComAviso(toast, lead.telefone); // na aba já aberta, pela fila
   };
 
   // clicar no card abre a ficha do lead aqui mesmo (painel lateral)

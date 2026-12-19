@@ -101,7 +101,7 @@
     const detail = event.detail || {};
     const responder = (dados) => window.dispatchEvent(new CustomEvent('INMOVYA_ABRIR_CONVERSA_RESULT', { detail: { token: detail.token, ...dados } }));
     try {
-      chrome.runtime.sendMessage({ action: 'abrir_conversa', telefone: detail.telefone }, response => {
+      chrome.runtime.sendMessage({ action: 'abrir_conversa', telefone: detail.telefone, texto: detail.texto || '' }, response => {
         const error = chrome.runtime.lastError?.message;
         responder(error ? { ok: false, erro: error } : response || { ok: false });
       });

@@ -275,39 +275,56 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   }
 });
 
+// ABRIR UMA CONVERSA (botões do Inmovya, links wa.me, 2ª aba aberta sem querer): entra na FILA ÚNICA,
+// e quando chegar a vez abre a conversa na aba do WhatsApp que já está aberta, deixa ela na frente e segue.
+function abrirConversaNaFila(phone, texto = '', quem = 'abrir conversa') {
+  const tel = String(phone || '').replace(/\D/g, '');
+  const posicao = filaWAAlta.length + filaWANormal.length + (filaWAAgora || filaWARodando ? 1 : 0);
+  const pronto = naVezWA(async () => {
+    const { aba, r } = await naAbaPrincipal({ action: 'fila_abrir_conversa', phone: tel }, 90000);
+    if (!r?.ok) throw new Error(r?.semWhatsapp ? 'Este número não tem WhatsApp.' : (r?.error || 'Não consegui abrir a conversa.'));
+    try {
+      if (texto) await falarComAba(aba.id, { action: 'insert_message', message: texto });
+    } finally {
+      await falarComAba(aba.id, { action: 'fila_liberar_aba', anterior: null }); // fica na conversa aberta
+    }
+    await chrome.tabs.update(aba.id, { active: true }).catch(() => {});
+    if (aba.windowId != null) chrome.windows.update(aba.windowId, { focused: true }).catch(() => {});
+    return { ok: true };
+  }, { quem });
+  return { posicao, pronto };
+}
+
 // Guarda da aba única: se abrir uma 2ª aba do WhatsApp Web (um link wa.me, um clique sem querer…),
-// ela é fechada na hora e a conversa pedida abre na aba que já existia — assim a aba que está
-// trabalhando nunca trava com "Usar aqui".
+// ela é fechada na hora e a conversa pedida entra na fila para abrir na aba que já existia — assim a
+// aba que está trabalhando nunca trava com "Usar aqui".
 const abasDuplicadasTratadas = new Set();
-chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
-  const url = String(info.url || tab?.pendingUrl || tab?.url || '');
-  if (!/^https:\/\/web\.whatsapp\.com\//.test(url) || /inmovya_auto/.test(url)) return;
+const RX_LINK_WA = /^https:\/\/(web\.whatsapp\.com\/|wa\.me\/|api\.whatsapp\.com\/send)/;
+function telefoneDoLink(url) {
+  try {
+    const u = new URL(url);
+    if (u.hostname === 'wa.me') return { phone: u.pathname.replace(/\D/g, ''), texto: u.searchParams.get('text') || '' };
+    return { phone: String(u.searchParams.get('phone') || '').replace(/\D/g, ''), texto: u.searchParams.get('text') || '' };
+  } catch (_) { return { phone: '', texto: '' }; }
+}
+async function vigiarAbaDuplicada(tabId, url) {
+  if (!RX_LINK_WA.test(url) || /inmovya_auto/.test(url)) return;
   if (abasDuplicadasTratadas.has(tabId)) return;
   const outras = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => []))
     .filter(a => a.id !== tabId && !String(a.url || '').includes('inmovya_auto'));
-  if (!outras.length) return;
+  if (!outras.length) return; // é a única: deixa abrir (ela vira a aba principal)
   abasDuplicadasTratadas.add(tabId);
   setTimeout(() => abasDuplicadasTratadas.delete(tabId), 60000);
-  const principal = outras[0];
-  let phone = '', texto = '';
-  try {
-    const u = new URL(url);
-    phone = String(u.searchParams.get('phone') || '').replace(/\D/g, '');
-    texto = u.searchParams.get('text') || '';
-  } catch (_) { /* url estranha */ }
+  const { phone, texto } = telefoneDoLink(url);
   await chrome.tabs.remove(tabId).catch(() => {});
-  await chrome.tabs.update(principal.id, { active: true }).catch(() => {});
-  if (principal.windowId != null) chrome.windows.update(principal.windowId, { focused: true }).catch(() => {});
-  if (phone) {
-    naVezWA(async () => {
-      const r = await falarComAba(principal.id, { action: 'abrir_conversa_aba', phone });
-      if (r?.ok) {
-        if (texto) await falarComAba(principal.id, { action: 'insert_message', message: texto });
-        await falarComAba(principal.id, { action: 'liberar_aba', anterior: null });
-      }
-    }, { quem: 'abrir conversa do link' }).catch(() => {});
+  if (phone) abrirConversaNaFila(phone, texto, 'abrir conversa do link').pronto.catch(() => {});
+  else {
+    await chrome.tabs.update(outras[0].id, { active: true }).catch(() => {});
+    if (outras[0].windowId != null) chrome.windows.update(outras[0].windowId, { focused: true }).catch(() => {});
   }
-});
+}
+chrome.tabs.onCreated.addListener(tab => { vigiarAbaDuplicada(tab.id, String(tab.pendingUrl || tab.url || '')); });
+chrome.tabs.onUpdated.addListener((tabId, info, tab) => { if (info.url || info.status === 'loading') vigiarAbaDuplicada(tabId, String(info.url || tab?.pendingUrl || tab?.url || '')); });
 
 async function sendCampaignMessage(request) {
   const envioId = request.envioId || crypto.randomUUID();
@@ -391,7 +408,7 @@ async function colarEmLote(request) {
 async function agenteNaConversa(request, acaoConteudo) {
   const phone = String(request.phone || '').replace(/\D/g, '');
   if (!phone) throw new Error('Telefone inválido.');
-  const { aba, r: ab } = await naAbaPrincipal({ action: 'abrir_conversa_aba', phone });
+  const { aba, r: ab } = await naAbaPrincipal({ action: 'fila_abrir_conversa', phone });
   // conferir se o número tem WhatsApp: o aviso de número inválido já é a resposta
   if (!ab?.ok && ab?.semWhatsapp && acaoConteudo === 'checar_whatsapp_tab') return { ok: true, temWhatsapp: false };
   if (!ab?.ok) throw Object.assign(new Error(ab?.semWhatsapp ? 'Este número não tem WhatsApp.' : (ab?.error || 'Não consegui abrir a conversa.')), { semWhatsapp: !!ab?.semWhatsapp });
@@ -410,14 +427,14 @@ async function agenteNaConversa(request, acaoConteudo) {
     }
     throw lastError || new Error('A extensão não conseguiu concluir.');
   } finally {
-    await falarComAba(aba.id, { action: 'liberar_aba', anterior: ab.anterior || null });
+    await falarComAba(aba.id, { action: 'fila_liberar_aba', anterior: ab.anterior || null });
   }
 }
 
 // Lote do agente: na aba principal, procura cada contato pela busca (sem abrir outra aba).
 async function agenteEmLote(request) {
   const itens = Array.isArray(request.itens) ? request.itens : [];
-  const { aba, r: trava } = await naAbaPrincipal({ action: 'travar_aba' });
+  const { aba, r: trava } = await naAbaPrincipal({ action: 'fila_travar_aba' });
   const resultados = [];
   try {
     for (const item of itens) {
@@ -434,7 +451,7 @@ async function agenteEmLote(request) {
       resultados.push({ id: item.id, ...(resposta || { ok: false, error: 'Sem resposta do WhatsApp.' }) });
     }
   } finally {
-    await falarComAba(aba.id, { action: 'liberar_aba', anterior: trava?.anterior || null });
+    await falarComAba(aba.id, { action: 'fila_liberar_aba', anterior: trava?.anterior || null });
   }
   return { resultados };
 }
@@ -699,21 +716,15 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
   // Se uma esteira/disparo estiver enviando, não mexe (para não atrapalhar o envio).
   if (request?.action === 'abrir_conversa') {
     (async () => {
-      if (filaWARodando) return { ok: false, ocupado: true };
-      const abas = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' })).filter(a => !String(a.url || '').includes('inmovya_auto') && !abasEscondidas.has(a.id));
-      if (!abas.length) return { ok: false, erro: 'WhatsApp Web não está aberto' };
-      const aba = abas[0];
-      const r = await new Promise(res => chrome.tabs.sendMessage(aba.id, { action: 'abrir_conversa_aba', telefone: request.telefone }, x => res(chrome.runtime.lastError ? { ok: false, erro: chrome.runtime.lastError.message } : x)));
-      if (r?.ocupado) return { ok: false, ocupado: true };
-      if (!r?.ok) {
-        // número sem conversa ainda: abre o "enviar para" do próprio WhatsApp NESTA aba (não cria outra)
-        const tel = String(request.telefone || '').replace(/\D/g, '');
-        if (!tel) return { ok: false, erro: r?.erro || 'sem telefone' };
-        await chrome.tabs.update(aba.id, { url: `https://web.whatsapp.com/send?phone=${tel}`, active: true });
-        try { await chrome.windows.update(aba.windowId, { focused: true }); } catch (_) { /* segue */ }
-        return { ok: true, recarregou: true };
+      const tel = String(request.telefone || '').replace(/\D/g, '');
+      if (!tel) return { ok: false, erro: 'sem telefone' };
+      const { posicao, pronto } = abrirConversaNaFila(tel, request.texto || '', 'abrir conversa (você)');
+      if (posicao > 0) {
+        // tem coisa na frente: responde já que entrou na fila (abre sozinho quando chegar a vez)
+        pronto.catch(() => {});
+        return { ok: true, naFila: true, posicao };
       }
-      try { await chrome.tabs.update(aba.id, { active: true }); await chrome.windows.update(aba.windowId, { focused: true }); } catch (_) { /* segue */ }
+      await pronto;
       return { ok: true };
     })().then(sendResponse).catch(e => sendResponse({ ok: false, erro: e?.message }));
     return true;

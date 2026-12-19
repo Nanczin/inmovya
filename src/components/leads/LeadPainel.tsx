@@ -1,3 +1,4 @@
+import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { useEffect, useState } from "react";
 import { format, parseISO, isBefore } from "date-fns";
 import { ptBR } from "date-fns/locale";
@@ -117,7 +118,7 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
             </SheetHeader>
             <div className="flex flex-wrap gap-2 mt-4">
               {zap && (
-                <Button size="sm" className="bg-success hover:bg-success/90 text-success-foreground" onClick={() => window.open(`https://wa.me/${zap}`, "_blank")}>
+                <Button size="sm" className="bg-success hover:bg-success/90 text-success-foreground" onClick={() => abrirWhatsAppComAviso(toast, zap)}>
                   <MessageCircle className="w-4 h-4 mr-1" /> WhatsApp
                 </Button>
               )}

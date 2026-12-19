@@ -1,3 +1,4 @@
+import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { useState, useRef, useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -521,16 +522,8 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
   };
 
   const handleWhatsApp = (lead: any) => {
-    const phoneNumber = lead.telefone.replace(/\D/g, ''); // Remove non-digits
-    const message = `Olá ${lead.nome}, tudo bem? Sou da equipe de vendas da Inmovya e gostaria de conversar com você sobre seu interesse no ${lead.interesse}.`;
-    const whatsappUrl = `https://web.whatsapp.com/send?phone=55${phoneNumber}&text=${encodeURIComponent(message)}`;
-
-    window.open(whatsappUrl, '_blank');
-
-    toast({
-      title: "Abrindo WhatsApp",
-      description: `Iniciando conversa com ${lead.nome}`,
-    });
+    // abre na aba do WhatsApp que já está aberta (entra na fila se algo estiver rodando) — nunca outra aba
+    abrirWhatsAppComAviso(toast, lead.telefone);
   };
 
   const handleEmail = (lead: any) => {

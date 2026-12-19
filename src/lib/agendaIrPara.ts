@@ -57,31 +57,41 @@ export function caminhoInterno(tipo: AcaoTipo, alvo?: string | null, leadId?: st
 
 // ---------- WhatsApp ----------
 /**
- * Abre a conversa do lead. Com o WhatsApp Web aberto e a extensão Inmovya Scale, abre NA MESMA ABA
- * (não derruba o WhatsApp onde a esteira roda). Sem extensão: web.whatsapp.com/send numa aba nova.
+ * Abre a conversa do lead. Com a extensão Inmovya Scale: NUNCA abre outra aba do WhatsApp (isso trava
+ * a que está trabalhando). O pedido entra na fila única do WhatsApp e a conversa abre na aba que já
+ * está aberta assim que chegar a vez. Sem extensão: web.whatsapp.com/send numa aba nova.
  * No celular: wa.me (abre o app).
  */
-export async function abrirWhatsApp(telefone?: string | null): Promise<{ ok: boolean; aviso?: string }> {
+export async function abrirWhatsApp(telefone?: string | null, texto?: string): Promise<{ ok: boolean; aviso?: string; naFila?: boolean }> {
   const tel = telefoneComPais(telefone);
   if (!tel) return { ok: false, aviso: "Este lead não tem telefone." };
   const celular = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "");
   if (celular) {
-    window.open(`https://wa.me/${tel}`, "_blank", "noopener");
+    window.open(`https://wa.me/${tel}${texto ? `?text=${encodeURIComponent(texto)}` : ""}`, "_blank", "noopener");
     return { ok: true };
   }
   // sem a extensão neste Chrome: abre a aba na hora (o navegador só deixa abrir logo depois do clique)
   if (!temExtensao) {
-    const aba = window.open(`https://web.whatsapp.com/send?phone=${tel}`, "_blank");
+    const aba = window.open(`https://web.whatsapp.com/send?phone=${tel}${texto ? `&text=${encodeURIComponent(texto)}` : ""}`, "_blank");
     return aba ? { ok: true } : { ok: false, aviso: "O navegador bloqueou a nova aba. Libere pop-ups para o Inmovya." };
   }
-  const r = await pedirExtensao(tel);
+  const r = await pedirExtensao(tel, texto);
+  if (r?.ok && r.naFila) return { ok: true, naFila: true, aviso: `Entrou na fila do WhatsApp (${r.posicao} na frente). A conversa abre sozinha assim que terminar o que está rodando.` };
   if (r?.ok) return { ok: true };
-  if (r?.ocupado) return { ok: false, aviso: "Uma esteira ou disparo está enviando agora no WhatsApp. Para não atrapalhar, abra a conversa quando terminar." };
-  // extensão antiga (não sabe abrir a conversa): não abro outra aba do WhatsApp para não derrubar a que está aberta
-  if (!r) return { ok: false, aviso: "Atualize a extensão Inmovya Scale para a versão 1.30 (Recarregar em chrome://extensions) para abrir a conversa no WhatsApp que já está aberto." };
-  const aba = window.open(`https://web.whatsapp.com/send?phone=${tel}`, "_blank");
-  if (!aba) return { ok: false, aviso: "O navegador bloqueou a nova aba. Libere pop-ups para o Inmovya." };
-  return { ok: true };
+  if (!r) return { ok: false, aviso: "O WhatsApp ainda não respondeu. Se a conversa não abrir, atualize o Inmovya Scale (chrome://extensions → ↻) e aperte F5 no WhatsApp Web." };
+  return { ok: false, aviso: r.erro || "Não consegui abrir a conversa." };
+}
+
+/** Mostra o resultado de abrirWhatsApp num aviso (toast) — para os botões de WhatsApp das telas. */
+export async function abrirWhatsAppComAviso(
+  toast: (t: { title: string; description?: string; variant?: "destructive" }) => void,
+  telefone?: string | null,
+  texto?: string,
+) {
+  const r = await abrirWhatsApp(telefone, texto);
+  if (r.naFila) toast({ title: "Na fila do WhatsApp", description: r.aviso });
+  else if (!r.ok && r.aviso) toast({ title: "Não abri o WhatsApp", description: r.aviso, variant: "destructive" });
+  return r;
 }
 
 // a extensão responde a um "olá" quando a página carrega
@@ -91,7 +101,7 @@ if (typeof window !== "undefined") {
   window.setTimeout(() => window.dispatchEvent(new CustomEvent("INMOVYA_CHECK_EXTENSION")), 1500);
 }
 
-function pedirExtensao(telefone: string): Promise<{ ok?: boolean; ocupado?: boolean; erro?: string } | null> {
+function pedirExtensao(telefone: string, texto?: string): Promise<{ ok?: boolean; ocupado?: boolean; naFila?: boolean; posicao?: number; erro?: string } | null> {
   return new Promise((resolve) => {
     const token = Math.random().toString(36).slice(2) + Date.now().toString(36);
     const ouvir = (ev: Event) => {
@@ -104,9 +114,9 @@ function pedirExtensao(telefone: string): Promise<{ ok?: boolean; ocupado?: bool
     const t = window.setTimeout(() => {
       window.removeEventListener("INMOVYA_ABRIR_CONVERSA_RESULT", ouvir);
       resolve(null);
-    }, 4000);
+    }, 100000); // pode esperar o WhatsApp ficar livre
     window.addEventListener("INMOVYA_ABRIR_CONVERSA_RESULT", ouvir);
-    window.dispatchEvent(new CustomEvent("INMOVYA_ABRIR_CONVERSA", { detail: { token, telefone } }));
+    window.dispatchEvent(new CustomEvent("INMOVYA_ABRIR_CONVERSA", { detail: { token, telefone, texto: texto || "" } }));
   });
 }
 

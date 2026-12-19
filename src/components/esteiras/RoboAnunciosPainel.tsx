@@ -1,3 +1,4 @@
+import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { useCallback, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
@@ -175,9 +176,9 @@ export function RoboAnunciosPainel() {
           <div className="divide-y">
             {cadastrados.map((c) => (
               <div key={c.telefone} className="py-2 text-sm flex flex-wrap items-center gap-2">
-                <a className="font-medium hover:underline" href={`https://wa.me/${c.telefone}`} target="_blank" rel="noreferrer">
+                <button type="button" className="font-medium hover:underline" onClick={() => abrirWhatsAppComAviso(toast, c.telefone)}>
                   +{c.telefone}
-                </a>
+                </button>
                 <span className="text-xs text-muted-foreground">{hora(c.updated_at)}</span>
                 {c.resultado_inmovya && <span className="text-xs text-muted-foreground">· {RESULTADO[c.resultado_inmovya] || c.resultado_inmovya}</span>}
               </div>
