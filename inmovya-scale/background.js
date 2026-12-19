@@ -26,7 +26,12 @@ chrome.action.onClicked.addListener((tab) => {
   if (tab.url && tab.url.includes("web.whatsapp.com")) {
     chrome.tabs.sendMessage(tab.id, { action: "toggle_panel" });
   } else {
-    chrome.tabs.create({ url: "https://web.whatsapp.com" });
+    abaPrincipalWA(false).then(aba => {
+      if (aba?.id) {
+        chrome.tabs.update(aba.id, { active: true }).catch(() => {});
+        if (aba.windowId != null) chrome.windows.update(aba.windowId, { focused: true }).catch(() => {});
+      } else chrome.tabs.create({ url: "https://web.whatsapp.com" });
+    });
   }
 });
 
@@ -202,21 +207,61 @@ async function waitForTabComplete(tabId, timeoutMs = 30000) {
   });
 }
 
-// Segundo plano: cada envio abre numa janela pequena, sem foco, no canto da tela,
-// para você continuar usando o computador (o Inmovya pode ficar em outra aba).
-// Antes abria uma janelinha separada; agora abre uma ABA escondida na mesma janela que você está usando
-// (não troca a aba da frente) e fecha sozinha no fim.
-const abasEscondidas = new Set();
-async function abrirJanelaDeEnvio(url) {
-  let windowId;
-  try {
-    const janelas = await chrome.windows.getAll({ windowTypes: ['normal'] });
-    const focada = janelas.find(w => w.focused) || janelas[0];
-    windowId = focada?.id;
-  } catch (_) { windowId = undefined; }
-  const tab = await chrome.tabs.create({ url, active: false, ...(windowId != null ? { windowId } : {}) });
-  abasEscondidas.add(tab.id);
-  return { tab, windowId: null };
+// ---------- UMA ABA SÓ (1.49) ----------
+// O WhatsApp Web só aceita UMA aba aberta por vez: quando outra abre, a que estava trabalhando trava
+// ("O WhatsApp está aberto em outra janela — Usar aqui"). Por isso tudo (esteira, 1º contato, etiquetas,
+// salvar contato) agora acontece NA ABA DO WHATSAPP QUE JÁ ESTÁ ABERTA, uma coisa por vez (fila única).
+// A extensão só abre uma aba do WhatsApp quando não existe nenhuma.
+const abasEscondidas = new Set(); // (antigo) abas de envio abertas pela extensão
+const esperar = ms => new Promise(r => setTimeout(r, ms));
+let abrindoPrincipal = null;
+async function abaPrincipalWA(abrir = true) {
+  const abas = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => [])).filter(a => !String(a.url || '').includes('inmovya_auto'));
+  if (abas.length) return abas.find(a => a.active) || abas[0];
+  if (!abrir) return null;
+  if (!abrindoPrincipal) {
+    abrindoPrincipal = (async () => {
+      const tab = await chrome.tabs.create({ url: 'https://web.whatsapp.com/', active: false });
+      await waitForTabComplete(tab.id, 60000).catch(() => {});
+      return tab;
+    })().finally(() => setTimeout(() => { abrindoPrincipal = null; }, 3000));
+  }
+  return abrindoPrincipal;
+}
+function falarComAba(tabId, msg) {
+  return new Promise(res => {
+    try {
+      chrome.tabs.sendMessage(tabId, msg, x => res(chrome.runtime.lastError ? { naoTentou: true, motivo: 'carregando' } : (x || { naoTentou: true, motivo: 'carregando' })));
+    } catch (_) { res({ naoTentou: true, motivo: 'carregando' }); }
+  });
+}
+// manda um pedido para a aba principal; espera ela ficar livre/carregada (sem abrir outra aba)
+async function naAbaPrincipal(msg, maxMs = 120000) {
+  const fim = Date.now() + maxMs;
+  let naoAbriu = 0, ultimo = '', carregandoDesde = 0, recarregou = false;
+  while (Date.now() < fim) {
+    const aba = await abaPrincipalWA(true);
+    if (!aba?.id) throw new Error('Não consegui abrir o WhatsApp Web.');
+    const r = await falarComAba(aba.id, msg);
+    if (!r?.naoTentou) return { aba, r };
+    ultimo = r.motivo || 'ocupado';
+    if (ultimo === 'nao_abriu' && ++naoAbriu >= 2) break;
+    if (ultimo === 'carregando') {
+      carregandoDesde = carregandoDesde || Date.now();
+      // aba aberta antes de a extensão ser atualizada (não responde): recarrega UMA vez
+      if (!recarregou && Date.now() - carregandoDesde > 20000) {
+        recarregou = true;
+        await chrome.tabs.reload(aba.id).catch(() => {});
+        await waitForTabComplete(aba.id, 60000).catch(() => {});
+      }
+    } else carregandoDesde = 0;
+    await esperar(ultimo === 'carregando' ? 2000 : 3000);
+  }
+  throw new Error(
+    ultimo === 'nao_abriu' ? 'Não consegui abrir a conversa deste número no WhatsApp Web. Nada foi enviado.'
+      : ultimo === 'ocupado' ? 'O WhatsApp Web ficou ocupado por muito tempo. Nada foi enviado — fica para a próxima rodada.'
+      : 'O WhatsApp Web não carregou. Nada foi enviado.'
+  );
 }
 
 // envios que o WhatsApp já mandou (marcados pela aba): nunca repetir
@@ -230,92 +275,59 @@ chrome.runtime.onMessage.addListener((request, _sender, sendResponse) => {
   }
 });
 
-async function enviarNaAbaDoWhatsApp(request) {
-  if (request.semAba || request.imageLocalId) return { naoTentou: true };
-  const abas = await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => []);
-  // a janelinha de envio também é web.whatsapp.com: só a aba "normal" (sem inmovya_auto)
-  const normais = abas.filter(a => !String(a.url || '').includes('inmovya_auto'));
-  for (const aba of normais) {
-    const r = await new Promise(res => {
-      try {
-        chrome.tabs.sendMessage(aba.id, { ...request, action: 'campaign_send_aba', permitirOculta: !!request.background }, x => res(chrome.runtime.lastError ? { naoTentou: true } : x || { naoTentou: true }));
-      } catch (_) { res({ naoTentou: true }); }
-    });
-    if (r?.ok || (r && !r.naoTentou)) return r;
+// Guarda da aba única: se abrir uma 2ª aba do WhatsApp Web (um link wa.me, um clique sem querer…),
+// ela é fechada na hora e a conversa pedida abre na aba que já existia — assim a aba que está
+// trabalhando nunca trava com "Usar aqui".
+const abasDuplicadasTratadas = new Set();
+chrome.tabs.onUpdated.addListener(async (tabId, info, tab) => {
+  const url = String(info.url || tab?.pendingUrl || tab?.url || '');
+  if (!/^https:\/\/web\.whatsapp\.com\//.test(url) || /inmovya_auto/.test(url)) return;
+  if (abasDuplicadasTratadas.has(tabId)) return;
+  const outras = (await chrome.tabs.query({ url: 'https://web.whatsapp.com/*' }).catch(() => []))
+    .filter(a => a.id !== tabId && !String(a.url || '').includes('inmovya_auto'));
+  if (!outras.length) return;
+  abasDuplicadasTratadas.add(tabId);
+  setTimeout(() => abasDuplicadasTratadas.delete(tabId), 60000);
+  const principal = outras[0];
+  let phone = '', texto = '';
+  try {
+    const u = new URL(url);
+    phone = String(u.searchParams.get('phone') || '').replace(/\D/g, '');
+    texto = u.searchParams.get('text') || '';
+  } catch (_) { /* url estranha */ }
+  await chrome.tabs.remove(tabId).catch(() => {});
+  await chrome.tabs.update(principal.id, { active: true }).catch(() => {});
+  if (principal.windowId != null) chrome.windows.update(principal.windowId, { focused: true }).catch(() => {});
+  if (phone) {
+    naVezWA(async () => {
+      const r = await falarComAba(principal.id, { action: 'abrir_conversa_aba', phone });
+      if (r?.ok) {
+        if (texto) await falarComAba(principal.id, { action: 'insert_message', message: texto });
+        await falarComAba(principal.id, { action: 'liberar_aba', anterior: null });
+      }
+    }, { quem: 'abrir conversa do link' }).catch(() => {});
   }
-  return { naoTentou: true };
-}
+});
 
-async function sendCampaignMessage(request, returnTabId = null) {
+async function sendCampaignMessage(request) {
   const envioId = request.envioId || crypto.randomUUID();
   const phone = String(request.phone || '').replace(/\D/g, '');
   if (!phone) throw new Error('Telefone inválido.');
-  const url = `https://web.whatsapp.com/send?phone=${phone}&inmovya_auto=1`;
-  const segundoPlano = !!request.background;
-  let tab;
-  let sendWindowId = null;
-  let abaEscondida = false;
-  if (segundoPlano && !request.janela) {
-    // em segundo plano: aba escondida NA MESMA JANELA que você está usando (sem abrir janela nova)
-    let windowId;
-    try { windowId = returnTabId ? (await chrome.tabs.get(returnTabId)).windowId : (await chrome.windows.getLastFocused()).id; } catch (_) { windowId = undefined; }
-    tab = await chrome.tabs.create({ url, active: false, ...(windowId != null ? { windowId } : {}) });
-    abaEscondida = true;
-  } else if (segundoPlano) {
-    const aberto = await abrirJanelaDeEnvio(url);
-    tab = aberto.tab;
-    abaEscondida = true;
-  } else {
-    tab = await chrome.tabs.create({ url, active: true });
-  }
-  if (!tab || !tab.id) throw new Error('Não foi possível abrir o WhatsApp.');
-
-  try {
-    await waitForTabComplete(tab.id);
-    let lastError;
-    for (let attempt = 0; attempt < 15; attempt++) {
-      try {
-        const storedMedia = request.imageLocalId
-          ? (await chrome.storage.local.get(`campaign_media_${request.imageLocalId}`))[`campaign_media_${request.imageLocalId}`]
-          : null;
-        if (request.imageLocalId && !storedMedia?.nativePath) {
-          throw new Error('A imagem original da campanha não está mais disponível neste computador. Selecione-a novamente ao editar a campanha.');
-        }
-        const response = await chrome.tabs.sendMessage(tab.id, {
-          action: 'campaign_auto_send',
-          text: request.text || '',
-          attachment: storedMedia || null,
-          // anexos das esteiras do Inmovya (qualquer tipo de arquivo, já em base64)
-          attachments: Array.isArray(request.attachments) ? request.attachments : [],
-          gapMinMs: Number(request.gapMinMs) || 0,
-          gapMaxMs: Number(request.gapMaxMs) || 0,
-          envioId
-        });
-        if (response?.ok) return response;
-        if (enviosJaFeitos.has(envioId)) return { ok: true, jaEnviado: true };
-        // número que não existe no WhatsApp: não adianta tentar de novo
-        if (response?.semWhatsapp) throw Object.assign(new Error(response.error || 'Este número não tem WhatsApp.'), { semWhatsapp: true });
-        lastError = new Error(response?.error || 'Envio não confirmado.');
-      } catch (error) {
-        if (error?.semWhatsapp) throw error;
-        lastError = error;
-        if (enviosJaFeitos.has(envioId)) return { ok: true, jaEnviado: true };
-      }
-      await new Promise(resolve => setTimeout(resolve, 1000));
-      if (enviosJaFeitos.has(envioId)) return { ok: true, jaEnviado: true };
-    }
-    throw lastError || new Error('A extensão não conseguiu concluir o envio.');
-  } finally {
-    await new Promise(resolve => setTimeout(resolve, 1500));
-    if (sendWindowId != null) {
-      await chrome.windows.remove(sendWindowId).catch(() => {});
-    } else {
-      await chrome.tabs.remove(tab.id).catch(() => {});
-      if (!abaEscondida && returnTabId && returnTabId !== tab.id) {
-        await chrome.tabs.update(returnTabId, { active: true }).catch(() => {});
-      }
-    }
-  }
+  if (request.imageLocalId) throw new Error('Envio com a imagem antiga da campanha não existe mais: use os anexos.');
+  if (enviosJaFeitos.has(envioId)) return { ok: true, jaEnviado: true };
+  const { r } = await naAbaPrincipal({
+    action: 'campaign_send_aba',
+    phone,
+    text: request.text || '',
+    attachments: Array.isArray(request.attachments) ? request.attachments : [],
+    envioId,
+    gapMinMs: Number(request.gapMinMs) || 0,
+    gapMaxMs: Number(request.gapMaxMs) || 0,
+    permitirOculta: true,
+  });
+  if (r?.ok) return r;
+  if (enviosJaFeitos.has(envioId)) return { ok: true, jaEnviado: true };
+  throw Object.assign(new Error(r?.error || 'Envio não confirmado.'), { semWhatsapp: !!r?.semWhatsapp });
 }
 
 // ---------- Só colar em lote: usa a aba do WhatsApp que já está aberta (ou abre uma) ----------
@@ -375,83 +387,54 @@ async function colarEmLote(request) {
 }
 
 // ---------- Agente da esteira: ler a conversa e trocar etiquetas de um contato ----------
-// Abre a conversa (na janelinha do canto quando background=true), executa a ação no WhatsApp e fecha.
-async function agenteNaConversa(request, acaoConteudo, returnTabId = null) {
+// Abre a conversa NA ABA PRINCIPAL do WhatsApp, faz a ação e volta para a conversa que estava aberta.
+async function agenteNaConversa(request, acaoConteudo) {
   const phone = String(request.phone || '').replace(/\D/g, '');
   if (!phone) throw new Error('Telefone inválido.');
-  const url = `https://web.whatsapp.com/send?phone=${phone}&inmovya_auto=1`;
-  let tab;
-  let windowId = null;
-  if (request.background) {
-    const aberto = await abrirJanelaDeEnvio(url);
-    tab = aberto.tab;
-    windowId = aberto.windowId;
-  } else {
-    tab = await chrome.tabs.create({ url, active: true });
-  }
-  if (!tab || !tab.id) throw new Error('Não foi possível abrir o WhatsApp.');
+  const { aba, r: ab } = await naAbaPrincipal({ action: 'abrir_conversa_aba', phone });
+  // conferir se o número tem WhatsApp: o aviso de número inválido já é a resposta
+  if (!ab?.ok && ab?.semWhatsapp && acaoConteudo === 'checar_whatsapp_tab') return { ok: true, temWhatsapp: false };
+  if (!ab?.ok) throw Object.assign(new Error(ab?.semWhatsapp ? 'Este número não tem WhatsApp.' : (ab?.error || 'Não consegui abrir a conversa.')), { semWhatsapp: !!ab?.semWhatsapp });
   try {
-    await waitForTabComplete(tab.id);
     let lastError;
     for (let attempt = 0; attempt < 15; attempt++) {
       try {
-        const response = await chrome.tabs.sendMessage(tab.id, { ...request, action: acaoConteudo });
+        const response = await chrome.tabs.sendMessage(aba.id, { ...request, action: acaoConteudo });
         if (response?.ok) return response;
         lastError = new Error(response?.error || 'O WhatsApp não respondeu.');
         if (response?.final) break;
       } catch (error) {
         lastError = error;
       }
-      await new Promise(resolve => setTimeout(resolve, 1000));
+      await esperar(1000);
     }
     throw lastError || new Error('A extensão não conseguiu concluir.');
   } finally {
-    await new Promise(resolve => setTimeout(resolve, 800));
-    if (windowId != null) {
-      await chrome.windows.remove(windowId).catch(() => {});
-    } else {
-      await chrome.tabs.remove(tab.id).catch(() => {});
-      if (returnTabId && returnTabId !== tab.id && !abasEscondidas.has(tab.id)) await chrome.tabs.update(returnTabId, { active: true }).catch(() => {});
-    }
+    await falarComAba(aba.id, { action: 'liberar_aba', anterior: ab.anterior || null });
   }
 }
 
-// Lote do agente: abre UMA janela do WhatsApp e processa todos os contatos pela busca (muito mais rápido).
-async function agenteEmLote(request, returnTabId = null) {
+// Lote do agente: na aba principal, procura cada contato pela busca (sem abrir outra aba).
+async function agenteEmLote(request) {
   const itens = Array.isArray(request.itens) ? request.itens : [];
-  const url = 'https://web.whatsapp.com/?inmovya_auto=1';
-  let tab;
-  let windowId = null;
-  if (request.background !== false) {
-    const aberto = await abrirJanelaDeEnvio(url);
-    tab = aberto.tab;
-    windowId = aberto.windowId;
-  } else {
-    tab = await chrome.tabs.create({ url, active: true });
-  }
-  if (!tab || !tab.id) throw new Error('Não foi possível abrir o WhatsApp.');
+  const { aba, r: trava } = await naAbaPrincipal({ action: 'travar_aba' });
   const resultados = [];
   try {
-    await waitForTabComplete(tab.id, 60000);
     for (const item of itens) {
       let resposta = null;
       for (let tentativa = 0; tentativa < 20; tentativa++) {
         try {
-          resposta = await chrome.tabs.sendMessage(tab.id, { ...item, action: 'agent_batch_item' });
+          resposta = await chrome.tabs.sendMessage(aba.id, { ...item, action: 'agent_batch_item' });
           if (resposta) break;
         } catch (error) {
           resposta = { ok: false, error: error.message };
         }
-        await new Promise(r => setTimeout(r, 1000));
+        await esperar(1000);
       }
       resultados.push({ id: item.id, ...(resposta || { ok: false, error: 'Sem resposta do WhatsApp.' }) });
     }
   } finally {
-    if (windowId != null) await chrome.windows.remove(windowId).catch(() => {});
-    else {
-      await chrome.tabs.remove(tab.id).catch(() => {});
-      if (returnTabId && returnTabId !== tab.id && !abasEscondidas.has(tab.id)) await chrome.tabs.update(returnTabId, { active: true }).catch(() => {});
-    }
+    await falarComAba(aba.id, { action: 'liberar_aba', anterior: trava?.anterior || null });
   }
   return { resultados };
 }
@@ -608,22 +591,11 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
   if (request?.action === 'campaign_send') {
-    // 1º jeito (igual ao Disparo): envia no WhatsApp Web que já está aberto, sem abrir janelinha nem recarregar.
-    // Se não der para abrir a conversa ali (aba escondida, ocupada…), usa a janelinha de sempre.
+    // sempre na aba do WhatsApp que já está aberta (uma aba só: nunca abre outra, que travaria esta)
     naVezWA(async () => {
       request.envioId = request.envioId || request.token || crypto.randomUUID();
-      const aqui = await enviarNaAbaDoWhatsApp(request);
-      if (aqui?.ok) return aqui;
-      if (aqui && !aqui.naoTentou) throw Object.assign(new Error(aqui.error || 'Envio não confirmado.'), { semWhatsapp: !!aqui.semWhatsapp });
-      try {
-        return await sendCampaignMessage(request, sender.tab?.id || null);
-      } catch (err) {
-        // a aba escondida não conseguiu (o WhatsApp às vezes não termina de abrir escondido): tenta na janelinha
-        if (!err?.semWhatsapp && request.background && !request.janela && !enviosJaFeitos.has(request.envioId)) {
-          return sendCampaignMessage({ ...request, janela: true }, sender.tab?.id || null);
-        }
-        throw err;
-      }
+      if (request.semAba) throw new Error('Não consegui abrir esta conversa no WhatsApp Web (pulei para não abrir outra aba).');
+      return sendCampaignMessage(request);
     }, { quem: request.quem || 'esteira / envio do Inmovya', abaPrincipal: true })
       .then(result => sendResponse({ ok: true, ...result }))
       .catch(error => sendResponse({ ok: false, error: error.message, semWhatsapp: !!error?.semWhatsapp || /não tem WhatsApp/.test(error?.message || '') }));
@@ -636,13 +608,13 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
   if (request?.action === 'agent_batch') {
-    naVezWA(() => agenteEmLote(request, sender.tab?.id || null))
+    naVezWA(() => agenteEmLote(request))
       .then(result => sendResponse({ ok: true, ...result }))
       .catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
   }
   if (request?.action === 'agent_save_and_label') {
-    naVezWA(() => agenteNaConversa(request, 'agent_save_and_label_tab', sender.tab?.id || null))
+    naVezWA(() => agenteNaConversa(request, 'agent_save_and_label_tab'))
       .then(result => sendResponse({ ok: true, ...result }))
       .catch(error => sendResponse({ ok: false, error: error.message }));
     return true;
@@ -841,7 +813,7 @@ chrome.runtime.onMessage.addListener((request, sender, sendResponse) => {
     return true;
   }
   if (request?.action === 'agent_read_chat' || request?.action === 'agent_set_labels') {
-    naVezWA(() => agenteNaConversa(request, request.action === 'agent_read_chat' ? 'agent_read_chat_tab' : 'agent_set_labels_tab', sender.tab?.id || null))
+    naVezWA(() => agenteNaConversa(request, request.action === 'agent_read_chat' ? 'agent_read_chat_tab' : 'agent_set_labels_tab'))
       .then(result => sendResponse({ ok: true, ...result }))
       .catch(error => sendResponse({ ok: false, error: error.message }));
     return true;

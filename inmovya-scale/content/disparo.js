@@ -699,15 +699,17 @@ window.IS.Disparo = (() => {
     if (msg?.action !== 'campaign_send_aba') return;
     (async () => {
       // aba escondida só quando a esteira pediu "em segundo plano" (os timers seguem em dia pelo timer-oculto.js)
-      if (ocupadoAqui || (document.hidden && !msg.permitirOculta) || typeof window.IS?.enviarCampanhaNaAba !== 'function') return { naoTentou: true };
-      if (st.campanha?.status === 'rodando' && st.atual) return { naoTentou: true }; // o Disparo está enviando agora
+      if (typeof window.IS?.enviarCampanhaNaAba !== 'function' || !document.querySelector('#pane-side')) return { naoTentou: true, motivo: 'carregando' };
+      if (ocupadoAqui) return { naoTentou: true, motivo: 'ocupado' };
+      if (document.hidden && !msg.permitirOculta) return { naoTentou: true, motivo: 'oculta' };
+      if (st.campanha?.status === 'rodando' && st.atual) return { naoTentou: true, motivo: 'ocupado' }; // o Disparo está enviando agora
       ocupadoAqui = true;
       try {
         let anterior = null;
         try { anterior = (await loja('ativa', {}, 3000))?.dados?.chatId || null; } catch (_) { anterior = null; }
         const aberto = await abrirAqui({ telefone: String(msg.phone || '').replace(/\D/g, '') });
         if (aberto === 'invalido') return { ok: false, error: 'Este número não tem WhatsApp.', semWhatsapp: true };
-        if (aberto !== true) return { naoTentou: true };
+        if (aberto !== true) return { naoTentou: true, motivo: 'nao_abriu' };
         let r;
         try {
           r = await window.IS.enviarCampanhaNaAba({
@@ -726,6 +728,47 @@ window.IS.Disparo = (() => {
         ocupadoAqui = false;
       }
     })().then(sendResponse);
+    return true;
+  });
+
+  // UMA ABA SÓ (1.49): o background usa esta aba para tudo (ler conversa, etiquetas, salvar contato…)
+  // travar_aba: reserva a aba (ninguém mais abre conversa aqui) · abrir_conversa_aba: reserva e abre o contato
+  // liberar_aba: volta para a conversa que estava aberta e solta a reserva. Reserva cai sozinha em 3 min.
+  let reservaTimer = null;
+  const reservar = () => {
+    ocupadoAqui = true;
+    clearTimeout(reservaTimer);
+    reservaTimer = setTimeout(() => { ocupadoAqui = false; }, 3 * 60000);
+  };
+  chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+    if (!['travar_aba', 'abrir_conversa_aba', 'liberar_aba'].includes(msg?.action)) return;
+    (async () => {
+      if (msg.action === 'liberar_aba') {
+        try { if (msg.anterior && msg.anterior !== (await loja('ativa', {}, 3000))?.dados?.chatId) await loja('abrir', { chatId: msg.anterior }, 8000); } catch (_) { /* tudo bem */ }
+        clearTimeout(reservaTimer);
+        ocupadoAqui = false;
+        return { ok: true };
+      }
+      if (!document.querySelector('#pane-side')) return { naoTentou: true, motivo: 'carregando' };
+      if (ocupadoAqui || (st.campanha?.status === 'rodando' && st.atual)) return { naoTentou: true, motivo: 'ocupado' };
+      reservar();
+      let anterior = null;
+      try { anterior = (await loja('ativa', {}, 3000))?.dados?.chatId || null; } catch (_) { anterior = null; }
+      if (msg.action === 'travar_aba') return { ok: true, anterior };
+      try {
+        const aberto = await abrirAqui({ telefone: String(msg.phone || '').replace(/\D/g, '') });
+        if (aberto === true) return { ok: true, anterior };
+        if (anterior) loja('abrir', { chatId: anterior }, 8000);
+        clearTimeout(reservaTimer);
+        ocupadoAqui = false;
+        if (aberto === 'invalido') return { ok: false, semWhatsapp: true, error: 'Este número não tem WhatsApp.' };
+        return { naoTentou: true, motivo: 'nao_abriu' };
+      } catch (e) {
+        clearTimeout(reservaTimer);
+        ocupadoAqui = false;
+        return { naoTentou: true, motivo: 'nao_abriu', error: e.message };
+      }
+    })().then(sendResponse).catch(e => sendResponse({ naoTentou: true, motivo: 'nao_abriu', error: e.message }));
     return true;
   });
 
