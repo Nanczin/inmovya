@@ -1,11 +1,12 @@
 import { EntradaAutomatica } from "@/components/esteiras/EntradaAutomatica";
+import { EntradaPorEtiqueta } from "@/components/esteiras/EntradaPorEtiqueta";
 import { FimDaEsteira } from "@/components/esteiras/FimDaEsteira";
 import { avisarTravaMudou } from "@/components/esteiras/TravaQuadro";
 import { travaAlarme, travaPode, travaRegistrar, travaResposta } from "@/lib/trava";
 import { chamadosHojeNoWhatsApp, desdeDaEsteira, respondeuNoWhatsAppAberto, varrerRespostas } from "@/lib/varrerRespostas";
 import { getTempoEnvio, novoLote, pausaDeLoteMin, proximoIntervaloEsteira, setTempoEnvio, TEMPO_MINIMO_MIN, variarAutomatico, type TempoEnvio } from "@/lib/variacao";
 import { ehSemWhatsapp, excluirSemWhatsapp, excluiAoFim, montarEtiquetasFim } from "@/lib/esteiras";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -2546,17 +2547,158 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
           <SheetContent side="right" className="w-full sm:max-w-3xl overflow-y-auto">
             <SheetHeader className="mb-4">
               <SheetTitle>Configurações da esteira</SheetTitle>
-              <SheetDescription>Nome, passos, pausas, fim sem resposta e coluna de entrada. Clique em Salvar esteira no fim.</SheetDescription>
+              <SheetDescription>Siga de cima para baixo: nome, como o lead entra, ritmo, o que acontece no fim e as mensagens. Clique em Salvar esteira no fim.</SheetDescription>
             </SheetHeader>
             {rascunho ? (
               <div className="flex-1 min-w-0 space-y-4">
-                <div className="grid sm:grid-cols-2 gap-3 rounded-2xl border bg-card p-4">
+                <SecaoConfig n={1} titulo="Nome">
                   <div className="grid gap-1">
                     <Label className="text-xs">Nome da esteira</Label>
                     <Input value={rascunho.esteira.nome} onChange={(ev) => setRascunho({ ...rascunho, esteira: { ...rascunho.esteira, nome: ev.target.value } })} />
                   </div>
+                </SecaoConfig>
+
+                <SecaoConfig n={2} titulo="Como o lead entra nesta esteira" descricao="Escolha uma ou as duas formas. O lead sempre começa no 1º passo.">
                   <div className="grid gap-1">
-                    <Label className="text-xs">Etiquetas ao terminar sem resposta</Label>
+                    <span className="text-xs font-semibold">Pela etiqueta do WhatsApp</span>
+                    {rascunho.esteira.id ? (
+                      <EntradaPorEtiqueta esteira={rascunho.esteira} esteiras={esteiras} />
+                    ) : (
+                      <p className="text-xs text-muted-foreground">Salve a esteira primeiro para ligar uma etiqueta.</p>
+                    )}
+                  </div>
+                  <div className="border-t" />
+                  <div className="grid gap-1">
+                    <span className="text-xs font-semibold">Pela coluna do Negócios</span>
+                    <Select
+                      value={rascunho.esteira.etapa || "nenhuma"}
+                      onValueChange={(v) => setRascunho({ ...rascunho, esteira: { ...rascunho.esteira, etapa: v === "nenhuma" ? null : v } })}
+                    >
+                      <SelectTrigger className="h-9">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent className="max-h-[50vh]">
+                        <SelectItem value="nenhuma">Nenhuma (só manual)</SelectItem>
+                        {NEGOCIO_STAGES.map((st) => {
+                          const usadaPor = esteiras.filter((x) => x.id !== rascunho.esteira.id && x.etapa === st.value);
+                          return (
+                            <SelectItem key={st.id} value={st.value}>
+                              {st.name}
+                              {usadaPor.length ? ` (também: ${usadaPor.map((x) => x.nome).join(", ")})` : ""}
+                            </SelectItem>
+                          );
+                        })}
+                      </SelectContent>
+                    </Select>
+                    <p className="text-[11px] text-muted-foreground">
+                      Quem você mover para essa coluna (em Negócios ou Leads) entra no 1º passo; se sair da coluna, sai da esteira. Se mais de uma esteira usar a mesma coluna, o lead não entra sozinho: você escolhe.
+                    </p>
+                    {foraDaEsteira.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-2 rounded-md bg-blue-50 border border-blue-200 px-2 py-1.5 text-xs">
+                        <span>
+                          {foraDaEsteira.length} lead(s) já estão na etapa <b>{rascunho.esteira.etapa}</b> e fora desta esteira.
+                        </span>
+                        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={colocarEtapaNaEsteira}>
+                          Colocar no D1
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                </SecaoConfig>
+
+                {rascunho.esteira.id && (
+                  <SecaoConfig n={3} titulo="Ritmo de envio" descricao="Para não enviar tudo de uma vez e evitar bloqueio. Salva na hora.">
+                  {rascunho.esteira.id && (() => {
+                    void pausaVersao;
+                    const pe = getPausaEsteira(rascunho.esteira.id);
+                    const mudar = (c: ConfigPausa) => {
+                      setPausaEsteira(rascunho.esteira.id, c);
+                      setPausaVersao((v) => v + 1);
+                    };
+                    return (
+                      <div className="grid gap-1.5">
+                        <div className="flex flex-wrap items-center gap-1 text-sm">
+                          <span>A cada</span>
+                          <Input type="number" min={0} className="h-9 w-20" value={pe.cada} onChange={(e) => mudar({ ...pe, cada: parseInt(e.target.value) || 0 })} />
+                          <span>envios desta esteira, parar</span>
+                          <Input type="number" min={1} className="h-9 w-20" value={pe.minutos} onChange={(e) => mudar({ ...pe, minutos: parseFloat(e.target.value) || 0 })} />
+                          <span>minutos</span>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1 text-sm">
+                          <span>Entre as mensagens do mesmo lead:</span>
+                          <Input type="number" min={0} className="h-9 w-20" value={pe.gapMin} onChange={(e) => mudar({ ...pe, gapMin: parseFloat(e.target.value) || 0 })} />
+                          <span>a</span>
+                          <Input type="number" min={0} className="h-9 w-20" value={pe.gapMax} onChange={(e) => mudar({ ...pe, gapMax: parseFloat(e.target.value) || 0 })} />
+                          <span>segundos (aleatório)</span>
+                        </div>
+                        <span className="text-[11px] text-muted-foreground">Pausa: 0 = sem pausa. Salva na hora.</span>
+                      </div>
+                    );
+                  })()}
+                  </SecaoConfig>
+                )}
+
+                <SecaoConfig n={4} titulo="Quando termina sem resposta" descricao="O que acontece com quem passou por todos os passos e não respondeu." destaque>
+                  {(() => {
+                    const e = rascunho.esteira;
+                    const colunas = Array.from(new Set(rascunho.passos.map((p) => (p.etapa || "").trim()).filter(Boolean)));
+                    const finalValida = !!e.etapa_final && colunas.some((c) => c.toLowerCase() === String(e.etapa_final).trim().toLowerCase());
+                    const passosValem = cortarNaEtapaFinal(e, rascunho.passos);
+                    const ultimo = passosValem[passosValem.length - 1];
+                    const nomeFinal = finalValida ? e.etapa_final : ultimo ? (ultimo.etapa || ultimo.titulo || `Passo ${passosValem.length}`) : "último passo";
+                    const dias = Number(e.ao_concluir_dias) || 0;
+                    const diasEfetivos = dias > 0 ? dias : Math.max(1, Number(ultimo?.dias_espera) || 0);
+                    const tags = etiquetasDaEsteira(e);
+                    const mudar = (c: Partial<Esteira>) => setRascunho({ ...rascunho, esteira: { ...e, ...c } });
+                    return (
+                      <div className="grid gap-2">
+                        <div className="grid sm:grid-cols-3 gap-2">
+                          <div className="grid gap-1">
+                            <span className="text-[11px] text-muted-foreground">Etapa final</span>
+                            <Select value={finalValida ? String(e.etapa_final) : "ultimo"} onValueChange={(v) => mudar({ etapa_final: v === "ultimo" ? null : v })}>
+                              <SelectTrigger className="h-9 bg-card">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-[50vh]">
+                                <SelectItem value="ultimo">Último passo</SelectItem>
+                                {colunas.map((c) => (
+                                  <SelectItem key={c} value={c}>
+                                    {c}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                          <div className="grid gap-1">
+                            <span className="text-[11px] text-muted-foreground">Dias sem resposta</span>
+                            <Input
+                              type="number"
+                              min={0}
+                              className="h-9 bg-card"
+                              value={dias}
+                              onChange={(ev) => mudar({ ao_concluir_dias: Math.max(0, parseInt(ev.target.value) || 0) })}
+                            />
+                          </div>
+                          <div className="grid gap-1">
+                            <span className="text-[11px] text-muted-foreground">Mover para</span>
+                            <Select disabled={excluiAoFim(e)} value={e.ao_concluir_etapa || "nenhuma"} onValueChange={(v) => mudar({ ao_concluir_etapa: v === "nenhuma" ? null : v })}>
+                              <SelectTrigger className="h-9 bg-card">
+                                <SelectValue />
+                              </SelectTrigger>
+                              <SelectContent className="max-h-[50vh]">
+                                <SelectItem value="nenhuma">Tirar da etapa (só a etiqueta)</SelectItem>
+                                {NEGOCIO_STAGES.map((st) => (
+                                  <SelectItem key={st.id} value={st.value}>
+                                    {st.name}
+                                  </SelectItem>
+                                ))}
+                              </SelectContent>
+                            </Select>
+                          </div>
+                        </div>
+                        {!excluiAoFim(e) && (
+                  <div className="grid gap-1">
+                    <span className="text-[11px] text-muted-foreground">Etiquetas que o lead ganha no Inmovya</span>
                     <div className="flex flex-wrap items-center gap-1.5 rounded-md border px-2 py-1.5 min-h-9">
                       {etiquetasDaEsteira(rascunho.esteira).map((t) => (
                         <span key={t} className="inline-flex items-center gap-1 rounded-full bg-blue-50 text-blue-800 border border-blue-200 px-2 py-0.5 text-xs">
@@ -2624,92 +2766,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       </div>
                     )}
                   </div>
-                  {rascunho.esteira.id && (() => {
-                    void pausaVersao;
-                    const pe = getPausaEsteira(rascunho.esteira.id);
-                    const mudar = (c: ConfigPausa) => {
-                      setPausaEsteira(rascunho.esteira.id, c);
-                      setPausaVersao((v) => v + 1);
-                    };
-                    return (
-                      <div className="grid gap-1 sm:col-span-2">
-                        <Label className="text-xs">Pausa e intervalo desta esteira</Label>
-                        <div className="flex flex-wrap items-center gap-1 text-sm">
-                          <span>A cada</span>
-                          <Input type="number" min={0} className="h-9 w-20" value={pe.cada} onChange={(e) => mudar({ ...pe, cada: parseInt(e.target.value) || 0 })} />
-                          <span>envios desta esteira, parar</span>
-                          <Input type="number" min={1} className="h-9 w-20" value={pe.minutos} onChange={(e) => mudar({ ...pe, minutos: parseFloat(e.target.value) || 0 })} />
-                          <span>minutos</span>
-                        </div>
-                        <div className="flex flex-wrap items-center gap-1 text-sm">
-                          <span>Entre as mensagens do mesmo lead:</span>
-                          <Input type="number" min={0} className="h-9 w-20" value={pe.gapMin} onChange={(e) => mudar({ ...pe, gapMin: parseFloat(e.target.value) || 0 })} />
-                          <span>a</span>
-                          <Input type="number" min={0} className="h-9 w-20" value={pe.gapMax} onChange={(e) => mudar({ ...pe, gapMax: parseFloat(e.target.value) || 0 })} />
-                          <span>segundos (aleatório)</span>
-                        </div>
-                        <span className="text-[11px] text-muted-foreground">Pausa: 0 = sem pausa. Salva na hora.</span>
-                      </div>
-                    );
-                  })()}
-                  {(() => {
-                    const e = rascunho.esteira;
-                    const colunas = Array.from(new Set(rascunho.passos.map((p) => (p.etapa || "").trim()).filter(Boolean)));
-                    const finalValida = !!e.etapa_final && colunas.some((c) => c.toLowerCase() === String(e.etapa_final).trim().toLowerCase());
-                    const passosValem = cortarNaEtapaFinal(e, rascunho.passos);
-                    const ultimo = passosValem[passosValem.length - 1];
-                    const nomeFinal = finalValida ? e.etapa_final : ultimo ? (ultimo.etapa || ultimo.titulo || `Passo ${passosValem.length}`) : "último passo";
-                    const dias = Number(e.ao_concluir_dias) || 0;
-                    const diasEfetivos = dias > 0 ? dias : Math.max(1, Number(ultimo?.dias_espera) || 0);
-                    const tags = etiquetasDaEsteira(e);
-                    const mudar = (c: Partial<Esteira>) => setRascunho({ ...rascunho, esteira: { ...e, ...c } });
-                    return (
-                      <div className="grid gap-2 sm:col-span-2 rounded-md border border-amber-200 bg-amber-50/60 p-2.5">
-                        <Label className="text-xs font-semibold">Fim da esteira (sem resposta)</Label>
-                        <div className="grid sm:grid-cols-3 gap-2">
-                          <div className="grid gap-1">
-                            <span className="text-[11px] text-muted-foreground">Etapa final</span>
-                            <Select value={finalValida ? String(e.etapa_final) : "ultimo"} onValueChange={(v) => mudar({ etapa_final: v === "ultimo" ? null : v })}>
-                              <SelectTrigger className="h-9 bg-card">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent className="max-h-[50vh]">
-                                <SelectItem value="ultimo">Último passo</SelectItem>
-                                {colunas.map((c) => (
-                                  <SelectItem key={c} value={c}>
-                                    {c}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                          <div className="grid gap-1">
-                            <span className="text-[11px] text-muted-foreground">Dias sem resposta</span>
-                            <Input
-                              type="number"
-                              min={0}
-                              className="h-9 bg-card"
-                              value={dias}
-                              onChange={(ev) => mudar({ ao_concluir_dias: Math.max(0, parseInt(ev.target.value) || 0) })}
-                            />
-                          </div>
-                          <div className="grid gap-1">
-                            <span className="text-[11px] text-muted-foreground">Mover para</span>
-                            <Select disabled={excluiAoFim(e)} value={e.ao_concluir_etapa || "nenhuma"} onValueChange={(v) => mudar({ ao_concluir_etapa: v === "nenhuma" ? null : v })}>
-                              <SelectTrigger className="h-9 bg-card">
-                                <SelectValue />
-                              </SelectTrigger>
-                              <SelectContent className="max-h-[50vh]">
-                                <SelectItem value="nenhuma">Tirar da etapa (só a etiqueta)</SelectItem>
-                                {NEGOCIO_STAGES.map((st) => (
-                                  <SelectItem key={st.id} value={st.value}>
-                                    {st.name}
-                                  </SelectItem>
-                                ))}
-                              </SelectContent>
-                            </Select>
-                          </div>
-                        </div>
+                        )}
                         <label className="flex items-start gap-2 text-sm cursor-pointer rounded-md border border-destructive/30 bg-card px-2.5 py-2">
                           <Switch
                             checked={excluiAoFim(e)}
@@ -2748,47 +2805,15 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       </div>
                     );
                   })()}
-                  <div className="grid gap-1 sm:col-span-2">
-                    <Label className="text-xs">Coluna de entrada no Negócios (quem cai nela entra no 1º passo)</Label>
-                    <Select
-                      value={rascunho.esteira.etapa || "nenhuma"}
-                      onValueChange={(v) => setRascunho({ ...rascunho, esteira: { ...rascunho.esteira, etapa: v === "nenhuma" ? null : v } })}
-                    >
-                      <SelectTrigger className="h-9">
-                        <SelectValue />
-                      </SelectTrigger>
-                      <SelectContent className="max-h-[50vh]">
-                        <SelectItem value="nenhuma">Nenhuma (só manual)</SelectItem>
-                        {NEGOCIO_STAGES.map((st) => {
-                          const usadaPor = esteiras.filter((x) => x.id !== rascunho.esteira.id && x.etapa === st.value);
-                          return (
-                            <SelectItem key={st.id} value={st.value}>
-                              {st.name}
-                              {usadaPor.length ? ` (também: ${usadaPor.map((x) => x.nome).join(", ")})` : ""}
-                            </SelectItem>
-                          );
-                        })}
-                      </SelectContent>
-                    </Select>
-                    <p className="text-[11px] text-muted-foreground">
-                      Quem for movido para essa etapa em Negócios (ou em Leads) entra nesta esteira no primeiro passo. Ao sair da etapa, sai da esteira.
-                      Várias esteiras podem usar a mesma coluna: nesse caso o lead não entra sozinho, você escolhe a esteira dele.
-                    </p>
-                    {foraDaEsteira.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-2 rounded-md bg-blue-50 border border-blue-200 px-2 py-1.5 text-xs">
-                        <span>
-                          {foraDaEsteira.length} lead(s) já estão na etapa <b>{rascunho.esteira.etapa}</b> e fora desta esteira.
-                        </span>
-                        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={colocarEtapaNaEsteira}>
-                          Colocar no D1
-                        </Button>
-                      </div>
-                    )}
-                  </div>
-                  <p className="sm:col-span-2 text-[11px] text-muted-foreground">
+                </SecaoConfig>
+
+                <div className="flex items-center gap-2 pt-1">
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">5</span>
+                  <h3 className="text-sm font-bold">Mensagens (passos)</h3>
+                </div>
+                  <p className="text-[11px] text-muted-foreground px-1">
                     Variáveis: {"{{nome}}"} (primeiro nome), {"{{empreendimento}}"} (da descrição do lead; sem ela: "imóveis"), {"{{saudacao}}"}, {"{{meu_nome}}"}, {"{{data}}"}, {"{{hora}}"}. Separe mensagens com uma linha <code>===</code>.
                   </p>
-                </div>
 
                 <div className="space-y-3">
                   {rascunho.passos.map((p, idx) => (
@@ -3086,5 +3111,21 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
         </TabsContent>
       </Tabs>
     </div>
+  );
+}
+
+/** Bloco numerado das configurações da esteira (deixa claro o que é cada parte). */
+function SecaoConfig({ n, titulo, descricao, destaque, children }: { n: number; titulo: string; descricao?: string; destaque?: boolean; children: ReactNode }) {
+  return (
+    <section className={`rounded-2xl border p-4 space-y-3 ${destaque ? "border-amber-200 bg-amber-50/60 dark:bg-amber-500/5" : "bg-card"}`}>
+      <div className="flex items-start gap-2">
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-primary text-primary-foreground text-xs font-bold">{n}</span>
+        <div>
+          <h3 className="text-sm font-bold leading-6">{titulo}</h3>
+          {descricao && <p className="text-xs text-muted-foreground">{descricao}</p>}
+        </div>
+      </div>
+      {children}
+    </section>
   );
 }

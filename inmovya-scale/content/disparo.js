@@ -1,7 +1,7 @@
 // disparo.js — DISPARO de WhatsApp do Inmovya Scale (dentro do WhatsApp Web).
 // Lista por ETIQUETA do WhatsApp ou por PLANILHA (colar/CSV), mensagem com variações {Oi|Olá} e {{nome}},
 // várias mensagens separadas por ===, anexos (PDF/imagem/vídeo) e proteção anti-bloqueio:
-// intervalo aleatório entre envios, pausa a cada lote, limite por dia, horário permitido e
+// intervalo aleatório entre envios, pausa a cada lote, limite por dia e
 // "não mandar de novo para quem recebeu nos últimos N dias".
 // Cada envio usa o mesmo envio das esteiras (janela pequena em segundo plano) e respeita a prioridade
 // do 1º contato. O progresso fica guardado neste Chrome: dá para pausar, fechar e continuar depois.
@@ -21,8 +21,6 @@ window.IS.Disparo = (() => {
     lote: 20, // a cada N envios...
     pausaLote: 15, // ...pausa N minutos
     limiteDia: 100,
-    horaIni: '08:00',
-    horaFim: '20:00',
     evitarDias: 7, // não manda para quem recebeu disparo nos últimos N dias (0 = desliga)
     maxPessoas: 0, // envia para no máximo N pessoas da lista (0 = todas)
     autoVariar: true, // cada envio sai diferente: sinônimos e pontuação sorteados
@@ -353,7 +351,7 @@ window.IS.Disparo = (() => {
       st.hist = r[CHAVE_HIST] || {};
       if (r[CHAVE_CFG]) st.cfg = { ...CFG_PADRAO, ...r[CHAVE_CFG] };
       if (st.campanha) {
-        st.anexos = r[CHAVE_ANEXOS] || [];
+        st.anexos = (r[CHAVE_ANEXOS] || []).map(x => { const y = { ...x }; delete y.legenda; return y; });
         // a página foi recarregada no meio: fica pausado até você continuar
         if (st.campanha.status === 'rodando' && !rodandoLoop) st.campanha.status = 'pausado';
         st.tela = st.campanha.status === 'concluido' ? 'fim' : 'rodando';
@@ -564,7 +562,7 @@ window.IS.Disparo = (() => {
           r.readAsDataURL(f);
         }).catch(() => null);
         if (!data) { st.erro = `Não consegui ler ${f.name}.`; continue; }
-        st.anexos.push({ id: uuid(), name: f.name, type: f.type || 'application/octet-stream', size: f.size, data, legenda: false });
+        st.anexos.push({ id: uuid(), name: f.name, type: f.type || 'application/octet-stream', size: f.size, data });
       }
       st.aviso = files.length ? `${files.length} arquivo(s) anexado(s).` : '';
       render();
@@ -594,13 +592,6 @@ window.IS.Disparo = (() => {
   }
 
   // ---------- rodar ----------
-  function dentroDoHorario(cfg, agora = new Date()) {
-    const m = agora.getHours() * 60 + agora.getMinutes();
-    const [hi, mi] = String(cfg.horaIni || '00:00').split(':').map(Number);
-    const [hf, mf] = String(cfg.horaFim || '23:59').split(':').map(Number);
-    return m >= hi * 60 + mi && m < hf * 60 + mf;
-  }
-
   // espera mostrando a contagem; para na hora se você pausar/parar
   async function esperar(ms, texto) {
     const fim = Date.now() + ms;
@@ -626,6 +617,15 @@ window.IS.Disparo = (() => {
     if (usados.length > 2000) usados.splice(0, usados.length - 2000);
     const texto = tirarMarcas(marcado);
     const nPartes = texto.split(/^\s*===\s*$/m).length;
+    const ultimaParte = (texto.split(/^\s*===\s*$/m).pop() || '').trim();
+    let legendaUsada = false;
+    const usaMensagem = (a) => {
+      // imagem sem legenda própria leva o texto da mensagem como legenda (padrão), a não ser que você desmarque
+      if (legendaUsada || !ultimaParte || ultimaParte.length > 1000) return false;
+      if (String(a.legendaTexto || '').trim() || a.semLegenda || !(a.type || '').startsWith('image/')) return false;
+      legendaUsada = true;
+      return true;
+    };
     const anexos = (st.anexos || []).map(a => ({
       id: a.id,
       name: a.name,
@@ -634,8 +634,9 @@ window.IS.Disparo = (() => {
       data: a.data,
       messageIndex: nPartes - 1, // depois da última mensagem
       // legenda própria do anexo (aceita {{nome}} e variações); senão, opção de usar o texto da mensagem
-      captionMarcada: String(a.legendaTexto || '').trim() ? montarTexto(a.legendaTexto, contato, auto, true) : '',
-      useCaption: !String(a.legendaTexto || '').trim() && !!a.legenda && (a.type || '').startsWith('image/'),
+      // spintax/variação sempre ligada na legenda (independe da opção da mensagem)
+      captionMarcada: String(a.legendaTexto || '').trim() ? montarTexto(a.legendaTexto, contato, true, true) : '',
+      useCaption: usaMensagem(a),
     }));
     // o que este contato recebeu (com o que variou marcado), para você conferir depois
     const legendas = anexos.filter(x => x.captionMarcada).map(x => `📎 ${x.name}: ${x.captionMarcada}`);
@@ -927,7 +928,6 @@ window.IS.Disparo = (() => {
           c.status = 'concluido';
           break;
         }
-        if (!dentroDoHorario(cfg)) { await esperar(60000, `Fora do horário (${cfg.horaIni} às ${cfg.horaFim}). Continua sozinho no horário.`); continue; }
         if ((await contadorHoje()) >= cfg.limiteDia) { await esperar(5 * 60000, `Limite de ${cfg.limiteDia} envios por dia atingido. Continua amanhã.`); continue; }
         const loteAlvo = cfg.tempoAuto ? (c.loteAlvo ||= sorteio(TEMPO_AUTO.loteMin, TEMPO_AUTO.loteMax)) : cfg.lote;
         if (loteAlvo > 0 && (c.noLote || 0) >= loteAlvo) {
@@ -1076,8 +1076,6 @@ window.IS.Disparo = (() => {
       lote: n(c.lote, 0, 500, CFG_PADRAO.lote),
       pausaLote: n(c.pausaLote, 1, 600, CFG_PADRAO.pausaLote),
       limiteDia: n(c.limiteDia, 1, 1000, CFG_PADRAO.limiteDia),
-      horaIni: /^\d{2}:\d{2}$/.test(c.horaIni) ? c.horaIni : CFG_PADRAO.horaIni,
-      horaFim: /^\d{2}:\d{2}$/.test(c.horaFim) ? c.horaFim : CFG_PADRAO.horaFim,
       evitarDias: n(c.evitarDias, 0, 90, CFG_PADRAO.evitarDias),
       autoVariar: c.autoVariar !== false,
       maxPessoas: n(c.maxPessoas, 0, 100000, 0),
@@ -1356,15 +1354,15 @@ window.IS.Disparo = (() => {
       </div>
 
       <div class="dsp-sec">
-        <div class="dsp-tit"><span class="dsp-num">3</span> Anexos <span class="dsp-mini" style="font-weight:400">(opcional · vão depois da mensagem)</span></div>
+        <div class="dsp-tit"><span class="dsp-num">3</span> Anexos <span class="dsp-mini" style="font-weight:400">(opcional · a imagem leva a mensagem como legenda)</span></div>
         ${st.anexos.map(a => `<div class="dsp-anexo" style="flex-direction:column;align-items:stretch;gap:6px">
           <div style="display:flex;align-items:center;gap:6px"><span style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${(a.type || '').startsWith('image/') ? '🖼️' : (a.type || '').includes('pdf') ? '📄' : '📎'} ${esc(a.name)}</span>
           <button type="button" class="dsp-btn dsp-sec2" data-tirar-anexo="${esc(a.id)}" title="Tirar">✕</button></div>
           <textarea rows="2" data-legenda-texto="${esc(a.id)}" placeholder="Legenda deste anexo (opcional). Ex.: {Segue|Te mando} o book, {{nome}}!">${esc(a.legendaTexto || '')}</textarea>
-          ${String(a.legendaTexto || '').trim() ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="dsp-btn dsp-sec2" data-gerar-spin-legenda="${esc(a.id)}">✨ Gerar variações</button><span class="dsp-mini">${(() => { const n = combinacoes(cfg.autoVariar !== false ? gerarSpintax(a.legendaTexto) : a.legendaTexto); return n > 1 ? `${n.toLocaleString('pt-BR')} combinações` : 'sem variação'; })()}</span></div>` : ''}
-          ${(a.type || '').startsWith('image/') && !String(a.legendaTexto || '').trim() ? `<label class="dsp-mini" style="display:flex;align-items:center;gap:4px"><input type="checkbox" data-legenda="${esc(a.id)}" ${a.legenda ? 'checked' : ''} style="width:auto"> ou usar o texto da mensagem como legenda</label>` : ''}
+          ${String(a.legendaTexto || '').trim() ? `<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="dsp-btn dsp-sec2" data-gerar-spin-legenda="${esc(a.id)}">✨ Gerar variações</button><span class="dsp-ok" style="margin:0">✓ Spintax ativo na legenda: ${combinacoes(gerarSpintax(a.legendaTexto)).toLocaleString('pt-BR')} combinações, mais pontuação</span></div>${(() => { const p = problemasSpintax(a.legendaTexto); return p ? `<div class="dsp-alerta">⚠️ Spintax com erro na legenda: ${esc(p)}. Corrija antes de enviar.</div>` : ''; })()}` : ''}
+          ${(a.type || '').startsWith('image/') && !String(a.legendaTexto || '').trim() ? `<label class="dsp-mini" style="display:flex;align-items:center;gap:4px"><input type="checkbox" data-legenda="${esc(a.id)}" ${a.semLegenda ? '' : 'checked'} style="width:auto"> ou usar o texto da mensagem como legenda da imagem (a mensagem vai junto, na própria imagem)</label>` : ''}
         </div>`).join('')}
-        ${st.anexos.length ? '<div class="dsp-mini">A legenda aceita {{nome}}, {{saudacao}} e variações {a|b}, e também varia sozinha em cada envio.</div>' : ''}
+        ${st.anexos.length ? '<div class="dsp-mini">Spintax sempre ativo nas legendas: aceita {{nome}}, {{saudacao}} e variações {a|b}, e cada envio sai com a legenda diferente (sinônimos e pontuação sorteados).</div>' : ''}
         <button type="button" class="dsp-btn dsp-sec2" data-anexar>📎 Anexar PDF ou imagem</button>
       </div>
 
@@ -1397,8 +1395,6 @@ window.IS.Disparo = (() => {
           ${auto ? '' : `<label>Pausar a cada (envios, 0 = sem pausa)<input type="number" min="0" data-cfg="lote" value="${cfg.lote}"></label>
           <label>Pausa de (minutos)<input type="number" min="1" data-cfg="pausaLote" value="${cfg.pausaLote}"></label>`}
           <label>Limite por dia<input type="number" min="1" data-cfg="limiteDia" value="${cfg.limiteDia}"></label>
-          <label>Enviar a partir de<input type="time" data-cfg="horaIni" value="${esc(cfg.horaIni)}"></label>
-          <label>Até<input type="time" data-cfg="horaFim" value="${esc(cfg.horaFim)}"></label>
         </div>
 
         ${st.contatos.length ? `<div class="dsp-mini">Tempo estimado: <b>${mmss((tempoMedio + pausas) * 1000)}</b> para ${qtd} contato(s)${qtd > cfg.limiteDia ? `, em ${Math.ceil(qtd / cfg.limiteDia)} dias (limite de ${cfg.limiteDia}/dia)` : ''}.</div>` : ''}
@@ -1633,8 +1629,10 @@ window.IS.Disparo = (() => {
     }
     if (el.dataset.legenda) {
       const a = st.anexos.find(x => x.id === el.dataset.legenda);
-      if (a) a.legenda = el.checked;
-      return;
+      if (a) { a.semLegenda = !el.checked; delete a.legenda; }
+      st.previa = '';
+      chrome.storage.local.set({ [CHAVE_ANEXOS]: st.anexos }).catch(() => {});
+      return redesenhar();
     }
     if (el.dataset.legendaTexto) chrome.storage.local.set({ [CHAVE_ANEXOS]: st.anexos }).catch(() => {});
     if (el.dataset.cfg || el.dataset.cfgMin || el.id === 'dsp-msg' || el.dataset.legendaTexto) redesenhar(); // atualiza avisos e estimativa ao sair do campo
@@ -1708,7 +1706,7 @@ window.IS.Disparo = (() => {
       const um = ex => {
         const texto = st.mensagem.trim() ? montarTexto(st.mensagem, ex, auto, true).replace(/^\s*===\s*$/gm, '— — —') : '';
         const anexos = st.anexos.map(x => {
-          const leg = String(x.legendaTexto || '').trim() ? montarTexto(x.legendaTexto, ex, auto, true) : x.legenda && (x.type || '').startsWith('image/') ? '(texto da mensagem acima)' : '';
+          const leg = String(x.legendaTexto || '').trim() ? montarTexto(x.legendaTexto, ex, true, true) : !x.semLegenda && (x.type || '').startsWith('image/') ? '(o texto da mensagem acima vai como legenda desta imagem)' : '';
           return `📎 ${x.name}${leg ? `\n   Legenda: ${leg}` : ''}`;
         });
         return [texto, ...anexos].filter(Boolean).join('\n');
