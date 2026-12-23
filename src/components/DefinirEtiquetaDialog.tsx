@@ -1,7 +1,9 @@
 // Fim da esteira (Lista fria): o Estevão decide o que fazer com o lead — 1 ou vários de uma vez.
-//  • Etiqueta de etapa (20/50/70/Nutrição/Lead/Perdido): muda a etapa/tags no Inmovya e a etiqueta no WhatsApp.
-//  • Outra etiqueta do WhatsApp (ex.: de projeto): põe a etiqueta no WhatsApp, vira tag no Inmovya e sai da Lista fria.
-//  • Excluir: apaga do Inmovya e tira as etiquetas de etapa do WhatsApp (a conversa fica).
+// Regra: ao decidir, o lead fica SÓ com a etiqueta escolhida — todas as outras saem no WhatsApp
+// e as tags que são etiquetas do WhatsApp (projeto, disparo, nutrição…) saem no Inmovya.
+//  • Etiqueta de etapa (20/50/70/Nutrição/Lead/Perdido): muda a etapa no Inmovya e a etiqueta no WhatsApp.
+//  • Outra etiqueta do WhatsApp (ex.: de projeto): só ela no WhatsApp, vira a tag no Inmovya e sai da Lista fria.
+//  • Excluir: apaga do Inmovya e tira todas as etiquetas do WhatsApp (a conversa fica).
 import { useEffect, useState } from "react";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Button } from "@/components/ui/button";
@@ -70,6 +72,7 @@ export function DefinirEtiquetaDialog({
   const [progresso, setProgresso] = useState("");
   const [confirmarExcluir, setConfirmarExcluir] = useState(false);
   const [outras, setOutras] = useState<string[] | null>(null); // etiquetas do WhatsApp fora das de etapa
+  const [todasWA, setTodasWA] = useState<string[] | null>(null); // todas as etiquetas do WhatsApp (para tirar as outras)
   const [busca, setBusca] = useState("");
 
   useEffect(() => {
@@ -83,6 +86,7 @@ export function DefinirEtiquetaDialog({
       if (!(await checarExtensao(1500)) || !extensaoAtualizada("1.43.0")) return vivo && setOutras([]);
       const nomes = await pedirScale({ modo: "nomes_etiquetas" }, 8000);
       const etapa = new Set(ETIQUETAS_DE_ETAPA.map(norm));
+      if (vivo && Array.isArray(nomes)) setTodasWA(Array.from(new Set(nomes.map(String))));
       if (vivo) setOutras(Array.isArray(nomes) ? Array.from(new Set(nomes.map(String))).filter((n) => !etapa.has(norm(n))).sort((a, b) => a.localeCompare(b, "pt-BR")) : []);
     })();
     return () => {
@@ -91,6 +95,28 @@ export function DefinirEtiquetaDialog({
   }, [aberto]);
 
   const comExtensao = async () => (await checarExtensao(1500)) && extensaoAtualizada("1.43.0");
+
+  // todas as etiquetas do WhatsApp (lê agora se ainda não leu); sem o WhatsApp, só as de etapa
+  const etiquetasDoWhatsApp = async (): Promise<string[]> => {
+    if (todasWA?.length) return todasWA;
+    const nomes = await pedirScale({ modo: "nomes_etiquetas" }, 8000);
+    const lista = Array.isArray(nomes) ? Array.from(new Set(nomes.map(String))) : [];
+    if (lista.length) setTodasWA(lista);
+    return Array.from(new Set([...lista, ...ETIQUETAS_DE_ETAPA]));
+  };
+  // tags do Inmovya que NÃO são etiquetas do WhatsApp (ex.: "roleta") ficam; as que são etiquetas saem
+  const tagsQueFicam = (tags: string[] | null | undefined, todas: string[]) => {
+    const sao = new Set([...todas, ...ETIQUETAS_DE_ETAPA, "disparo", "nutrição", "nutricao"].map(norm));
+    return (tags || []).filter((t) => !sao.has(norm(t)));
+  };
+  // no WhatsApp: tira todas as etiquetas menos a escolhida
+  const soEssaNoWhatsApp = (telefone: string, escolhida: string, todas: string[]) =>
+    pedirScale({
+      modo: "etiquetar",
+      telefone,
+      adicionar: escolhida ? [escolhida] : [],
+      remover: todas.filter((x) => norm(x) !== norm(escolhida)),
+    });
 
   // aplica em cada lead, um por vez; devolve quantos deram certo e quantos ficaram sem a etiqueta no WhatsApp
   const emCada = async (rotulo: string, fazer: (l: LeadMini, temScale: boolean) => Promise<boolean | "semWA">) => {
@@ -126,40 +152,40 @@ export function DefinirEtiquetaDialog({
   };
 
   const escolherEtapa = async (op: Opcao) => {
+    const todas = await etiquetasDoWhatsApp();
     const r = await emCada(op.titulo, async (l, temScale) => {
-      const tirar = new Set(op.tirarTags.map(norm));
-      const atuais = (l.tags || []).filter((t) => !tirar.has(norm(t)));
-      const tags = Array.from(new Set([...atuais, ...op.porTags.filter((t) => !atuais.some((a) => norm(a) === norm(t)))]));
+      const tags = Array.from(new Set([...tagsQueFicam(l.tags, todas), ...op.porTags]));
       const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: op.status, tags } as any).eq("id", l.id);
       if (error) throw error;
       await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → ${op.titulo}`, description: "Decisão do Estevão ao terminar a esteira.", author: "Inmovya" } as any);
       if (!temScale || !l.telefone) return "semWA";
-      const w = await pedirScale({ modo: "etiquetar", telefone: l.telefone, adicionar: op.etiqueta ? [op.etiqueta] : [], remover: ETIQUETAS_DE_ETAPA.filter((x) => x !== op.etiqueta) });
+      const w = await soEssaNoWhatsApp(l.telefone, op.etiqueta, todas);
       return w?.ok ? true : "semWA";
     });
     avisar(op.etiqueta ? `etiqueta ${op.titulo}` : "Perdido", r);
   };
 
   const escolherOutra = async (nome: string) => {
+    const todas = await etiquetasDoWhatsApp();
     const r = await emCada(nome, async (l, temScale) => {
-      const tirar = new Set(["disparo", "nutrição", "nutricao"].map(norm));
-      const tags = Array.from(new Set([...(l.tags || []).filter((t) => !tirar.has(norm(t))), nome]));
+      const tags = Array.from(new Set([...tagsQueFicam(l.tags, todas), nome]));
       // sai da Lista fria: fica sem etapa, só com a etiqueta escolhida (que vira tag)
       const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: "Nenhuma", tags } as any).eq("id", l.id);
       if (error) throw error;
       await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → etiqueta ${nome}`, description: "Decisão do Estevão ao terminar a esteira.", author: "Inmovya" } as any);
       if (!temScale || !l.telefone) return "semWA";
-      const w = await pedirScale({ modo: "etiquetar", telefone: l.telefone, adicionar: [nome], remover: ETIQUETAS_DE_ETAPA });
+      const w = await soEssaNoWhatsApp(l.telefone, nome, todas);
       return w?.ok ? true : "semWA";
     });
     avisar(`etiqueta ${nome}`, r);
   };
 
   const excluir = async () => {
+    const todas = await etiquetasDoWhatsApp();
     const r = await emCada("excluir", async (l, temScale) => {
       let semWA = !temScale || !l.telefone;
       if (!semWA) {
-        const w = await pedirScale({ modo: "etiquetar", telefone: l.telefone, adicionar: [], remover: ETIQUETAS_DE_ETAPA });
+        const w = await soEssaNoWhatsApp(l.telefone!, "", todas);
         semWA = !w?.ok;
       }
       await apagarDoInmovya(l.id);
@@ -179,7 +205,7 @@ export function DefinirEtiquetaDialog({
             <div className="min-w-0">
               <DialogTitle className="truncate">{varios ? `${alvo.length} leads` : alvo[0]?.nome}</DialogTitle>
               <DialogDescription>
-                {alvo.some((l) => l.naEsteira) ? "Está no fim da esteira (sai dela ao decidir)." : "Terminou a esteira."} O que fazer com {varios ? "eles" : "ele"}?
+                {alvo.some((l) => l.naEsteira) ? "Está no fim da esteira (sai dela ao decidir)." : "Terminou a esteira."} O que fazer com {varios ? "eles" : "ele"}? Fica só a etiqueta que você escolher: as outras saem do WhatsApp e do Inmovya.
               </DialogDescription>
             </div>
           </div>
@@ -225,7 +251,7 @@ export function DefinirEtiquetaDialog({
                 ))}
                 {!outrasFiltradas.length && <span className="text-xs text-muted-foreground">Nenhuma etiqueta com esse nome.</span>}
               </div>
-              <p className="text-[11px] text-muted-foreground">Põe a etiqueta no WhatsApp (tirando a de etapa), vira tag no Inmovya e o lead sai da Lista fria.</p>
+              <p className="text-[11px] text-muted-foreground">Fica só essa etiqueta no WhatsApp (as outras saem), vira a tag no Inmovya e o lead sai da Lista fria.</p>
             </>
           )}
         </section>
@@ -238,7 +264,7 @@ export function DefinirEtiquetaDialog({
           ) : (
             <div className="rounded-lg border border-red-300 bg-red-50 p-3 space-y-2 dark:bg-red-950/40 dark:border-red-800">
               <p className="text-sm">
-                Apaga {varios ? `os ${alvo.length} leads` : <b>{alvo[0]?.nome}</b>} do Inmovya (com o histórico) e tira as etiquetas de etapa no WhatsApp. A conversa no WhatsApp fica. <b>Não dá para desfazer.</b>
+                Apaga {varios ? `os ${alvo.length} leads` : <b>{alvo[0]?.nome}</b>} do Inmovya (com o histórico) e tira todas as etiquetas dele no WhatsApp. A conversa no WhatsApp fica. <b>Não dá para desfazer.</b>
               </p>
               <div className="flex gap-2">
                 <Button size="sm" className="bg-red-600 hover:bg-red-700 text-white gap-1" disabled={!!salvando} onClick={excluir}>
