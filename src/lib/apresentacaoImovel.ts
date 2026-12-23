@@ -64,7 +64,7 @@ export function opcoesPadrao(a: Anuncio, cliente = "", objetivo: Opcoes["objetiv
     cliente,
     objetivo,
     abertura: textoAbertura(a, cliente, objetivo),
-    fotosEscolhidas: a.fotos.slice(0, 9).map((f) => f.url),
+    fotosEscolhidas: fotosVariadas(a),
     aluguel,
     aluguelEstimado: !a.aluguel,
     taxaAdm: 10,
@@ -78,6 +78,21 @@ export function opcoesPadrao(a: Anuncio, cliente = "", objetivo: Opcoes["objetiv
     ...CORRETOR_PADRAO,
     ...salvo,
   };
+}
+
+/** Escolhe até 9 fotos variadas: a capa (1ª do anúncio) e depois uma de cada cômodo, completando com as demais. */
+export function fotosVariadas(a: Anuncio, max = 9) {
+  const escolhidas: string[] = [];
+  const vistos = new Set<string>();
+  for (const f of a.fotos) {
+    const k = (f.legenda || "").trim().toLowerCase() || f.url;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    escolhidas.push(f.url);
+    if (escolhidas.length >= max) return escolhidas;
+  }
+  for (const f of a.fotos) if (escolhidas.length < max && !escolhidas.includes(f.url)) escolhidas.push(f.url);
+  return escolhidas;
 }
 
 const CHAVE_CORRETOR = "inmovya.apresentacao.corretor";
@@ -100,12 +115,12 @@ const primeiroNome = (n: string) => String(n || "").trim().split(/\s+/)[0] || ""
 
 export function textoAbertura(a: Anuncio, cliente: string, objetivo: Opcoes["objetivo"]) {
   const nome = primeiroNome(cliente);
-  const oi = nome ? `${nome}, ` : "";
+  const oi = nome ? `${nome}, s` : "S";
   const onde = a.bairro ? ` em ${a.bairro}` : "";
   const metro = a.pertoMetro ? ", perto do metrô" : "";
   return objetivo === "moradia"
-    ? `${oi}separei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} pensando no que você me contou para a sua moradia. Aqui estão as fotos, os custos do mês e como fica a compra com financiamento.`
-    : `${oi}separei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei a conta do aluguel, da rentabilidade e de como fica a compra financiada.`;
+    ? `${oi}eparei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} pensando no que você me contou para a sua moradia. Aqui estão as fotos, os custos do mês e como fica a compra com financiamento.`
+    : `${oi}eparei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei a conta do aluguel, da rentabilidade e de como fica a compra financiada.`;
 }
 
 export async function lerAnuncio(link: string): Promise<Anuncio> {

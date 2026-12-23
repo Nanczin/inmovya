@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Check, FileDown, Link2, Loader2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { abrirPdf, calcular, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { abrirPdf, calcular, fotosVariadas, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const db = supabase as any;
 type Salva = { id: string; link: string; titulo: string | null; lead_id: string | null; dados: Anuncio; opcoes: Opcoes; updated_at: string };
@@ -278,8 +278,8 @@ export function ApresentacaoImovelModule() {
             <div className="flex flex-wrap items-baseline justify-between gap-2">
               <h2 className="font-semibold">Fotos <span className="text-xs font-normal text-muted-foreground">({o.fotosEscolhidas.length} de 9 · clique para escolher · ⭐ vira a capa)</span></h2>
               <div className="flex gap-2 text-xs">
-                <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: a.fotos.slice(0, 9).map((f) => f.url) })}>
-                  as 9 primeiras
+                <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: fotosVariadas(a) })}>
+                  escolher variadas
                 </button>
                 <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: [] })}>
                   nenhuma
