@@ -13,6 +13,7 @@ import { brl0 } from "@/lib/fluxoObra";
 import { abrirPdf, calcular, fotosVariadas, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const db = supabase as any;
+const MAX_FOTOS = 30;
 type Salva = { id: string; link: string; titulo: string | null; lead_id: string | null; dados: Anuncio; opcoes: Opcoes; updated_at: string };
 
 const numOuNulo = (s: string) => {
@@ -101,7 +102,7 @@ export function ApresentacaoImovelModule() {
   const alternarFoto = (url: string) => {
     if (!o) return;
     const tem = o.fotosEscolhidas.includes(url);
-    if (!tem && o.fotosEscolhidas.length >= 9) return toast.info("Até 9 fotos: a capa + 8 na página de fotos.");
+    if (!tem && o.fotosEscolhidas.length >= MAX_FOTOS) return toast.info(`Até ${MAX_FOTOS} fotos.`);
     mudarO({ fotosEscolhidas: tem ? o.fotosEscolhidas.filter((u) => u !== url) : [...o.fotosEscolhidas, url] });
   };
   const virarCapa = (url: string) => o && mudarO({ fotosEscolhidas: [url, ...o.fotosEscolhidas.filter((u) => u !== url)] });
@@ -263,7 +264,7 @@ export function ApresentacaoImovelModule() {
                   <Input value={o.corretorFone} onChange={(e) => mudarO({ corretorFone: e.target.value })} className="h-9" />
                 </label>
                 <label className="block text-xs">
-                  <span className="text-muted-foreground">Imobiliária</span>
+                  <span className="text-muted-foreground">Imobiliária (opcional)</span>
                   <Input value={o.corretorEmpresa} onChange={(e) => mudarO({ corretorEmpresa: e.target.value })} className="h-9" />
                 </label>
                 <label className="block text-xs">
@@ -276,10 +277,13 @@ export function ApresentacaoImovelModule() {
 
           <div className="rounded-xl border p-4 space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
-              <h2 className="font-semibold">Fotos <span className="text-xs font-normal text-muted-foreground">({o.fotosEscolhidas.length} de 9 · clique para escolher · ⭐ vira a capa)</span></h2>
+              <h2 className="font-semibold">Fotos <span className="text-xs font-normal text-muted-foreground">({o.fotosEscolhidas.length} escolhidas · até {MAX_FOTOS} · clique para pôr ou tirar · ⭐ vira a capa)</span></h2>
               <div className="flex gap-2 text-xs">
                 <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: fotosVariadas(a) })}>
                   escolher variadas
+                </button>
+                <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: a.fotos.slice(0, MAX_FOTOS).map((f) => f.url) })}>
+                  todas
                 </button>
                 <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: [] })}>
                   nenhuma
