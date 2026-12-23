@@ -1,0 +1,380 @@
+// Apresentação de imóvel: cola o link do anúncio (QuintoAndar ou outro portal), o Inmovya lê os dados,
+// você ajusta e escolhe as fotos, e sai um PDF personalizado para o cliente (sem link do anúncio e sem rua).
+import { useEffect, useMemo, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { useLeads } from "@/context/LeadsContext";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { toast } from "sonner";
+import { Check, FileDown, Link2, Loader2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
+import { brl0 } from "@/lib/fluxoObra";
+import { abrirPdf, calcular, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+
+const db = supabase as any;
+type Salva = { id: string; link: string; titulo: string | null; lead_id: string | null; dados: Anuncio; opcoes: Opcoes; updated_at: string };
+
+const numOuNulo = (s: string) => {
+  const t = s.replace(/\./g, "").replace(",", ".").replace(/[^\d.]/g, "");
+  return t === "" ? null : Number(t);
+};
+const fmt = (v: number | null | undefined) => (v == null ? "" : Number(v).toLocaleString("pt-BR"));
+
+function CampoNum({ rotulo, valor, onChange, sufixo }: { rotulo: string; valor: number | null; onChange: (v: number | null) => void; sufixo?: string }) {
+  const [txt, setTxt] = useState(fmt(valor));
+  useEffect(() => setTxt(fmt(valor)), [valor]);
+  return (
+    <label className="block text-xs">
+      <span className="text-muted-foreground">{rotulo}</span>
+      <div className="relative">
+        <Input
+          inputMode="decimal"
+          value={txt}
+          onChange={(e) => {
+            setTxt(e.target.value);
+            onChange(numOuNulo(e.target.value));
+          }}
+          onBlur={() => setTxt(fmt(valor))}
+          className="h-9 pr-10"
+        />
+        {sufixo && <span className="absolute right-2 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{sufixo}</span>}
+      </div>
+    </label>
+  );
+}
+
+export function ApresentacaoImovelModule() {
+  const { leads } = useLeads();
+  const [link, setLink] = useState("");
+  const [lendo, setLendo] = useState(false);
+  const [a, setA] = useState<Anuncio | null>(null);
+  const [o, setO] = useState<Opcoes | null>(null);
+  const [leadId, setLeadId] = useState<string | null>(null);
+  const [buscaLead, setBuscaLead] = useState("");
+  const [salvaId, setSalvaId] = useState<string | null>(null);
+  const [salvas, setSalvas] = useState<Salva[]>([]);
+
+  const carregarSalvas = async () => {
+    const { data } = await db.from("apresentacoes_imovel").select("*").order("updated_at", { ascending: false }).limit(20);
+    setSalvas((data as Salva[]) || []);
+  };
+  useEffect(() => {
+    carregarSalvas();
+  }, []);
+
+  const lead = useMemo(() => leads.find((l) => l.id === leadId) || null, [leads, leadId]);
+  const sugestoesLead = useMemo(() => {
+    const b = buscaLead.trim().toLowerCase();
+    if (b.length < 2) return [];
+    const dig = b.replace(/\D/g, "");
+    return leads.filter((l) => l.nome?.toLowerCase().includes(b) || (dig.length >= 4 && String(l.telefone || "").replace(/\D/g, "").includes(dig))).slice(0, 6);
+  }, [leads, buscaLead]);
+
+  const ler = async () => {
+    if (!/^https?:\/\//i.test(link.trim())) return toast.error("Cole o link completo do anúncio (começa com https://).");
+    setLendo(true);
+    try {
+      const dados = await lerAnuncio(link.trim());
+      setA(dados);
+      setO(opcoesPadrao(dados, lead?.nome || "", "investimento"));
+      setSalvaId(null);
+      toast.success(`Li o anúncio: ${dados.titulo || "imóvel"} · ${dados.fotos.length} fotos`);
+      dados.avisos.forEach((x) => toast.info(x));
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui ler o anúncio.");
+    } finally {
+      setLendo(false);
+    }
+  };
+
+  const mudarA = (p: Partial<Anuncio>) => setA((x) => (x ? { ...x, ...p } : x));
+  const mudarO = (p: Partial<Opcoes>) => setO((x) => (x ? { ...x, ...p } : x));
+
+  const escolherLead = (id: string | null) => {
+    setLeadId(id);
+    setBuscaLead("");
+    const nome = leads.find((l) => l.id === id)?.nome || "";
+    if (a && o) mudarO({ cliente: nome, abertura: textoAbertura(a, nome, o.objetivo) });
+  };
+
+  const alternarFoto = (url: string) => {
+    if (!o) return;
+    const tem = o.fotosEscolhidas.includes(url);
+    if (!tem && o.fotosEscolhidas.length >= 9) return toast.info("Até 9 fotos: a capa + 8 na página de fotos.");
+    mudarO({ fotosEscolhidas: tem ? o.fotosEscolhidas.filter((u) => u !== url) : [...o.fotosEscolhidas, url] });
+  };
+  const virarCapa = (url: string) => o && mudarO({ fotosEscolhidas: [url, ...o.fotosEscolhidas.filter((u) => u !== url)] });
+
+  const salvar = async () => {
+    if (!a || !o) return null;
+    salvarCorretor(o);
+    const linha = { link: link.trim(), lead_id: leadId, titulo: a.titulo, dados: a, opcoes: o, updated_at: new Date().toISOString() };
+    const r = salvaId ? await db.from("apresentacoes_imovel").update(linha).eq("id", salvaId).select("id").single() : await db.from("apresentacoes_imovel").insert(linha).select("id").single();
+    if (r.error) {
+      toast.error("Não consegui salvar: " + r.error.message);
+      return null;
+    }
+    setSalvaId(r.data.id);
+    carregarSalvas();
+    if (leadId)
+      await db.from("lead_timeline").insert({ lead_id: leadId, type: "note", title: "Apresentação de imóvel gerada", description: `${a.titulo || "Imóvel"}${a.preco ? ` · ${brl0(a.preco)}` : ""}`, author: "Inmovya" });
+    return r.data.id;
+  };
+
+  const gerarPdf = async () => {
+    if (!a || !o) return;
+    if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
+    // abre a janela já no clique (o navegador bloqueia se demorar) e salva em seguida
+    if (!abrirPdf(a, o)) return toast.error("O navegador bloqueou a janela. Libere pop-ups para o Inmovya.");
+    toast.success("Na janela que abriu, escolha “Salvar como PDF” e salve.");
+    salvar();
+  };
+
+  const abrirSalva = (s: Salva) => {
+    setLink(s.link);
+    setA(s.dados);
+    setO({ ...opcoesPadrao(s.dados), ...s.opcoes });
+    setLeadId(s.lead_id);
+    setSalvaId(s.id);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+  const apagarSalva = async (id: string) => {
+    await db.from("apresentacoes_imovel").delete().eq("id", id);
+    if (salvaId === id) setSalvaId(null);
+    carregarSalvas();
+  };
+
+  const c = a && o ? calcular(a, o) : null;
+
+  return (
+    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-5">
+      <div>
+        <h1 className="text-xl font-bold">Apresentação de imóvel</h1>
+        <p className="text-sm text-muted-foreground">Cole o link do anúncio (QuintoAndar ou outro portal). O Inmovya monta um PDF personalizado para o cliente — sem o link do anúncio e sem a rua.</p>
+      </div>
+
+      <div className="rounded-xl border p-4 space-y-3">
+        <div className="flex flex-col sm:flex-row gap-2">
+          <div className="relative flex-1">
+            <Link2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <Input value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ler()} placeholder="https://www.quintoandar.com.br/imovel/…" className="pl-9" />
+          </div>
+          <Button onClick={ler} disabled={lendo || !link.trim()} className="gap-2">
+            {lendo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Ler anúncio
+          </Button>
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-sm">
+          <span className="text-muted-foreground">Para o cliente:</span>
+          {lead ? (
+            <span className="inline-flex items-center gap-1 rounded-full bg-amber-400/20 px-3 py-1">
+              {lead.nome}
+              <button type="button" aria-label="Tirar cliente" onClick={() => escolherLead(null)}>
+                <X className="w-3.5 h-3.5" />
+              </button>
+            </span>
+          ) : (
+            <div className="relative">
+              <Input value={buscaLead} onChange={(e) => setBuscaLead(e.target.value)} placeholder="Buscar lead (nome ou telefone)…" className="h-8 w-64" />
+              {sugestoesLead.length > 0 && (
+                <div className="absolute z-20 mt-1 w-72 rounded-lg border bg-popover shadow-lg">
+                  {sugestoesLead.map((l) => (
+                    <button key={l.id} type="button" className="block w-full text-left px-3 py-2 text-sm hover:bg-muted" onClick={() => escolherLead(l.id)}>
+                      {l.nome} <span className="text-xs text-muted-foreground">· {l.status || "sem etapa"}</span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+          <span className="text-xs text-muted-foreground">(opcional — o nome vai na capa e a apresentação fica no histórico do lead)</span>
+        </div>
+      </div>
+
+      {a && o && c && (
+        <>
+          <div className="grid lg:grid-cols-2 gap-5">
+            <div className="rounded-xl border p-4 space-y-3">
+              <h2 className="font-semibold">Dados do imóvel <span className="text-xs font-normal text-muted-foreground">(lidos do anúncio — corrija se precisar)</span></h2>
+              <label className="block text-xs">
+                <span className="text-muted-foreground">Título</span>
+                <Input value={a.titulo} onChange={(e) => mudarA({ titulo: e.target.value })} className="h-9" />
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Bairro</span>
+                  <Input value={a.bairro} onChange={(e) => mudarA({ bairro: e.target.value })} className="h-9" />
+                </label>
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Cidade</span>
+                  <Input value={a.cidade} onChange={(e) => mudarA({ cidade: e.target.value })} className="h-9" />
+                </label>
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Andar</span>
+                  <Input value={a.andar} onChange={(e) => mudarA({ andar: e.target.value })} className="h-9" />
+                </label>
+                <CampoNum rotulo="Área" sufixo="m²" valor={a.area} onChange={(v) => mudarA({ area: v })} />
+                <CampoNum rotulo="Quartos" valor={a.quartos} onChange={(v) => mudarA({ quartos: v })} />
+                <CampoNum rotulo="Suítes" valor={a.suites} onChange={(v) => mudarA({ suites: v })} />
+                <CampoNum rotulo="Banheiros" valor={a.banheiros} onChange={(v) => mudarA({ banheiros: v })} />
+                <CampoNum rotulo="Vagas" valor={a.vagas} onChange={(v) => mudarA({ vagas: v })} />
+                <CampoNum rotulo="Preço" sufixo="R$" valor={a.preco} onChange={(v) => mudarA({ preco: v })} />
+                <CampoNum rotulo="Condomínio/mês" sufixo="R$" valor={a.condominio} onChange={(v) => mudarA({ condominio: v })} />
+                <CampoNum rotulo="IPTU/mês" sufixo="R$" valor={a.iptu} onChange={(v) => mudarA({ iptu: v })} />
+              </div>
+              <label className="block text-xs">
+                <span className="text-muted-foreground">Descrição (a rua já foi tirada)</span>
+                <Textarea value={a.descricao} onChange={(e) => mudarA({ descricao: e.target.value })} rows={3} />
+              </label>
+              <p className="text-xs text-muted-foreground">
+                {a.comodidades.length} itens do apartamento · {a.lazer.length} do condomínio · {a.perto.length} lugares perto{a.pertoMetro ? " · perto do metrô" : ""}
+              </p>
+            </div>
+
+            <div className="rounded-xl border p-4 space-y-3">
+              <h2 className="font-semibold">Personalização</h2>
+              <div className="flex gap-2">
+                {(["investimento", "moradia"] as const).map((x) => (
+                  <Button key={x} size="sm" variant={o.objetivo === x ? "default" : "outline"} onClick={() => mudarO({ objetivo: x, abertura: textoAbertura(a, o.cliente, x) })}>
+                    {x === "investimento" ? "Investidor" : "Moradia"}
+                  </Button>
+                ))}
+              </div>
+              <label className="block text-xs">
+                <span className="text-muted-foreground">Nome na capa (“Preparado para…”)</span>
+                <Input value={o.cliente} onChange={(e) => mudarO({ cliente: e.target.value })} className="h-9" />
+              </label>
+              <label className="block text-xs">
+                <span className="text-muted-foreground flex items-center justify-between">
+                  Texto de abertura
+                  <button type="button" className="inline-flex items-center gap-1 hover:underline" onClick={() => mudarO({ abertura: textoAbertura(a, o.cliente, o.objetivo) })}>
+                    <RotateCcw className="w-3 h-3" /> refazer
+                  </button>
+                </span>
+                <Textarea value={o.abertura} onChange={(e) => mudarO({ abertura: e.target.value })} rows={4} />
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Seu nome</span>
+                  <Input value={o.corretorNome} onChange={(e) => mudarO({ corretorNome: e.target.value })} className="h-9" />
+                </label>
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Telefone</span>
+                  <Input value={o.corretorFone} onChange={(e) => mudarO({ corretorFone: e.target.value })} className="h-9" />
+                </label>
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Imobiliária</span>
+                  <Input value={o.corretorEmpresa} onChange={(e) => mudarO({ corretorEmpresa: e.target.value })} className="h-9" />
+                </label>
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">CRECI (opcional)</span>
+                  <Input value={o.corretorCreci} onChange={(e) => mudarO({ corretorCreci: e.target.value })} className="h-9" />
+                </label>
+              </div>
+            </div>
+          </div>
+
+          <div className="rounded-xl border p-4 space-y-3">
+            <div className="flex flex-wrap items-baseline justify-between gap-2">
+              <h2 className="font-semibold">Fotos <span className="text-xs font-normal text-muted-foreground">({o.fotosEscolhidas.length} de 9 · clique para escolher · ⭐ vira a capa)</span></h2>
+              <div className="flex gap-2 text-xs">
+                <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: a.fotos.slice(0, 9).map((f) => f.url) })}>
+                  as 9 primeiras
+                </button>
+                <button type="button" className="hover:underline" onClick={() => mudarO({ fotosEscolhidas: [] })}>
+                  nenhuma
+                </button>
+              </div>
+            </div>
+            <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 gap-2">
+              {a.fotos.map((f) => {
+                const i = o.fotosEscolhidas.indexOf(f.url);
+                return (
+                  <div key={f.url} className={`relative rounded-lg overflow-hidden border-2 ${i >= 0 ? (i === 0 ? "border-amber-400" : "border-sky-500") : "border-transparent opacity-60"}`}>
+                    <button type="button" className="block w-full" onClick={() => alternarFoto(f.url)} aria-label={i >= 0 ? "Tirar foto" : "Escolher foto"}>
+                      <img src={f.url} alt={f.legenda || "Foto"} loading="lazy" className="w-full h-20 object-cover" />
+                    </button>
+                    {i >= 0 && <span className="absolute top-1 left-1 text-[10px] rounded bg-black/70 text-white px-1.5">{i === 0 ? "capa" : i}</span>}
+                    {i > 0 && (
+                      <button type="button" className="absolute top-1 right-1 rounded bg-black/70 p-0.5 text-amber-300" title="Usar como capa" onClick={() => virarCapa(f.url)}>
+                        <Star className="w-3 h-3" />
+                      </button>
+                    )}
+                    {f.legenda && <span className="absolute bottom-0 inset-x-0 text-[10px] bg-black/55 text-white px-1 truncate">{f.legenda}</span>}
+                  </div>
+                );
+              })}
+              {!a.fotos.length && <p className="col-span-full text-sm text-muted-foreground">O anúncio não trouxe fotos.</p>}
+            </div>
+          </div>
+
+          <div className="grid lg:grid-cols-2 gap-5">
+            <div className="rounded-xl border p-4 space-y-3">
+              <h2 className="font-semibold">Investimento</h2>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                <CampoNum rotulo={o.aluguelEstimado ? "Aluguel estimado/mês" : "Aluguel do anúncio/mês"} sufixo="R$" valor={o.aluguel} onChange={(v) => mudarO({ aluguel: v || 0, aluguelEstimado: a.aluguel ? v !== a.aluguel : true })} />
+                <CampoNum rotulo="Administração" sufixo="%" valor={o.taxaAdm} onChange={(v) => mudarO({ taxaAdm: v || 0 })} />
+                <CampoNum rotulo="Sua referência" sufixo="% a.m." valor={o.refMensal} onChange={(v) => mudarO({ refMensal: v || 0 })} />
+                <CampoNum rotulo="ITBI" sufixo="%" valor={o.itbiPct} onChange={(v) => mudarO({ itbiPct: v || 0 })} />
+                <CampoNum rotulo="Escritura + registro" sufixo="%" valor={o.cartorioPct} onChange={(v) => mudarO({ cartorioPct: v || 0 })} />
+                <CampoNum rotulo="Deixar pronto / reforma" sufixo="R$" valor={o.reforma} onChange={(v) => mudarO({ reforma: v || 0 })} />
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center text-sm">
+                <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Bruta</div><b>{c.investimento.brutoPct.toFixed(2).replace(".", ",")}% a.m.</b></div>
+                <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Líquida</div><b>{c.investimento.liquidoPct.toFixed(2).replace(".", ",")}% a.m.</b></div>
+                <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Total investido</div><b>{brl0(c.investimento.totalInvestido)}</b></div>
+              </div>
+              {o.aluguelEstimado && <p className="text-xs text-amber-600 dark:text-amber-400">O anúncio não trouxe aluguel: usei 0,45% do preço como estimativa. Ajuste com o aluguel da região.</p>}
+            </div>
+            <div className="rounded-xl border p-4 space-y-3">
+              <h2 className="font-semibold">Financiamento</h2>
+              <div className="grid grid-cols-3 gap-2">
+                <CampoNum rotulo="Entrada" sufixo="%" valor={o.entradaPct} onChange={(v) => mudarO({ entradaPct: v || 0 })} />
+                <CampoNum rotulo="Juros" sufixo="% a.a." valor={o.jurosAno} onChange={(v) => mudarO({ jurosAno: v || 0 })} />
+                <CampoNum rotulo="Prazo" sufixo="meses" valor={o.prazoMeses} onChange={(v) => mudarO({ prazoMeses: v || 1 })} />
+              </div>
+              <div className="grid grid-cols-3 gap-2 text-center text-sm">
+                <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Entrada</div><b>{brl0(c.financiamento.entrada)}</b></div>
+                <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">1ª SAC</div><b>{brl0(c.financiamento.sac1)}</b></div>
+                <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Price (fixa)</div><b>{brl0(c.financiamento.price)}</b></div>
+              </div>
+              <p className="text-xs text-muted-foreground">Renda mínima: {brl0(c.financiamento.rendaSac)} (SAC) · {brl0(c.financiamento.rendaPrice)} (Price)</p>
+            </div>
+          </div>
+
+          <div className="sticky bottom-3 z-10 flex flex-wrap items-center gap-3 rounded-xl border bg-background/95 backdrop-blur p-3 shadow-lg">
+            <Button onClick={gerarPdf} className="gap-2">
+              <FileDown className="w-4 h-4" /> Gerar PDF
+            </Button>
+            <Button variant="outline" onClick={async () => (await salvar()) && toast.success("Apresentação salva.")} className="gap-2">
+              <Check className="w-4 h-4" /> Salvar
+            </Button>
+            <span className="text-xs text-muted-foreground">O PDF não mostra o link do anúncio, o portal nem a rua. O endereço vai só no agendamento da visita.</span>
+          </div>
+        </>
+      )}
+
+      {salvas.length > 0 && (
+        <div className="rounded-xl border p-4">
+          <h2 className="font-semibold mb-2">Apresentações salvas</h2>
+          <ul className="divide-y">
+            {salvas.map((s) => (
+              <li key={s.id} className="flex items-center gap-3 py-2 text-sm">
+                {s.dados?.fotos?.[0] && <img src={s.opcoes?.fotosEscolhidas?.[0] || s.dados.fotos[0].url} alt="" className="w-14 h-10 object-cover rounded" />}
+                <button type="button" className="flex-1 text-left hover:underline min-w-0" onClick={() => abrirSalva(s)}>
+                  <span className="font-medium">{s.titulo || "Imóvel"}</span>
+                  <span className="text-muted-foreground">
+                    {s.opcoes?.cliente ? ` · ${s.opcoes.cliente}` : ""} · {new Date(s.updated_at).toLocaleDateString("pt-BR")}
+                  </span>
+                </button>
+                <button type="button" className="text-muted-foreground hover:text-red-600" aria-label="Apagar apresentação" onClick={() => apagarSalva(s.id)}>
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
+  );
+}

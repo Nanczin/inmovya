@@ -35,6 +35,7 @@ const FilaWhatsAppModule = lazy(() => import("@/components/FilaWhatsAppModule").
 const PilotoModule = lazy(() => import("@/components/PilotoModule").then((x) => ({ default: x.PilotoModule })));
 const OPlanoModule = lazy(() => import("@/components/OPlanoModule").then((x) => ({ default: x.OPlanoModule })));
 const HistoricoAcoesModule = lazy(() => import("@/components/HistoricoAcoesModule").then((x) => ({ default: x.HistoricoAcoesModule })));
+const ApresentacaoImovelModule = lazy(() => import("@/components/ApresentacaoImovelModule").then((x) => ({ default: x.ApresentacaoImovelModule })));
 const FluxoObraModule = lazy(() => import("@/components/FluxoObraModule").then((x) => ({ default: x.FluxoObraModule })));
 const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
 // Oferta Ativa: as listas (antigo Mailing) e as ligações numa tela só, em duas abas
@@ -238,6 +239,8 @@ const Index = () => {
         return <ArenaModule onIr={handleNavigation} />;
       case "fluxo":
         return <FluxoObraModule />;
+      case "apresentacao":
+        return <ApresentacaoImovelModule />;
       case "historico":
         return <HistoricoAcoesModule onIr={handleNavigation} />;
       case "settings":

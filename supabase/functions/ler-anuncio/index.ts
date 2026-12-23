@@ -1,0 +1,201 @@
+// ler-anuncio: lê um anúncio de imóvel (QuintoAndar e outros portais) pelo link e devolve os dados
+// organizados para a "Apresentação de imóvel" do Inmovya.
+// Regra do Estevão: a apresentação nunca mostra a rua nem o link do anúncio — por isso esta função
+// NÃO devolve rua, número, CEP nem coordenadas, e limpa a rua da descrição.
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-inmovya-origem",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
+
+type Anuncio = {
+  fonte: string;
+  titulo: string;
+  tipo: string;
+  bairro: string;
+  cidade: string;
+  uf: string;
+  area: number | null;
+  quartos: number | null;
+  suites: number | null;
+  banheiros: number | null;
+  vagas: number | null;
+  andar: string;
+  preco: number | null;
+  condominio: number | null;
+  iptu: number | null; // por mês
+  aluguel: number | null; // aluguel anunciado (se o imóvel também está para alugar)
+  descricao: string;
+  fotos: { url: string; legenda: string }[];
+  comodidades: string[];
+  lazer: string[];
+  perto: { nome: string; tipo: string }[];
+  pertoMetro: boolean;
+  mobiliado: boolean | null;
+  avisos: string[];
+};
+
+const vazio = (fonte: string): Anuncio => ({
+  fonte, titulo: "", tipo: "", bairro: "", cidade: "", uf: "", area: null, quartos: null, suites: null, banheiros: null,
+  vagas: null, andar: "", preco: null, condominio: null, iptu: null, aluguel: null, descricao: "", fotos: [], comodidades: [],
+  lazer: [], perto: [], pertoMetro: false, mobiliado: null, avisos: [],
+});
+
+const num = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string") {
+    const s = v.replace(/[^\d,.-]/g, "");
+    if (!s) return null;
+    const n = Number(s.includes(",") ? s.replace(/\./g, "").replace(",", ".") : s.replace(/\.(?=\d{3}(\D|$))/g, ""));
+    return Number.isFinite(n) ? n : null;
+  }
+  return null;
+};
+const limpaTexto = (s: string) => s.replace(/<[^>]+>/g, " ").replace(/&nbsp;/g, " ").replace(/&amp;/g, "&").replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/\s+/g, " ").trim();
+// tira menções de rua/avenida + número da descrição (o cliente não pode ver o endereço)
+const semRua = (s: string, rua?: string) => {
+  let t = s;
+  if (rua) t = t.split(rua).join("[endereço na visita]");
+  return t.replace(/\b(rua|r\.|avenida|av\.|alameda|al\.|travessa|estrada|praça)\s+[A-ZÀ-Ú][^,.;\n]{2,60}?(,\s*n?º?\s*\d+)?(?=[,.;\n]|$)/gi, "[endereço na visita]");
+};
+
+const TIPO_PERTO: Record<string, string> = {
+  ESTACAO_METRO_OU_TREM: "Metrô/trem", SHOPPING_MALL: "Shopping", HOSPITAL: "Hospital", SCHOOL: "Escola",
+  UNIVERSITY_OR_COLLEGE: "Faculdade", PARK: "Parque", SUPERMARKET: "Mercado", GYM: "Academia",
+};
+
+function quintoAndar(html: string, avisos: string[]): Anuncio | null {
+  const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+  if (!m) return null;
+  let h: any;
+  try {
+    h = JSON.parse(m[1])?.props?.pageProps?.initialState?.house?.houseInfo;
+  } catch {
+    return null;
+  }
+  if (!h || !h.id) return null;
+  const a = vazio("QuintoAndar");
+  const rua = String(h.address?.street || "");
+  a.tipo = String(h.type || "");
+  a.bairro = String(h.address?.neighborhood || h.region?.name || "");
+  a.cidade = String(h.address?.city || h.city || "");
+  a.uf = String(h.address?.stateAcronym || "");
+  a.area = num(h.area);
+  a.quartos = num(h.bedrooms);
+  a.suites = num(h.suites);
+  a.banheiros = num(h.bathrooms);
+  a.vagas = num(h.parkingSpaces);
+  if (h.rangeFloor && (h.rangeFloor.min || h.rangeFloor.max)) a.andar = `entre o ${h.rangeFloor.min}º e o ${h.rangeFloor.max}º andar`;
+  a.preco = num(h.salePrice);
+  a.condominio = num(h.condoPrice);
+  a.iptu = num(h.iptu);
+  a.aluguel = h.forRent ? num(h.rentPrice) : null;
+  a.mobiliado = typeof h.hasFurniture === "boolean" ? h.hasFurniture : null;
+  a.descricao = semRua(limpaTexto(String(h.remarks || h.generatedDescription?.text || "")), rua);
+  a.fotos = (Array.isArray(h.photos) ? h.photos : [])
+    .filter((f: any) => f?.url)
+    .map((f: any) => ({ url: `https://www.quintoandar.com.br/img/xlg/${f.url}`, legenda: String(f.subtitle || "") }));
+  const sim = (lista: any[]) => (Array.isArray(lista) ? lista : []).filter((x) => x?.value === "SIM" && x?.text).map((x) => String(x.text));
+  a.comodidades = Array.from(new Set([...sim(h.amenities), ...sim(h.comfortCommodities), ...sim(h.practicalityCommodities)]));
+  a.lazer = sim(h.installations);
+  a.perto = (Array.isArray(h.placesNearby) ? h.placesNearby : []).map((p: any) => ({ nome: String(p.name || ""), tipo: TIPO_PERTO[p.type] || "" })).filter((p: any) => p.nome);
+  a.pertoMetro = !!h.isNearSubway || a.perto.some((p) => p.tipo === "Metrô/trem");
+  const q = a.quartos ? `${a.quartos} ${a.quartos === 1 ? "quarto" : "quartos"}` : "";
+  a.titulo = [a.tipo || "Imóvel", q, a.bairro && `em ${a.bairro}`].filter(Boolean).join(" ");
+  a.avisos = avisos;
+  return a;
+}
+
+// Outros portais: dados estruturados (JSON-LD / Open Graph) + leitura do texto da página
+function generico(html: string, host: string, avisos: string[]): Anuncio {
+  const a = vazio(host.replace(/^www\./, ""));
+  const meta = (p: string) => {
+    const r = new RegExp(`<meta[^>]+(?:property|name)=["']${p}["'][^>]*content=["']([^"']*)["']`, "i").exec(html) ||
+      new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${p}["']`, "i").exec(html);
+    return r ? limpaTexto(r[1]) : "";
+  };
+  const ld: any[] = [];
+  for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+    try {
+      const j = JSON.parse(m[1].trim());
+      const junta = (x: any) => (Array.isArray(x) ? x.forEach(junta) : x && (x["@graph"] ? junta(x["@graph"]) : ld.push(x)));
+      junta(j);
+    } catch { /* bloco quebrado */ }
+  }
+  const item = ld.find((x) => /Apartment|House|Residence|Accommodation|Product|RealEstateListing|SingleFamilyResidence|Offer/i.test(String(x?.["@type"] || ""))) || {};
+  const oferta = Array.isArray(item.offers) ? item.offers[0] : item.offers || {};
+  const end = item.address || item.itemOffered?.address || {};
+  const rua = String(end.streetAddress || "");
+  a.titulo = limpaTexto(String(item.name || meta("og:title") || (html.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "")));
+  a.cidade = String(end.addressLocality || "");
+  a.uf = String(end.addressRegion || "");
+  a.preco = num(oferta.price ?? item.price);
+  a.area = num(item.floorSize?.value ?? item.itemOffered?.floorSize?.value);
+  a.quartos = num(item.numberOfRooms ?? item.numberOfBedrooms ?? item.itemOffered?.numberOfRooms);
+  a.banheiros = num(item.numberOfBathroomsTotal ?? item.numberOfBathrooms);
+  a.descricao = semRua(limpaTexto(String(item.description || meta("og:description") || meta("description"))), rua);
+
+  // texto da página para completar o que faltou
+  const texto = limpaTexto(html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, " "));
+  const achar = (rx: RegExp) => {
+    const m = rx.exec(texto);
+    return m ? num(m[1]) : null;
+  };
+  a.preco ??= achar(/(?:venda|valor|pre[çc]o)[^R]{0,30}R\$\s*([\d.]{5,})/i) ?? achar(/R\$\s*([\d.]{6,})/);
+  a.condominio ??= achar(/condom[íi]nio[^R\d]{0,20}R\$\s*([\d.,]+)/i);
+  a.iptu ??= achar(/IPTU[^R\d]{0,20}R\$\s*([\d.,]+)/i);
+  a.area ??= achar(/(\d{2,4})\s*m(?:²|2)/i);
+  a.quartos ??= achar(/(\d{1,2})\s*(?:quartos?|dormit[óo]rios?|dorms?)/i);
+  a.suites ??= achar(/(\d{1,2})\s*su[íi]tes?/i);
+  a.banheiros ??= achar(/(\d{1,2})\s*banheiros?/i);
+  a.vagas ??= achar(/(\d{1,2})\s*vagas?/i);
+  const bairroTitulo = a.titulo.match(/\b(?:em|no|na)\s+([A-ZÀ-Ú][\wÀ-ú ]{2,40}?)(?:,|\s-|\s\||$)/);
+  if (bairroTitulo) a.bairro = bairroTitulo[1].trim();
+
+  const fotos = new Set<string>();
+  const addFoto = (u: unknown) => {
+    const s = String(u || "").trim();
+    if (/^https?:\/\//.test(s) && !/logo|icon|sprite|avatar|placeholder|\.svg/i.test(s)) fotos.add(s);
+  };
+  [].concat(item.image || [], item.photo || [], item.itemOffered?.image || []).forEach((x: any) => addFoto(typeof x === "string" ? x : x?.url || x?.contentUrl));
+  addFoto(meta("og:image"));
+  for (const m of html.matchAll(/<img[^>]+(?:data-src|src)=["']([^"']+\.(?:jpe?g|webp)(?:\?[^"']*)?)["']/gi)) if (fotos.size < 40) addFoto(m[1]);
+  a.fotos = Array.from(fotos).slice(0, 40).map((url) => ({ url, legenda: "" }));
+  a.tipo = /casa|sobrado/i.test(a.titulo) ? "Casa" : /studio|st[uú]dio/i.test(a.titulo) ? "Studio" : /apart/i.test(a.titulo) ? "Apartamento" : "";
+  a.pertoMetro = /metr[ôo]/i.test(texto.slice(0, 20000));
+  a.avisos = [...avisos, "Portal sem leitura dedicada: confira os números antes de gerar o PDF."];
+  return a;
+}
+
+function hostProibido(host: string) {
+  return /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[?::1\]?$)/i.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.endsWith(".internal") || host.endsWith(".local");
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  const responder = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
+  try {
+    const { url } = await req.json();
+    let u: URL;
+    try {
+      u = new URL(String(url || "").trim());
+    } catch {
+      return responder({ ok: false, erro: "Link inválido. Copie o endereço completo do anúncio (começa com https://)." }, 400);
+    }
+    if (!/^https?:$/.test(u.protocol) || hostProibido(u.hostname)) return responder({ ok: false, erro: "Esse link não é de um anúncio." }, 400);
+    // QuintoAndar: o link do celular/compartilhar às vezes vem sem "/comprar" — tanto faz, a página traz os dados
+    const r = await fetch(u.toString(), { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "pt-BR,pt;q=0.9" }, redirect: "follow" });
+    if (!r.ok) return responder({ ok: false, erro: `O portal recusou a leitura (código ${r.status}). Tente de novo ou preencha à mão.` }, 200);
+    const html = (await r.text()).slice(0, 4_000_000);
+    const host = new URL(r.url || u.toString()).hostname;
+    const avisos: string[] = [];
+    const dados = /quintoandar\.com\.br$/.test(host) ? quintoAndar(html, avisos) || generico(html, host, avisos) : generico(html, host, avisos);
+    if (!dados.preco && !dados.area && !dados.fotos.length) {
+      return responder({ ok: false, erro: "Não achei os dados do imóvel nessa página (o portal pode exigir login ou bloquear leitura). Preencha à mão." }, 200);
+    }
+    return responder({ ok: true, dados });
+  } catch (e) {
+    return responder({ ok: false, erro: `Não consegui ler o anúncio: ${(e as Error).message}` }, 200);
+  }
+});
