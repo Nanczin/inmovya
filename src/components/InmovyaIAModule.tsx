@@ -169,7 +169,7 @@ export function InmovyaIAModule({ onIr }: { onIr?: (m: string, p?: any) => void 
               {testando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Salvar e testar
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">A chave fica guardada só na sua conta do Inmovya. O Groq é grátis com limite diário, e ele avisa antes de qualquer cobrança (não precisa cartão).</p>
+          <p className="text-xs text-muted-foreground">A chave fica guardada só na sua conta do Inmovya. O plano grátis do Groq não pede cartão: tem um limite por dia e só cobraria se você mesmo mudasse para um plano pago.</p>
         </div>
       ) : (
         <>
