@@ -233,7 +233,20 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
         break;
       }
       if (r?.ok) {
-        setMsgs((m) => [...m, { role: "assistant", content: r.resposta, feitas: r.feitas || [], ui: r.ui || [] }]);
+        // às vezes o modelo escreve o botão como texto ("[botao_acao {...}]"): vira botão de verdade
+        let texto = String(r.resposta || "");
+        const ui: AcaoUI[] = [...(r.ui || [])];
+        texto = texto.replace(/\[?\s*(botao_acao|abrir_tela)\s*(\{[\s\S]*?\})\s*\]?/g, (_m: string, f: string, js: string) => {
+          try {
+            const a = JSON.parse(js);
+            if (f === "botao_acao" && ACOES[a.acao]) ui.push({ tipo: "acao", acao: a.acao, rotulo: a.rotulo || null });
+            if (f === "abrir_tela" && TELAS[a.tela]) ui.push({ tipo: "tela", tela: a.tela, lead_id: a.lead_id || null, rotulo: a.rotulo || null });
+            return "";
+          } catch {
+            return _m;
+          }
+        }).trim();
+        setMsgs((m) => [...m, { role: "assistant", content: texto || "Pronto.", feitas: r.feitas || [], ui }]);
         if (r.feitas?.length) window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));
       }
       else throw new Error(r?.limite ? "O limite grátis do Groq encheu agora. Espere um minuto e pergunte de novo." : r?.erro || "Não consegui responder.");
