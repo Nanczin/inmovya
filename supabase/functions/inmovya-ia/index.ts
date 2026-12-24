@@ -18,6 +18,8 @@ Etapas do funil (use exatamente estes nomes):
 - "70%": em negociação: pediu/recebeu simulação ou proposta, visita marcada ou feita, mandou documentos, discute valores/condições.
 - "Fechado": venda fechada (assinou, pagou sinal/ato, confirmou a compra).
 Qualificação que o corretor busca: objetivo (investimento ou moradia), dormitórios, vaga, região, ticket (valor máximo), entrada disponível, planta ou pronto, prazo.
+IMPORTANTE — quem disse o quê: só o que o LEAD escreveu conta para a etapa e para o perfil. Mensagens do CORRETOR (perguntas, materiais, fichas, simulações, propostas e esteiras enviadas) NÃO são respostas do lead: nunca tire objetivo, região, ticket ou entrada do texto do corretor.
+Lead que não respondeu nada fica na etapa em que está (ou 20%). "70%" exige que o próprio LEAD tenha pedido ou discutido simulação, proposta, valores, visita ou documentos. No "motivo", cite a frase do LEAD que justifica a etapa.
 Regras das mensagens sugeridas: escreva como o corretor, espelhando o jeito de escrever do lead (formal/informal, tamanho, emojis); curta (no máximo 3 frases);
 SEMPRE termine com uma pergunta inteligente que leve o cliente a um próximo passo; nunca cite descontos, bônus ou "novo valor" (só o preço cheio);
 nunca mande link de anúncio nem a rua/endereço exato (endereço só no agendamento da visita); respeite prazos, condições e o que o lead pediu (ex.: "me chama em janeiro").
@@ -100,6 +102,33 @@ async function chamarGroq(chave: string, _modelo: string, mensagens: { role: str
     }
   }
   return { erro: `A IA não respondeu (${ultimoErro || "sem detalhe"}).` };
+}
+
+
+// trava: a IA não pode avançar a etapa sem resposta do lead (ela às vezes lê a mensagem do corretor como se fosse do lead)
+function corrigirEtapa(a: any, mensagens: any[], etapaAtual: string) {
+  if (!a || typeof a !== "object") return a;
+  const doLead = (mensagens || []).filter((m: any) => m.quem === "lead" && String(m.texto || "").trim().length > 1);
+  const atual = /^P\d+$/i.test(etapaAtual || "") ? "20%" : ["20%", "50%", "70%", "75%", "Fechado"].includes(etapaAtual) ? etapaAtual.replace("75%", "70%") : "20%";
+  const ORD: Record<string, number> = { "20%": 1, "50%": 2, "70%": 3, Fechado: 4 };
+  const pedida = String(a.etapa || "").replace("75%", "70%");
+  if (!doLead.length) {
+    a.etapa = atual;
+    a.confianca = 0;
+    a.motivo = "O lead ainda não respondeu nesta conversa — a etapa fica como está.";
+    a.perfil = {};
+    a.temperatura = "frio";
+    a.prioridade = Math.min(Number(a.prioridade) || 1, 2);
+    return a;
+  }
+  let teto = doLead.length >= 2 ? 4 : 2; // com 1 resposta só, no máximo 50%
+  const nova = ORD[pedida] ? Math.min(ORD[pedida], Math.max(teto, ORD[atual] || 1)) : ORD[atual] || 1;
+  const nome = Object.keys(ORD).find((k) => ORD[k] === nova) || atual;
+  if (nome !== pedida) {
+    a.etapa = nome;
+    a.confianca = Math.min(Number(a.confianca) || 0, 0.5);
+  }
+  return a;
 }
 
 const corta = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
@@ -344,7 +373,7 @@ Agora você é o COPILOTO do Inmovya (o CRM do corretor). Hoje é ${hoje}. Conve
 Para qualquer número ou fato do negócio, CONSULTE as ferramentas — nunca invente números, nomes ou valores. Se a ferramenta não trouxer, diga que não tem a informação.
 Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
-Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente. Você só lê os dados: não muda nada e não envia mensagens; se pedirem uma ação, explique onde fazer no Inmovya.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
+Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente. Você só lê os dados: não muda nada e não envia mensagens; se pedirem uma ação, explique onde fazer no Inmovya.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
   let ultimoErro = "";
@@ -414,7 +443,7 @@ Deno.serve(async (req) => {
       const r = await chamarGroq(chave, modelo, [{ role: "system", content: REGRAS + blocoOrientacoes(treino) }, { role: "user", content: promptConversa(corpo.lead, corpo.mensagens) }]);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       if (!r.json) return responder({ ok: false, erro: r.erro });
-      return responder({ ok: true, analise: r.json, uso: r.uso });
+      return responder({ ok: true, analise: corrigirEtapa(r.json, corpo.mensagens, String(corpo.lead?.etapa || "")), uso: r.uso });
     }
 
     if (acao === "conversar") {

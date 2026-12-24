@@ -14,6 +14,8 @@ Etapas do funil (use exatamente estes nomes):
 - "70%": em negociação: pediu/recebeu simulação ou proposta, visita marcada ou feita, mandou documentos, discute valores/condições.
 - "Fechado": venda fechada (assinou, pagou sinal/ato, confirmou a compra).
 Qualificação que o corretor busca: objetivo (investimento ou moradia), dormitórios, vaga, região, ticket (valor máximo), entrada disponível, planta ou pronto, prazo.
+IMPORTANTE — quem disse o quê: só o que o LEAD escreveu conta para a etapa e para o perfil. Mensagens do CORRETOR (perguntas, materiais, fichas, simulações, propostas e esteiras enviadas) NÃO são respostas do lead: nunca tire objetivo, região, ticket ou entrada do texto do corretor.
+Lead que não respondeu nada fica na etapa em que está (ou 20%). "70%" exige que o próprio LEAD tenha pedido ou discutido simulação, proposta, valores, visita ou documentos. No "motivo", cite a frase do LEAD que justifica a etapa.
 Regras das mensagens sugeridas: escreva como o corretor, espelhando o jeito de escrever do lead (formal/informal, tamanho, emojis); curta (no máximo 3 frases);
 SEMPRE termine com uma pergunta inteligente que leve o cliente a um próximo passo; nunca cite descontos, bônus ou "novo valor" (só o preço cheio);
 nunca mande link de anúncio nem a rua/endereço exato (endereço só no agendamento da visita); respeite prazos, condições e o que o lead pediu (ex.: "me chama em janeiro").
@@ -96,6 +98,33 @@ async function chamarGroq(chave: string, _modelo: string, mensagens: { role: str
     }
   }
   return { erro: `A IA não respondeu (${ultimoErro || "sem detalhe"}).` };
+}
+
+
+// trava: a IA não pode avançar a etapa sem resposta do lead (ela às vezes lê a mensagem do corretor como se fosse do lead)
+function corrigirEtapa(a: any, mensagens: any[], etapaAtual: string) {
+  if (!a || typeof a !== "object") return a;
+  const doLead = (mensagens || []).filter((m: any) => m.quem === "lead" && String(m.texto || "").trim().length > 1);
+  const atual = /^P\d+$/i.test(etapaAtual || "") ? "20%" : ["20%", "50%", "70%", "75%", "Fechado"].includes(etapaAtual) ? etapaAtual.replace("75%", "70%") : "20%";
+  const ORD: Record<string, number> = { "20%": 1, "50%": 2, "70%": 3, Fechado: 4 };
+  const pedida = String(a.etapa || "").replace("75%", "70%");
+  if (!doLead.length) {
+    a.etapa = atual;
+    a.confianca = 0;
+    a.motivo = "O lead ainda não respondeu nesta conversa — a etapa fica como está.";
+    a.perfil = {};
+    a.temperatura = "frio";
+    a.prioridade = Math.min(Number(a.prioridade) || 1, 2);
+    return a;
+  }
+  let teto = doLead.length >= 2 ? 4 : 2; // com 1 resposta só, no máximo 50%
+  const nova = ORD[pedida] ? Math.min(ORD[pedida], Math.max(teto, ORD[atual] || 1)) : ORD[atual] || 1;
+  const nome = Object.keys(ORD).find((k) => ORD[k] === nova) || atual;
+  if (nome !== pedida) {
+    a.etapa = nome;
+    a.confianca = Math.min(Number(a.confianca) || 0, 0.5);
+  }
+  return a;
 }
 
 const corta = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
@@ -205,7 +234,7 @@ async function analisar(sb: any, uid: string, lead: any, quando: Date) {
     if (r?.erro === "limite") { await dormir(Math.min(30, Math.max(5, Number(r.espera) || 15)) * 1000); continue; }
     break;
   }
-  const a = r?.json;
+  const a = corrigirEtapa(r?.json, mensagens, String(l.status || ""));
   if (!a) { await sb.from("lead_ia").upsert({ lead_id: l.id, user_id: uid, erro: r?.erro || "sem resposta", analisado_em: new Date().toISOString() }, { onConflict: "lead_id" }); return; }
 
   const etapaIA = String(a.etapa || "").replace("75%", "70%");

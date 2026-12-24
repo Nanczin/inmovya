@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
+import { Dialog, DialogContent } from "@/components/ui/dialog";
+import { Undo2 } from "lucide-react";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
@@ -65,6 +67,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
+  const [aberto, setAberto] = useState<string | null>(null);
 
   const carregar = useCallback(async () => {
     const c = await lerConfig().catch(() => null);
@@ -124,6 +127,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     }
   };
 
+  const abertoIt = useMemo(() => itens.find((x) => x.lead_id === aberto) || null, [itens, aberto]);
   const visiveis = useMemo(
     () =>
       itens.filter((x) =>
@@ -221,11 +225,18 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
               {itens.length ? "Nenhum lead com esse filtro." : "Ainda não analisei nenhuma conversa. Com o WhatsApp Web aberto, clique em “Analisar agora”."}
             </div>
           ) : (
-            <div className={compacto ? "grid gap-3" : "grid lg:grid-cols-2 gap-4"}>
-              {visiveis.map((it) => (
-                <CartaoLead key={it.lead_id} it={it} buscando={buscando === it.lead_id} onBuscar={() => buscarPara(it)} onIr={onIr} />
-              ))}
-            </div>
+            <>
+              <div className={compacto ? "grid sm:grid-cols-2 gap-2.5" : "grid sm:grid-cols-2 xl:grid-cols-3 gap-3"}>
+                {visiveis.map((it) => (
+                  <CartaoResumo key={it.lead_id} it={it} onAbrir={() => setAberto(it.lead_id)} />
+                ))}
+              </div>
+              <Dialog open={!!abertoIt} onOpenChange={(v) => !v && setAberto(null)}>
+                <DialogContent className="w-[96vw] max-w-[620px] max-h-[90vh] overflow-y-auto p-0">
+                  {abertoIt && <CartaoLead it={abertoIt} buscando={buscando === abertoIt.lead_id} onBuscar={() => buscarPara(abertoIt)} onIr={(m, p) => { setAberto(null); onIr?.(m, p); }} onDesfeito={() => { setAberto(null); carregar(); }} />}
+                </DialogContent>
+              </Dialog>
+            </>
           )}
         </>
       )}
@@ -233,7 +244,57 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void }) {
+/** Card compacto da lista: o essencial; o resto abre no detalhe. */
+function CartaoResumo({ it, onAbrir }: { it: LeadIA & { nome: string; status: string | null }; onAbrir: () => void }) {
+  const t = TEMP[String(it.temperatura || "")] || null;
+  const pr = Number(it.prioridade) || 0;
+  return (
+    <button type="button" onClick={onAbrir} className="text-left rounded-xl border bg-card hover:border-primary/50 hover:shadow-md transition p-3 flex flex-col gap-2 min-w-0">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={40} />
+        <div className="min-w-0 flex-1">
+          <div className="font-semibold text-sm truncate">{it.nome}</div>
+          <div className="flex items-center gap-1 flex-wrap mt-0.5">
+            <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
+            {it.mudou_etapa ? (
+              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">IA mudou {it.etapa_antes || "?"}→{it.etapa}</span>
+            ) : it.etapa && it.etapa_antes && it.etapa !== it.etapa_antes ? (
+              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">sugere {it.etapa}</span>
+            ) : null}
+          </div>
+        </div>
+        <div className="flex flex-col items-end gap-1 shrink-0">
+          {t && <span className="text-base leading-none" title={String(it.temperatura)}>{t.e}</span>}
+          {pr > 0 && (
+            <span className="flex gap-0.5" title={`prioridade ${pr}/5`}>
+              {[1, 2, 3, 4, 5].map((n) => (
+                <span key={n} className={`w-1.5 h-1.5 rounded-full ${n <= pr ? (pr >= 4 ? "bg-orange-500" : "bg-sky-500") : "bg-muted"}`} />
+              ))}
+            </span>
+          )}
+        </div>
+      </div>
+      {it.proximo_passo && <p className="text-xs line-clamp-2"><b>👉</b> {it.proximo_passo}</p>}
+      <span className="text-[10px] text-muted-foreground mt-auto">toque para ver tudo · {quando(it.analisado_em)}</span>
+    </button>
+  );
+}
+
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void }) {
+  const [desfazendo, setDesfazendo] = useState(false);
+  const desfazer = async () => {
+    const antes = it.etapa_antes || "20%";
+    if (!window.confirm(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`)) return;
+    setDesfazendo(true);
+    const db = supabase as any;
+    await db.from("leads").update({ status: antes }).eq("id", it.lead_id);
+    await db.from("lead_ia").update({ etapa: antes, mudou_etapa: false, etiqueta_pendente: antes, motivo: `Você desfez a mudança da IA (${it.etapa} → ${antes}).` }).eq("lead_id", it.lead_id);
+    await db.from("lead_timeline").insert({ lead_id: it.lead_id, type: "note", title: `Mudança da IA desfeita: ${it.etapa} → ${antes}`, description: "", author: "Você" });
+    setDesfazendo(false);
+    toast.success(`${it.nome} voltou para ${antes}.`);
+    aplicarEtiquetasPendentes().catch(() => 0);
+    onDesfeito?.();
+  };
   const [msg, setMsg] = useState(it.mensagem_sugerida || "");
   useEffect(() => setMsg(it.mensagem_sugerida || ""), [it.mensagem_sugerida]);
   const t = TEMP[String(it.temperatura || "")] || null;
@@ -250,8 +311,8 @@ function CartaoLead({ it, buscando, onBuscar, onIr }: { it: LeadIA & { nome: str
   ].filter(Boolean) as string[];
   const telefone = it.telefone || "";
   return (
-    <div className="rounded-xl border p-4 space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+    <div className="p-5 space-y-3">
+      <div className="flex flex-wrap items-center gap-2 pr-6">
         <button type="button" className="flex items-center gap-2 font-semibold hover:underline text-left" onClick={() => onIr?.("leads", { id: it.lead_id })}>
           <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={32} />
           {it.nome}
@@ -262,6 +323,14 @@ function CartaoLead({ it, buscando, onBuscar, onIr }: { it: LeadIA & { nome: str
         {t && <span className={`text-xs rounded-full px-2 py-0.5 ${t.cls}`}>{t.e} {it.temperatura}</span>}
         {it.prioridade ? <span className="ml-auto text-xs text-muted-foreground">prioridade {it.prioridade}/5</span> : null}
       </div>
+      {it.mudou_etapa && (
+        <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs">
+          <span className="flex-1">A IA mudou a etapa de {it.etapa_antes || "?"} para {it.etapa}. Está errado?</span>
+          <Button size="sm" variant="outline" className="h-7 gap-1" onClick={desfazer} disabled={desfazendo}>
+            {desfazendo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Desfazer
+          </Button>
+        </div>
+      )}
       {it.resumo && <p className="text-sm">{it.resumo}</p>}
       {it.proximo_passo && <p className="text-sm"><b>👉 Próximo passo:</b> {it.proximo_passo}</p>}
       {it.motivo && <p className="text-xs text-muted-foreground">Etapa: {it.motivo}</p>}
