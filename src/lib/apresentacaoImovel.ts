@@ -426,7 +426,7 @@ function composicao(a: Anuncio, c: Contas, o: Opcoes) {
     <div class="legenda">${partes.map((p) => `<span><i style="background:${p.cor}"></i>${esc(p.r)} <b>${brl0(p.v)}</b></span>`).join("")}</div>`;
 }
 
-export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>) {
+export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, extra: { previa?: boolean } = {}) {
   const T = temaPorId(o.tema);
   AZUL = T.p;
   AMBAR = T.d;
@@ -457,8 +457,10 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
   const faixa = () => (paraFaixa.length ? `<div class="banda" style="background-image:${urlCss(src(paraFaixa[(nFaixa++ * 3 + 1) % paraFaixa.length]))}"></div>` : "");
   const pagina = (conteudo: string, classe = "", cabecalho = true, comFaixa = false) => {
     pag++;
-    return `<section class="pagina ${classe}">${cabecalho ? `<header class="topo"><span>${esc(titulo)}</span><span>${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>`;
+    return `<section class="pagina ${classe}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>`;
   };
+  let nSecao = 0;
+  const secao = (kicker: string, tituloSecao: string, mt = false) => `<h2 class="secao${mt ? " mt" : ""}"><em><i>${String(++nSecao).padStart(2, "0")}</i>${kicker}</em>${tituloSecao}</h2>`;
   const fig = (u: string, cls = "") => `<figure class="${cls}" style="background-image:${urlCss(src(u))}">${legenda(u) ? `<figcaption>${esc(legenda(u))}</figcaption>` : ""}</figure>`;
 
   // ---- capa
@@ -471,11 +473,14 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
   const capaHtml = pagina(
     `<div class="capa-bg" style="background-image:${urlCss(src(capa))}"></div><div class="capa-veu"></div>
      <div class="capa-top">${o.cliente ? `<span class="para">Preparado para ${esc(o.cliente)}</span>` : "<span></span>"}<span class="data">${esc(hoje)}</span></div>
+     <div class="moldura"></div>
      <div class="capa-txt">
-       <div class="kicker">${ic("pin", AMBAR, 18)} ${esc(local)}</div>
+       <div class="kicker"><span class="linha"></span>${ic("pin", AMBAR, 16)} ${esc(local)}</div>
        <h1>${esc(titulo)}</h1>
-       ${a.preco ? `<div class="preco"><small>Valor de venda</small>${brl0(a.preco)}</div>` : ""}
-       <div class="faixa">${destaques.map(([i, n, r]) => `<div>${i}<b>${esc(n)}</b><span>${esc(r)}</span></div>`).join("")}</div>
+       <div class="vidro">
+         ${a.preco ? `<div class="preco"><small>Valor de venda</small>${brl0(a.preco)}</div>` : ""}
+         <div class="faixa">${destaques.map(([i, n, r]) => `<div>${i}<b>${esc(n)}</b><span>${esc(r)}</span></div>`).join("")}</div>
+       </div>
      </div>`,
     "capa",
     false,
@@ -488,7 +493,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
        <div class="carta-txt">
          <div class="selo-t">Uma seleção para você</div>
          <h2 class="grande">${o.cliente ? `Olá, ${esc(primeiroNome(o.cliente))}.` : "Olá!"}</h2>
-         <p class="lead">${esc(o.abertura)}</p>
+         <p class="lead"><span class="aspas">“</span>${esc(o.abertura)}</p>
          <div class="resumo">
            ${a.preco ? `<div><span>Valor</span><b>${brl0(a.preco)}</b></div>` : ""}
            ${c.custoMes ? `<div><span>Custo fixo/mês</span><b>${brl0(c.custoMes)}</b></div>` : ""}
@@ -516,7 +521,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
     }
   }
   const paginasGaleria = paginasG.map((gr, gi) =>
-    pagina(`${gi === 0 ? `<h2 class="secao"><em>Galeria</em>Cada detalhe</h2>` : ""}<div class="mosaico ${gr.cls}${gi === 0 ? "" : " cheio"}">${gr.fotos.map((u, j) => fig(u, `f${j}`)).join("")}</div>`),
+    pagina(`${gi === 0 ? secao("Galeria", "Cada detalhe") : ""}<div class="mosaico ${gr.cls}${gi === 0 ? "" : " cheio"}">${gr.fotos.map((u, j) => fig(u, `f${j}`)).join("")}</div>`),
   );
 
   // ---- o imóvel
@@ -530,8 +535,8 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
   ].filter(([, , v]) => v);
   const lista = (itens: string[]) => (itens.length ? `<ul class="checks">${itens.map((t) => `<li>${ic("check", AMBAR, 15)}<span>${esc(t)}</span></li>`).join("")}</ul>` : `<p class="cinza">—</p>`);
   const imovelHtml = pagina(
-    `<h2 class="secao"><em>O imóvel</em>${esc(a.tipo || "Imóvel")}${a.bairro ? ` em ${esc(a.bairro)}` : ""}</h2>
-     <div class="ficha">${ficha.map(([i, r, v]) => `<div>${ic(i, AZUL, 26)}<b>${esc(v)}</b><span>${esc(r)}</span></div>`).join("")}</div>
+    `${secao("O imóvel", `${esc(a.tipo || "Imóvel")}${a.bairro ? ` em ${esc(a.bairro)}` : ""}`)}
+     <div class="ficha">${ficha.map(([i, r, v]) => `<div><span class="bola">${ic(i, AZUL, 22)}</span><b>${esc(v)}</b><span>${esc(r)}</span></div>`).join("")}</div>
      ${a.descricao ? `<blockquote>${esc(a.descricao)}</blockquote>` : ""}
      <div class="duas">
        <div class="bloco"><h3>No apartamento</h3>${lista(a.comodidades.slice(0, 12))}</div>
@@ -544,14 +549,14 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
 
   // ---- valores + região
   const regiaoHtml = pagina(
-    `<h2 class="secao"><em>Valores</em>Quanto custa</h2>
+    `${secao("Valores", "Quanto custa")}
      <div class="numeros">
        <div class="n-grande"><span>Valor de venda</span><b>${a.preco ? brl0(a.preco) : "—"}</b>${a.preco && a.area ? `<small>${brl0(a.preco / a.area)} por m²</small>` : ""}</div>
        <div><span>Condomínio</span><b>${a.condominio ? brl0(a.condominio) : "—"}</b><small>por mês</small></div>
        <div><span>IPTU</span><b>${a.iptu ? brl0(a.iptu) : "—"}</b><small>por mês</small></div>
        <div class="n-escuro"><span>Custo fixo</span><b>${brl0(c.custoMes)}</b><small>por mês</small></div>
      </div>
-     <h2 class="secao mt"><em>Localização</em>${a.bairro ? esc(a.bairro) : "A região"}</h2>
+     ${secao("Localização", a.bairro ? esc(a.bairro) : "A região", true)}
      ${a.pertoMetro ? `<div class="pilula">${ic("metro", "#0e7490", 18)} Perto do metrô</div>` : ""}
      ${grupos.length ? `<div class="perto">${grupos.map((gr) => `<div class="card-perto"><div class="cp-t"><span class="emoji">${PERTO_ICONE[gr.t] || "📍"}</span>${esc(gr.t)}</div>${gr.itens.slice(0, 4).map((p) => `<div class="cp-i">${esc(p.nome)}</div>`).join("")}</div>`).join("")}</div>` : `<p class="cinza">O anúncio não trouxe os lugares próximos.</p>`}
      <p class="nota">${ic("pin", "#94a3b8", 14)} O endereço completo é passado no agendamento da visita.</p>`,
@@ -562,7 +567,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
 
   // ---- investimento
   const invHtml = pagina(
-    `<h2 class="secao"><em>${o.objetivo === "moradia" ? "Se um dia quiser alugar" : "Investimento"}</em>O que o imóvel rende</h2>
+    `${secao(o.objetivo === "moradia" ? "Se um dia quiser alugar" : "Investimento", "O que o imóvel rende")}
      <div class="inv-topo">
        <div class="anel">${anel(inv.liquidoPct, o.refMensal)}<div class="anel-ref">Sua referência: <b>${p2(o.refMensal)}</b> a.m.</div></div>
        <div class="kpis">
@@ -588,7 +593,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
 
   // ---- financiamento
   const finHtml = pagina(
-    `<h2 class="secao"><em>Financiamento</em>Como fica a compra</h2>
+    `${secao("Financiamento", "Como fica a compra")}
      <div class="fin-cards">
        <div class="fc-claro"><span>Entrada · ${o.entradaPct}%</span><b>${brl0(fin.entrada)}</b><small>+ ${brl0(inv.custosCompra)} de ITBI e cartório</small></div>
        <div class="fc-escuro"><span>Financiado</span><b>${brl0(fin.financiado)}</b><small>${o.prazoMeses} meses · ${String(o.jurosAno).replace(".", ",")}% ao ano</small></div>
@@ -610,12 +615,13 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
 
   // ---- fechamento
   const fimHtml = pagina(
-    `<div class="fim-bg" style="background-image:${urlCss(src(heroFinal))}"></div><div class="fim-veu"></div>
+    `<div class="fim-bg" style="background-image:${urlCss(src(heroFinal))}"></div><div class="fim-veu"></div><div class="moldura"></div>
      <div class="fim-txt">
        <div class="kicker">Próximo passo</div>
        <h2>Vamos conhecer pessoalmente?</h2>
        <p>Me diga dois horários que funcionam para você nesta semana e eu já reservo a visita${o.cliente ? `, ${esc(primeiroNome(o.cliente))}` : ""}.</p>
        <div class="contato">${o.corretorFoto ? `<div class="avatar grande foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar grande">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<span>${esc(o.corretorEmpresa)}</span>` : ""}${o.corretorCreci ? `<span>CRECI ${esc(o.corretorCreci)}</span>` : ""}<strong>${esc(o.corretorFone)}</strong></div></div>
+       <div class="cta">${ic("check", T.textoSobreD, 16)} Agende sua visita · ${esc(o.corretorFone)}</div>
      </div>`,
     "fim",
     false,
@@ -630,18 +636,22 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
 @page{size:A4;margin:0}
 *{box-sizing:border-box}
 body{margin:0;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;background:#cbd5e1;-webkit-print-color-adjust:exact;print-color-adjust:exact}
-.pagina{width:210mm;height:297mm;margin:10mm auto;background:#fff;position:relative;padding:20mm 15mm 18mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 10px 30px rgba(0,0,0,.15);display:flex;flex-direction:column}
+.pagina{width:210mm;height:297mm;margin:10mm auto;background:radial-gradient(130mm 90mm at 100% 0%,${rgba(T.d, 0.09)},transparent 70%),radial-gradient(110mm 80mm at 0% 100%,${rgba(T.p, 0.05)},transparent 70%),#fff;position:relative;padding:21mm 15mm 18mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 10px 30px rgba(0,0,0,.15);display:flex;flex-direction:column}
 .pagina>*{flex:none}
-.pagina>.banda{flex:1 1 0;min-height:0;max-height:95mm;margin-top:7mm;border-radius:3mm;background:#e2e8f0 center/cover no-repeat}
+.pagina>.banda{flex:1 1 0;min-height:0;max-height:95mm;margin-top:7mm;border-radius:4mm;background:#e2e8f0 center/cover no-repeat;box-shadow:0 8px 24px rgba(15,23,42,.12)}
 @media print{body{background:#fff}.pagina{margin:0;box-shadow:none}}
 .serif,h1,h2.grande,.secao,.fim h2{font-family:${T.titulo}}
-.topo{position:absolute;top:8mm;left:15mm;right:15mm;display:flex;justify-content:space-between;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#94a3b8}
-.topo span:last-child{color:${AMBAR};font-weight:800}
+.topo{position:absolute;top:8mm;left:15mm;right:15mm;display:flex;justify-content:space-between;align-items:center;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:#94a3b8}
+.topo span{display:flex;align-items:center;gap:6px}
+.topo .ponto{width:6px;height:6px;border-radius:50%;background:${AMBAR};display:inline-block}
+.topo .num{width:7mm;height:7mm;border-radius:50%;border:1px solid ${rgba(T.d, 0.6)};color:${AZUL};font-weight:800;justify-content:center;letter-spacing:0;font-size:9.5px}
 .rodape{position:absolute;left:15mm;right:15mm;bottom:7mm;display:flex;justify-content:space-between;font-size:9.5px;color:#94a3b8;border-top:1px solid #eef2f6;padding-top:2.5mm}
 .ic{display:inline-block;vertical-align:middle;flex:none}
 .cinza{color:#64748b}
-.secao{font-size:30px;font-weight:700;color:${AZUL};margin:0 0 7mm;line-height:1.1}
-.secao em{display:block;font-family:Inter,sans-serif;font-style:normal;font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:${AMBAR};font-weight:800;margin-bottom:5px}
+.secao{font-size:31px;font-weight:700;color:${AZUL};margin:0 0 7mm;line-height:1.08;letter-spacing:-.01em}
+.secao:after{content:"";display:block;width:16mm;height:3px;border-radius:3px;margin-top:3.5mm;background:linear-gradient(90deg,${AMBAR},${rgba(T.d, 0)})}
+.secao em{display:flex;align-items:center;gap:8px;font-family:Inter,sans-serif;font-style:normal;font-size:10px;letter-spacing:.22em;text-transform:uppercase;color:${AMBAR};font-weight:800;margin-bottom:6px}
+.secao em i{font-style:normal;color:${AZUL};opacity:.35;font-size:10px;letter-spacing:.05em}
 .secao.mt{margin-top:9mm}
 h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;margin:7mm 0 3mm;font-weight:700}
 .nota{font-size:10.5px;color:#64748b;line-height:1.55;margin-top:5mm;display:flex;gap:6px;align-items:flex-start}
@@ -650,15 +660,18 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 .capa{padding:0;color:#fff}
 .capa-bg,.fim-bg{position:absolute;inset:0;background:#1e293b center/cover no-repeat}
 .capa-veu{position:absolute;inset:0;background:linear-gradient(180deg,${rgba(T.p, 0.55)} 0%,${rgba(T.p, 0)} 22%,${rgba(T.p, 0)} 42%,${rgba(T.p, 0.94)} 78%,${AZUL} 100%)}
-.capa-top{position:absolute;top:12mm;left:15mm;right:15mm;display:flex;justify-content:space-between;align-items:center;font-size:12px}
+.moldura{position:absolute;inset:7mm;border:1px solid rgba(255,255,255,.28);border-radius:3mm;pointer-events:none}
+.capa-top{position:absolute;top:14mm;left:17mm;right:17mm;display:flex;justify-content:space-between;align-items:center;font-size:12px}
 .para{background:${AMBAR};color:${T.textoSobreD};font-weight:700;padding:6px 14px;border-radius:999px;font-size:12px}
 .data{opacity:.85}
-.capa-txt{position:absolute;left:15mm;right:15mm;bottom:22mm}
+.capa-txt{position:absolute;left:17mm;right:17mm;bottom:22mm}
+.kicker .linha{display:inline-block;width:12mm;height:2px;background:${AMBAR};margin-right:4px}
+.vidro{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.18);border-radius:5mm;padding:6mm 7mm;box-shadow:0 20px 50px rgba(0,0,0,.25)}
 .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;color:${AMBAR};display:flex;align-items:center;gap:6px}
-.capa h1{font-size:44px;font-weight:800;line-height:1.05;margin:4mm 0 5mm;text-shadow:0 2px 18px rgba(0,0,0,.25)}
-.preco{font-size:34px;font-weight:800;letter-spacing:-.01em}
+.capa h1{font-size:48px;font-weight:800;line-height:1.02;margin:4mm 0 7mm;letter-spacing:-.015em;text-shadow:0 2px 24px rgba(0,0,0,.3)}
+.preco{font-size:36px;font-weight:800;letter-spacing:-.01em;color:#fff}
 .preco small{display:block;font-size:11px;font-weight:600;letter-spacing:.16em;text-transform:uppercase;opacity:.75}
-.faixa{display:flex;gap:0;margin-top:8mm;border-top:1px solid rgba(255,255,255,.25);padding-top:6mm}
+.faixa{display:flex;gap:0;margin-top:5mm;border-top:1px solid rgba(255,255,255,.2);padding-top:5mm}
 .faixa div{flex:1;display:flex;align-items:center;gap:8px;border-right:1px solid rgba(255,255,255,.2);padding-right:8px}
 .faixa div:last-child{border-right:0}
 .faixa b{font-size:22px}.faixa span{font-size:11.5px;opacity:.8}
@@ -666,13 +679,14 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 
 /* carta */
 .carta{display:grid;grid-template-columns:72mm 1fr;gap:9mm;flex:1 1 auto!important}
-.carta-foto{border-radius:4mm;background:#e2e8f0 center/cover no-repeat;height:235mm}
-.carta.deitada{grid-template-columns:1fr;gap:6mm}.carta.deitada .carta-foto{height:92mm}.carta.deitada .selo-t{margin-top:0}
+.carta-foto{border-radius:4mm;background:#e2e8f0 center/cover no-repeat;height:235mm;box-shadow:5mm 5mm 0 0 ${rgba(T.d, 0.22)},0 14px 34px rgba(15,23,42,.18)}
+.aspas{display:block;font-family:${T.titulo};font-size:64px;line-height:.6;color:${AMBAR};margin:2mm 0 1mm}
+.carta.deitada{grid-template-columns:1fr;gap:8mm}.carta.deitada .carta-foto{height:92mm;margin-right:5mm}.carta.deitada .selo-t{margin-top:0}
 .selo-t{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:${AMBAR};font-weight:800;margin-top:6mm}
 .grande{font-size:38px;color:${AZUL};margin:3mm 0 5mm}
 .lead{font-size:15px;line-height:1.7;color:#334155;margin:0}
 .resumo{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin:9mm 0}
-.resumo div{background:${T.claro};border-radius:3mm;padding:4mm}
+.resumo div{background:#fff;border:1px solid #e8edf3;border-top:3px solid ${AMBAR};border-radius:3mm;padding:4mm;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .resumo span{display:block;font-size:10.5px;color:#64748b;text-transform:uppercase;letter-spacing:.08em}
 .resumo b{font-size:19px;color:${AZUL}}
 .corretor{display:flex;gap:4mm;align-items:center;font-size:13px;line-height:1.5;border-top:1px solid #eef2f6;padding-top:6mm}
@@ -685,8 +699,10 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 /* galeria */
 .mosaico{display:grid;gap:3.5mm;height:225mm}
 .mosaico.cheio{height:250mm}
-.mosaico figure{margin:0;border-radius:3mm;background:#e2e8f0 center/cover no-repeat;position:relative;overflow:hidden}
-.mosaico figcaption{position:absolute;left:4mm;bottom:4mm;background:rgba(255,255,255,.92);color:#0f172a;font-size:10.5px;font-weight:700;padding:3px 10px;border-radius:999px;letter-spacing:.02em}
+.mosaico figure{margin:0;border-radius:4mm;background:#e2e8f0 center/cover no-repeat;position:relative;overflow:hidden;box-shadow:0 10px 28px rgba(15,23,42,.14)}
+.mosaico figure:after{content:"";position:absolute;inset:0;border-radius:4mm;box-shadow:inset 0 0 0 1px rgba(255,255,255,.35);background:linear-gradient(180deg,transparent 65%,rgba(0,0,0,.28))}
+.mosaico figcaption{position:absolute;z-index:1;left:4mm;bottom:4mm;background:rgba(255,255,255,.94);color:#0f172a;font-size:10px;font-weight:700;padding:4px 11px 4px 9px;border-radius:999px;letter-spacing:.03em;display:flex;align-items:center;gap:6px}
+.mosaico figcaption:before{content:"";width:6px;height:6px;border-radius:50%;background:${AMBAR}}
 .m1{grid-template:1fr/1fr}
 .m2{grid-template:1fr 1fr/1fr}
 .m3{grid-template:1.35fr 1fr/1fr 1fr}.m3 .f0{grid-column:1/3}
@@ -698,27 +714,27 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 
 /* imóvel */
 .ficha{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-bottom:7mm}
-.ficha div{border:1px solid #e6ebf1;border-radius:3mm;padding:4mm;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:3mm;align-items:center}
-.ficha .ic{grid-row:1/3}
+.ficha div{background:#fff;border:1px solid #e8edf3;border-radius:4mm;padding:4mm;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:3.5mm;align-items:center;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.ficha .bola{grid-row:1/3;width:11mm;height:11mm;border-radius:50%;background:${rgba(T.d, 0.14)};display:flex;align-items:center;justify-content:center}
 .ficha b{font-size:17px;color:${AZUL};line-height:1.1}.ficha span{font-size:10.5px;color:#64748b;text-transform:uppercase;letter-spacing:.08em}
 blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};background:${T.suave};font-size:14px;line-height:1.6;color:#334155;border-radius:0 3mm 3mm 0;font-style:italic}
 .duas{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
-.bloco{background:${T.claro};border-radius:3mm;padding:2mm 5mm 5mm}
+.bloco{background:#fff;border:1px solid #e8edf3;border-radius:4mm;padding:2mm 5mm 5mm;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .checks{list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.3}
 .checks li{display:flex;gap:6px;align-items:center;padding:1.6mm 0;border-bottom:1px dashed #e2e8f0}
 .checks li:last-child{border-bottom:0}
 
 /* valores + região */
 .numeros{display:grid;grid-template-columns:1.4fr 1fr 1fr 1fr;gap:3mm}
-.numeros div{border:1px solid #e6ebf1;border-radius:3mm;padding:4mm}
+.numeros div{background:#fff;border:1px solid #e8edf3;border-radius:4mm;padding:4mm;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .numeros span{display:block;font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:.08em}
 .numeros b{display:block;font-size:17px;color:${AZUL};margin:1mm 0}
 .numeros small{font-size:10px;color:#94a3b8}
-.n-grande{background:${AZUL};border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
+.n-grande{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)})!important;box-shadow:0 10px 24px ${rgba(T.p, 0.28)}!important;border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
 .n-escuro{background:${T.suave};border-color:${T.suaveBorda}!important}.n-escuro b{color:${T.suaveTexto}!important}
 .pilula{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;margin-bottom:4mm}
 .perto{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
-.card-perto{border:1px solid #e6ebf1;border-radius:3mm;padding:4mm}
+.card-perto{background:#fff;border:1px solid #e8edf3;border-radius:4mm;padding:4mm;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .cp-t{font-size:11px;font-weight:800;letter-spacing:.1em;text-transform:uppercase;color:${AZUL};margin-bottom:2mm;display:flex;align-items:center;gap:6px}
 .emoji{font-size:16px}
 .cp-i{font-size:12.5px;color:#334155;padding:1mm 0}
@@ -727,18 +743,18 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .inv-topo{display:grid;grid-template-columns:58mm 1fr;gap:6mm;align-items:center;background:linear-gradient(135deg,${T.claro},#fff);border:1px solid #e6ebf1;border-radius:4mm;padding:5mm}
 .anel{text-align:center}.anel-ref{font-size:11px;color:#64748b;margin-top:1mm}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
-.kpis div{background:#fff;border-radius:3mm;padding:3.5mm;border-left:3px solid ${AMBAR};box-shadow:0 1px 0 #eef2f6}
+.kpis div{background:#fff;border-radius:3mm;padding:3.5mm;border:1px solid #e8edf3;border-top:3px solid ${AMBAR};box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .kpis span,.tres span,.fin-cards span{display:block;font-size:10px;color:#64748b;text-transform:uppercase;letter-spacing:.08em}
 .kpis b{display:block;font-size:18px;color:${AZUL};margin:1mm 0}
 .kpis small,.tres small,.fin-cards small{font-size:10px;color:#94a3b8}
 .tres{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-top:5mm}
-.tres div{border:1px solid #e6ebf1;border-radius:3mm;padding:4mm;text-align:center}
+.tres div{background:#fff;border:1px solid #e8edf3;border-radius:4mm;padding:4mm;text-align:center;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .tres b{display:block;font-size:20px;color:${AZUL};margin:1mm 0}
 .pilha{display:flex;height:9mm;border-radius:99px;overflow:hidden;background:#e2e8f0}
 .pilha span{display:block;height:100%}
 .legenda{display:flex;flex-wrap:wrap;gap:3mm 7mm;margin-top:3mm;font-size:11.5px;color:#334155}
 .legenda i,.comp i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:middle}
-.faixa-info{margin-top:6mm;background:${AZUL};color:#fff;border-radius:3mm;padding:4.5mm 6mm;font-size:13.5px}
+.faixa-info{margin-top:6mm;background:linear-gradient(120deg,${AZUL},${rgba(T.p, 0.85)});color:#fff;border-radius:4mm;padding:4.5mm 6mm;font-size:13.5px;box-shadow:0 10px 24px ${rgba(T.p, 0.22)}}
 .faixa-info b{color:${AMBAR}}
 .faixa-info.verde{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.faixa-info.verde b{color:#047857}
 
@@ -747,8 +763,8 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .fin-cards div{border-radius:3mm;padding:5mm}
 .fin-cards b{display:block;font-size:24px;margin:1mm 0}
 .fc-claro{background:${T.suave};border:1px solid ${T.suaveBorda}}.fc-claro b{color:${T.suaveTexto}}
-.fc-escuro{background:${AZUL};color:#fff}.fc-escuro span,.fc-escuro small{color:rgba(255,255,255,.7)!important}
-.grafico{margin:6mm 0 2mm;border:1px solid #e6ebf1;border-radius:3mm;padding:3mm 3mm 0}
+.fc-escuro{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)});color:#fff;box-shadow:0 10px 24px ${rgba(T.p, 0.25)}}.fc-escuro span,.fc-escuro small{color:rgba(255,255,255,.7)!important}
+.grafico{margin:6mm 0 2mm;background:#fff;border:1px solid #e8edf3;border-radius:4mm;padding:4mm 4mm 1mm;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .comp{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:3mm}
 .comp th{font-size:10.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b;text-align:right;padding:2.5mm 3mm}
 .comp td{padding:2.6mm 3mm;border-top:1px solid #eef2f6;text-align:right;font-weight:600}
@@ -757,16 +773,17 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 /* fechamento */
 .fim{padding:0;color:#fff}
 .fim-veu{position:absolute;inset:0;background:linear-gradient(180deg,${rgba(T.p, 0.25)},${rgba(T.p, 0.92)} 62%,${AZUL})}
-.fim-txt{position:absolute;left:15mm;right:15mm;bottom:26mm}
+.fim-txt{position:absolute;left:17mm;right:17mm;bottom:24mm}
 .fim h2{font-size:40px;margin:4mm 0;line-height:1.1}
 .fim p{font-size:15px;line-height:1.6;max-width:150mm;opacity:.92}
-.contato{display:flex;gap:5mm;align-items:center;margin-top:9mm;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.2);border-radius:4mm;padding:5mm}
+.contato{display:flex;gap:5mm;align-items:center;margin-top:9mm;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:5mm;padding:6mm;box-shadow:0 20px 50px rgba(0,0,0,.25)}
+.cta{display:inline-flex;align-items:center;gap:8px;margin-top:6mm;background:${AMBAR};color:${T.textoSobreD};font-weight:800;font-size:14px;padding:3.5mm 7mm;border-radius:999px;box-shadow:0 10px 26px ${rgba(T.d, 0.35)}}
 .contato b{font-size:16px;display:block}.contato span{display:block;font-size:12px;opacity:.8}
 .contato strong{display:block;font-size:26px;color:${AMBAR};margin-top:1mm}
 .fim .rodape{color:rgba(255,255,255,.55);border-top-color:rgba(255,255,255,.15)}
 </style></head><body>
 ${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${regiaoHtml}${miolo}${fimHtml}
-<script>
+${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>
 (function(){
   var urls=[].slice.call(document.querySelectorAll('[style*="background-image"]')).map(function(e){var m=/url\\(["']?([^"')]+)["']?\\)/.exec(e.style.backgroundImage);return m&&m[1]}).filter(Boolean);
   var faltam=urls.length,feito=false;
@@ -775,7 +792,7 @@ ${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${regiaoHtml}${mio
   urls.forEach(function(u){var i=new Image();i.onload=i.onerror=function(){if(--faltam<=0)pronto()};i.src=u});
   setTimeout(pronto,15000);
 })();
-</script></body></html>`;
+</script></body></html>`}`;
 }
 
 const ESPERA_HTML = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Preparando a apresentação…</title></head>
@@ -784,7 +801,7 @@ const ESPERA_HTML = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-
 <div id="p" style="margin-top:10px;opacity:.75">Ajustando as fotos e buscando a sua foto do WhatsApp</div></div></body></html>`;
 
 /** Abre a janela já no clique, prepara as fotos (recorte e formato) e a sua foto do WhatsApp, e monta o PDF. */
-export async function abrirPdf(a: Anuncio, o: Opcoes) {
+export async function abrirPdf(a: Anuncio, o: Opcoes, jaProntas?: Map<string, FotoPronta>) {
   const w = window.open("", "_blank");
   if (!w) return false;
   w.document.open();
@@ -792,7 +809,7 @@ export async function abrirPdf(a: Anuncio, o: Opcoes) {
   w.document.close();
   const aviso = (t: string) => { try { const el = w.document.getElementById("p"); if (el) el.textContent = t; } catch { /* janela fechada */ } };
   const [prontas, minhaFoto] = await Promise.all([
-    prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aviso(`Ajustando as fotos (${f} de ${t})…`)),
+    o.fotosEscolhidas.every((u) => jaProntas?.has(u)) ? Promise.resolve(jaProntas!) : prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aviso(`Ajustando as fotos (${f} de ${t})…`)),
     pedirMinhaFoto(o.corretorFone).catch(() => null),
   ]);
   if (w.closed) return true;

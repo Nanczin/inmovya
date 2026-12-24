@@ -8,9 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Check, FileDown, Link2, Loader2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
+import { Check, Eye, FileDown, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -55,6 +55,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
   const [buscaLead, setBuscaLead] = useState("");
   const [salvaId, setSalvaId] = useState<string | null>(null);
   const [salvas, setSalvas] = useState<Salva[]>([]);
+  const fotosProntas = useRef(new Map<string, FotoPronta>());
 
   const carregarSalvas = async () => {
     const { data } = await db.from("apresentacoes_imovel").select("*").order("updated_at", { ascending: false }).limit(20);
@@ -135,7 +136,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     if (!a || !o) return;
     if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
     // abre a janela já no clique (o navegador bloqueia se demorar) e salva em seguida
-    const aberto = abrirPdf(a, o);
+    const aberto = abrirPdf(a, o, fotosProntas.current);
     salvar();
     if (!(await aberto)) return toast.error("O navegador bloqueou a janela. Libere pop-ups para o Inmovya.");
     toast.success("Na janela que abriu, escolha “Salvar como PDF” e salve.");
@@ -251,20 +252,6 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 ))}
               </div>
               <SuaFoto fone={o.corretorFone} />
-              <div className="text-xs space-y-1.5">
-                <span className="text-muted-foreground">Tema do PDF</span>
-                <div className="flex flex-wrap gap-2">
-                  {TEMAS.map((t) => (
-                    <button key={t.id} type="button" onClick={() => mudarO({ tema: t.id })} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${(o.tema || "azul") === t.id ? "ring-2 ring-amber-400 border-transparent" : ""}`} title={t.nome}>
-                      <span className="flex">
-                        <span className="w-4 h-4 rounded-full border border-white/40" style={{ background: t.p }} />
-                        <span className="w-4 h-4 rounded-full -ml-1.5 border border-white/40" style={{ background: t.d }} />
-                      </span>
-                      <span style={{ fontFamily: t.titulo }}>{t.nome}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
               <label className="block text-xs">
                 <span className="text-muted-foreground">Nome na capa (“Preparado para…”)</span>
                 <Input value={o.cliente} onChange={(e) => mudarO({ cliente: e.target.value })} className="h-9" />
@@ -298,6 +285,8 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
               </div>
             </div>
           </div>
+
+          <Previa a={a} o={o} cache={fotosProntas} onTema={(t) => mudarO({ tema: t })} />
 
           <div className="rounded-xl border p-4 space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -453,6 +442,144 @@ function SuaFoto({ fone }: { fone: string }) {
           </label>
         </div>
       </div>
+    </div>
+  );
+}
+
+const rgbaHex = (hex: string, al: number) => {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((x) => x + x).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${al})`;
+};
+
+/** Miniatura de capa em cada tema + prévia ao vivo da apresentação inteira. */
+function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.MutableRefObject<Map<string, FotoPronta>>; onTema: (t: string) => void }) {
+  const [versao, setVersao] = useState(0);
+  const [html, setHtml] = useState("");
+  const [preparando, setPreparando] = useState(false);
+  const [grande, setGrande] = useState(false);
+  const caixa = useRef<HTMLDivElement>(null);
+  const [largura, setLargura] = useState(600);
+  const capa = o.fotosEscolhidas[0] || a.fotos[0]?.url || "";
+  const temaAtual = o.tema || "azul";
+
+  // ajusta as fotos escolhidas (tira as faixas) só uma vez e guarda
+  useEffect(() => {
+    const faltam = o.fotosEscolhidas.filter((u) => u && !cache.current.has(u));
+    if (!faltam.length) return;
+    let vivo = true;
+    setPreparando(true);
+    prepararFotos(faltam)
+      .then((m) => {
+        m.forEach((v, k) => cache.current.set(k, v));
+        if (vivo) setVersao((x) => x + 1);
+      })
+      .catch(() => {})
+      .finally(() => vivo && setPreparando(false));
+    return () => {
+      vivo = false;
+    };
+  }, [o.fotosEscolhidas, cache]);
+
+  // monta a prévia com um pequeno atraso para não pesar enquanto digita
+  useEffect(() => {
+    const t = setTimeout(() => {
+      try {
+        setHtml(htmlApresentacao(a, { ...o, corretorFoto: fotoManual() || ultimaFotoWhatsApp() || o.corretorFoto || null }, cache.current, { previa: true }));
+      } catch {
+        /* dados incompletos */
+      }
+    }, 450);
+    return () => clearTimeout(t);
+  }, [a, o, versao, cache]);
+
+  useEffect(() => {
+    const el = caixa.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setLargura(el.clientWidth));
+    ro.observe(el);
+    setLargura(el.clientWidth);
+    return () => ro.disconnect();
+  }, [grande]);
+
+  const LARG_PAG = 860; // 210 mm + margens, em px
+  const escala = Math.min(1, largura / LARG_PAG);
+  const alturaVisivel = grande ? window.innerHeight - 150 : 640;
+
+  return (
+    <div className={grande ? "fixed inset-0 z-50 bg-background/95 backdrop-blur p-4 md:p-6 flex flex-col gap-3" : "rounded-xl border p-4 space-y-3"}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="font-semibold flex items-center gap-2">
+          <Eye className="w-4 h-4" /> Prévia da apresentação
+          {preparando && (
+            <span className="text-xs font-normal text-muted-foreground inline-flex items-center gap-1">
+              <Loader2 className="w-3 h-3 animate-spin" /> ajustando as fotos…
+            </span>
+          )}
+        </h2>
+        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setGrande((g) => !g)}>
+          {grande ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {grande ? "Fechar tela cheia" : "Tela cheia"}
+        </Button>
+      </div>
+
+      <div className="flex gap-3 overflow-x-auto pb-1">
+        {TEMAS.map((t) => {
+          const ativo = temaAtual === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              onClick={() => onTema(t.id)}
+              title={`Tema ${t.nome}`}
+              className={`group shrink-0 text-left rounded-xl p-1 transition ${ativo ? "ring-2 ring-amber-400 bg-amber-400/10" : "hover:bg-muted"}`}
+            >
+              <div
+                className="relative w-[92px] h-[130px] rounded-lg overflow-hidden shadow-md bg-slate-700 bg-cover bg-center"
+                style={{ backgroundImage: capa ? `url("${cache.current.get(capa)?.src || capa}")` : undefined }}
+              >
+                <div className="absolute inset-0" style={{ background: `linear-gradient(180deg, ${rgbaHex(t.p, 0.45)} 0%, ${rgbaHex(t.p, 0)} 25%, ${rgbaHex(t.p, 0.9)} 72%, ${t.p} 100%)` }} />
+                <div className="absolute inset-[4px] rounded border border-white/30" />
+                <div className="absolute left-2 right-2 bottom-2 text-white">
+                  <div className="h-[2px] w-5 mb-1 rounded" style={{ background: t.d }} />
+                  <div className="text-[9px] leading-tight font-bold line-clamp-2" style={{ fontFamily: t.titulo }}>
+                    {a.titulo || "Seu imóvel"}
+                  </div>
+                  {a.preco ? <div className="text-[8px] mt-0.5 opacity-90">{brl0(a.preco)}</div> : null}
+                </div>
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-xs px-0.5">
+                <span className="w-2.5 h-2.5 rounded-full" style={{ background: t.p }} />
+                <span className="w-2.5 h-2.5 rounded-full -ml-1" style={{ background: t.d }} />
+                <span className={ativo ? "font-semibold" : ""}>{t.nome}</span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      <div ref={caixa} className={`rounded-lg bg-slate-200 dark:bg-slate-800 overflow-y-auto overflow-x-hidden ${grande ? "flex-1" : ""}`} style={grande ? undefined : { height: alturaVisivel }}>
+        {html ? (
+          <iframe
+            title="Prévia da apresentação"
+            srcDoc={html}
+            sandbox="allow-same-origin"
+            style={{ width: LARG_PAG, height: 30000, border: 0, transform: `scale(${escala})`, transformOrigin: "top left", display: "block", marginBottom: -30000 * (1 - escala) }}
+            onLoad={(e) => {
+              const f = e.currentTarget;
+              const h = f.contentDocument?.documentElement.scrollHeight;
+              if (h) {
+                f.style.height = `${h}px`;
+                f.style.marginBottom = `${-h * (1 - escala)}px`;
+              }
+            }}
+          />
+        ) : (
+          <div className="h-full flex items-center justify-center text-sm text-muted-foreground gap-2">
+            <Loader2 className="w-4 h-4 animate-spin" /> Montando a prévia…
+          </div>
+        )}
+      </div>
+      <p className="text-xs text-muted-foreground">A prévia muda na hora conforme você troca tema, fotos, textos ou valores. O PDF sai igual a ela.</p>
     </div>
   );
 }
