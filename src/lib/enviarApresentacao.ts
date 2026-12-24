@@ -124,3 +124,26 @@ export function baixarBlob(blob: Blob, nome: string) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 export { nomeArquivo };
+
+/** Envia a apresentação (PDF) com o texto junto, pelo WhatsApp do OpenWA. Sem OpenWA: baixa o PDF e copia o texto. */
+export async function enviarApresentacaoWhatsApp(a: Anuncio, o: Opcoes, lead: { nome?: string | null; telefone?: string | null }, texto: string, aoAndar?: (t: string) => void, pdfPronto?: Blob | null): Promise<"enviado" | "baixado"> {
+  if (!lead.telefone) throw new Error("Esse lead não tem telefone.");
+  const { enviarMidiaPorUrl, esperaParaEnviar, statusOpenWA } = await import("@/lib/openwa");
+  const st = await statusOpenWA();
+  const pdf = pdfPronto || (await gerarPdfApresentacao(a, { ...o, cliente: lead.nome || o.cliente }, aoAndar));
+  if (!st.ligado || st.status !== "ready") {
+    baixarBlob(pdf, nomeArquivo(a, lead.nome || ""));
+    await navigator.clipboard.writeText(texto).catch(() => {});
+    return "baixado";
+  }
+  const falta = esperaParaEnviar();
+  if (falta > 0) {
+    aoAndar?.(`Aguardando o intervalo de 2 minutos entre envios (${Math.ceil(falta / 1000)} s)…`);
+    await new Promise((ok) => setTimeout(ok, falta + 500));
+  }
+  aoAndar?.("Guardando o PDF…");
+  const g = await guardarPdf(pdf, a, lead.nome || "");
+  aoAndar?.("Enviando pelo WhatsApp…");
+  await enviarMidiaPorUrl(lead.telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto });
+  return "enviado";
+}

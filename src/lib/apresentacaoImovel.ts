@@ -127,6 +127,37 @@ export function textoAbertura(a: Anuncio, cliente: string, objetivo: Opcoes["obj
     : `${oi}eparei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei a conta do aluguel, da rentabilidade e de como fica a compra financiada.`;
 }
 
+
+// O portal às vezes "come" pedaços da descrição e deixa "[LINK_REMOVIDO]" (ele acha que "bairro.A" é um site).
+// Aqui o texto é costurado de volta: completa a palavra cortada quando dá, tira a preposição solta e começa a frase nova.
+const PALAVRAS = ["escritório", "frequência", "condomínio", "apartamento", "bairro", "região", "cozinha", "varanda", "academia", "piscina", "metrô", "shopping", "comércio", "comércios", "mobiliado", "mobília", "conforto", "praticidade", "tranquilidade", "segurança", "lazer", "ambiente", "ambientes", "estação", "dormitório", "banheiro", "lavanderia", "comodidade", "comodidades", "conveniência", "localização", "mercado", "mercados", "restaurante", "restaurantes", "entorno", "vizinhança", "rotina", "imóvel", "prédio", "edifício", "sala", "quarto", "suíte", "área", "vista", "iluminação", "ventilação"];
+const SOLTAS = /\s+(do|da|dos|das|de|no|na|nos|nas|em|com|para|pra|por|pelo|pela|e|o|a|os|as|um|uma|ao|à|seu|sua)$/i;
+export function limparDescricao(t: string): string {
+  if (!t || !/\[?LINK[_ ]REMOVIDO\]?/i.test(t)) return t;
+  const partes = t.split(/\s*\[?LINK[_ ]REMOVIDO\]?\s*/i);
+  let out = "";
+  partes.forEach((p, i) => {
+    let s = p.trim();
+    if (i < partes.length - 1) {
+      // fim cortado: completa a palavra ou tira o pedaço que sobrou
+      for (let k = 0; k < 3 && SOLTAS.test(s); k++) s = s.replace(SOLTAS, "");
+      const m = s.match(/(\S+)$/);
+      if (m && m[1].length >= 4) {
+        const w = m[1].toLowerCase();
+        const cheia = PALAVRAS.find((x) => x.startsWith(w) && x !== w);
+        if (cheia) s = s.slice(0, -m[1].length) + cheia;
+        else if (!PALAVRAS.includes(w) && /[áéíóúâêôãõ]$/i.test(w)) s = s.slice(0, -m[1].length).trim();
+      }
+      for (let k = 0; k < 3 && SOLTAS.test(s); k++) s = s.replace(SOLTAS, "");
+      s = s.replace(/[,;:\s]+$/, "");
+      if (s && !/[.!?]$/.test(s)) s += ".";
+    }
+    if (i > 0 && s) s = s.charAt(0).toUpperCase() + s.slice(1);
+    if (s) out += (out ? " " : "") + s;
+  });
+  return out.replace(/\s{2,}/g, " ").trim();
+}
+
 export async function lerAnuncio(link: string): Promise<Anuncio> {
   const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { url: link } });
   if (error) throw new Error("O servidor não respondeu. Tente de novo em alguns segundos.");
@@ -134,6 +165,7 @@ export async function lerAnuncio(link: string): Promise<Anuncio> {
   const d = data.dados as Anuncio;
   // o QuintoAndar manda o tipo em código ("StudioOuKitchenette", "CasaCondominio"): vira nome normal
   const TIPOS: Record<string, string> = { StudioOuKitchenette: "Studio", CasaCondominio: "Casa em condomínio", Apartamento: "Apartamento", Casa: "Casa", Cobertura: "Cobertura" };
+  if (d) d.descricao = limparDescricao(d.descricao || "");
   if (d?.tipo) d.tipo = TIPOS[d.tipo] || d.tipo.replace(/([a-z])([A-Z])/g, "$1 $2");
   return d;
 }
@@ -541,7 +573,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
   const imovelHtml = pagina(
     `${secao("O imóvel", `${esc(a.tipo || "Imóvel")}${a.bairro ? ` em ${esc(a.bairro)}` : ""}`)}
      <div class="ficha">${ficha.map(([i, r, v]) => `<div><span class="bola">${ic(i, AZUL, 22)}</span><b>${esc(v)}</b><span>${esc(r)}</span></div>`).join("")}</div>
-     ${a.descricao ? `<blockquote>${esc(a.descricao)}</blockquote>` : ""}
+     ${a.descricao ? `<blockquote>${esc(limparDescricao(a.descricao))}</blockquote>` : ""}
      <div class="duas">
        <div class="bloco"><h3>No apartamento</h3>${lista(a.comodidades.slice(0, 12))}</div>
        <div class="bloco"><h3>No condomínio</h3>${lista(a.lazer.slice(0, 12))}</div>

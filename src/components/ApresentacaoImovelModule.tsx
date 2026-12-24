@@ -8,10 +8,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Check, Eye, FileDown, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
+import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
 import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
+import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -141,6 +142,30 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     salvar();
     if (!(await aberto)) return toast.error("O navegador bloqueou a janela. Libere pop-ups para o Inmovya.");
     toast.success("Na janela que abriu, escolha “Salvar como PDF” e salve.");
+  };
+
+  const [textoEnvio, setTextoEnvio] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState("");
+  const abrirEnvio = () => {
+    if (!a || !o) return;
+    if (!lead?.telefone) return toast.error("Escolha o lead (com telefone) em “Para quem” antes de enviar.");
+    if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
+    setTextoEnvio(fichaDoImovel(a, o, lead.nome || ""));
+  };
+  const enviarAgora = async () => {
+    if (!a || !o || !lead?.telefone || textoEnvio == null) return;
+    if (!(await confirmar(`Enviar para ${lead.nome || "o lead"} pelo WhatsApp a apresentação em PDF com este texto junto?`, { ok: "Enviar", titulo: "Enviar apresentação", perigo: false }))) return;
+    try {
+      await salvar();
+      const r = await enviarApresentacaoWhatsApp(a, { ...o, cliente: lead.nome || o.cliente }, lead, textoEnvio, setEnviando);
+      if (leadId) await db.from("lead_timeline").insert({ lead_id: leadId, type: "note", title: r === "enviado" ? "Apresentação de imóvel enviada pelo WhatsApp" : "Apresentação de imóvel baixada", description: `${a.titulo || "Imóvel"}${a.preco ? ` · ${brl0(a.preco)}` : ""}`, author: "Inmovya" }).then(() => {}, () => {});
+      if (r === "enviado") { toast.success(`Apresentação enviada para ${lead.nome || "o lead"}.`); setTextoEnvio(null); }
+      else toast.info("O OpenWA está desligado: baixei o PDF e copiei o texto. É só anexar no WhatsApp e colar.");
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui enviar.");
+    } finally {
+      setEnviando("");
+    }
   };
 
   const abrirSalva = (s: Salva) => {
@@ -377,10 +402,24 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
             <Button onClick={gerarPdf} className="gap-2">
               <FileDown className="w-4 h-4" /> Gerar PDF
             </Button>
+            <Button onClick={abrirEnvio} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={!!enviando}>
+              {enviando ? <Loader2 className="w-4 h-4 animate-spin" /> : <SendHorizonal className="w-4 h-4" />} Enviar pelo WhatsApp
+            </Button>
             <Button variant="outline" onClick={async () => (await salvar()) && toast.success("Apresentação salva.")} className="gap-2">
               <Check className="w-4 h-4" /> Salvar
             </Button>
             <span className="text-xs text-muted-foreground">O PDF não mostra o link do anúncio, o portal nem a rua. O endereço vai só no agendamento da visita.</span>
+            {textoEnvio != null && (
+              <div className="w-full space-y-2 border-t pt-3">
+                <p className="text-xs font-semibold">Vai o PDF da apresentação com este texto junto (para {lead?.nome || "o lead"}) · {textoEnvio.length}/1000</p>
+                <Textarea value={textoEnvio} onChange={(e) => setTextoEnvio(e.target.value.slice(0, 1024))} rows={9} className="text-xs" />
+                {enviando && <p className="flex items-center gap-2 text-xs"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {enviando}</p>}
+                <div className="flex gap-2 justify-end">
+                  <Button variant="ghost" size="sm" disabled={!!enviando} onClick={() => setTextoEnvio(null)}>Cancelar</Button>
+                  <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={!!enviando} onClick={enviarAgora}><SendHorizonal className="w-3.5 h-3.5" /> Enviar PDF + texto</Button>
+                </div>
+              </div>
+            )}
           </div>
         </>
       )}
