@@ -14,7 +14,6 @@ import {
 import {
   Home,
   Sparkles,
-  Compass,
   MessageCircle,
   Users,
   FileText,
@@ -47,7 +46,6 @@ const grupos: { titulo: string; itens: Item[] }[] = [
     titulo: "Dia a dia",
     itens: [
       { id: "arena", label: "Hoje", icon: Home },
-      { id: "piloto", label: "Piloto do dia", icon: Compass },
       { id: "agenda", label: "Agenda", icon: CalendarIcon },
       { id: "conversas", label: "Conversas", icon: MessageCircle },
       { id: "leads", label: "Leads", icon: Users },

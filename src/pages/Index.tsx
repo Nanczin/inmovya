@@ -26,7 +26,6 @@ import { avisarInmovyaPronto } from "@/components/SplashInmovya";
 // Telas carregadas sob demanda: o Inmovya abre mais rápido. Depois de abrir, elas são baixadas em segundo plano,
 // então trocar de tela continua instantâneo.
 import { AvisoInstalarCelular } from "@/components/InstalarApp";
-import { PilotoMini } from "@/components/PilotoMini";
 const LeadsModule = lazy(() => import("@/components/LeadsModule").then((x) => ({ default: x.LeadsModule })));
 const GmailSystemModule = lazy(() => import("@/components/GmailSystemModule").then((x) => ({ default: x.GmailSystemModule })));
 const MailingModule = lazy(() => import("@/components/MailingModule").then((x) => ({ default: x.MailingModule })));
@@ -36,7 +35,6 @@ const ConfiguracoesModule = lazy(() => import("@/components/ConfiguracoesModule"
 const AgendaModule = lazy(() => import("@/components/AgendaModule").then((x) => ({ default: x.AgendaModule })));
 const NegociosModule = lazy(() => import("@/components/NegociosModule").then((x) => ({ default: x.NegociosModule })));
 const FilaWhatsAppModule = lazy(() => import("@/components/FilaWhatsAppModule").then((x) => ({ default: x.FilaWhatsAppModule })));
-const PilotoModule = lazy(() => import("@/components/PilotoModule").then((x) => ({ default: x.PilotoModule })));
 const OPlanoModule = lazy(() => import("@/components/OPlanoModule").then((x) => ({ default: x.OPlanoModule })));
 const HistoricoAcoesModule = lazy(() => import("@/components/HistoricoAcoesModule").then((x) => ({ default: x.HistoricoAcoesModule })));
 const InmovyaIAModule = lazy(() => import("@/components/InmovyaIAModule").then((x) => ({ default: x.InmovyaIAModule })));
@@ -89,7 +87,6 @@ const preCarregarTelas = () => {
     () => import("@/components/NegociosModule"),
     () => import("@/components/EsteirasModule"),
     () => import("@/components/OPlanoModule"),
-    () => import("@/components/PilotoModule"),
     () => import("@/components/FilaWhatsAppModule"),
     () => import("@/components/LigacoesModule"),
     () => import("@/components/AgendaModule"),
@@ -136,7 +133,7 @@ const Index = () => {
   // Links diretos: /leads?lead=ID · /negocios?coluna=p2 · /esteiras?esteira=ID · /ligacoes · /relatorios?registrar=1 · /agenda
   useEffect(() => {
     const seg = location.pathname.replace(/^\/+/, "").split("/")[0];
-    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda", hoje: "arena", conversas: "conversas", configuracoes: "settings", apresentacao: "apresentacao", historico: "historico", fluxo: "fluxo" };
+    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "arena", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda", hoje: "arena", conversas: "conversas", configuracoes: "settings", apresentacao: "apresentacao", historico: "historico", fluxo: "fluxo" };
     const mod = modulos[seg];
     if (!mod) return;
     const p = new URLSearchParams(location.search);
@@ -221,8 +218,6 @@ const Index = () => {
         return <EsteirasModule key={navKey} initialEsteiraId={navigationParams?.esteira} />;
       case "whatsapp":
         return <FilaWhatsAppModule onIr={handleNavigation} />;
-      case "piloto":
-        return <PilotoModule onIr={handleNavigation} />;
       case "o-plano":
         return <OPlanoModule onIr={handleNavigation} />;
       case "mailing": // Mailing e Ligações agora são uma tela só: Oferta Ativa
@@ -302,7 +297,6 @@ const Index = () => {
               </Suspense>
             </div>
           </main>
-          <PilotoMini activeModule={activeModule} onIr={handleNavigation} />
           <BarraMobile ativo={activeModule} onIr={(m) => handleNavigation(m)} />
         </div>
       </div>

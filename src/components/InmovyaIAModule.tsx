@@ -1,6 +1,7 @@
 // Tela "Inmovya IA": configuração (chave do Groq), rodada automática a cada 2h, insights do dia e
 // um cartão por lead (etapa, resumo, próximo passo, mensagem sugerida, perfil e imóveis do QuintoAndar).
 // Também exporta IAAutomatica: roda sozinha enquanto o Inmovya e o WhatsApp Web estão abertos.
+import { FotoLead } from "@/components/FotoLead";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -251,7 +252,10 @@ function CartaoLead({ it, buscando, onBuscar, onIr }: { it: LeadIA & { nome: str
   return (
     <div className="rounded-xl border p-4 space-y-3">
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className="font-semibold hover:underline text-left" onClick={() => onIr?.("leads", { id: it.lead_id })}>{it.nome}</button>
+        <button type="button" className="flex items-center gap-2 font-semibold hover:underline text-left" onClick={() => onIr?.("leads", { id: it.lead_id })}>
+          <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={32} />
+          {it.nome}
+        </button>
         <span className="text-xs rounded-full px-2 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
         {it.mudou_etapa && <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">↗ {it.etapa_antes || "?"} → {it.etapa}</span>}
         {!it.mudou_etapa && it.etapa && it.etapa_antes && it.etapa !== it.etapa_antes && <span className="text-xs rounded-full px-2 py-0.5 bg-violet-500/15 text-violet-700 dark:text-violet-300" title={it.motivo || ""}>IA sugere {it.etapa}</span>}

@@ -1,6 +1,7 @@
 // Copiloto Inmovya: a Inmovya IA numa conversa que abre em qualquer tela (botão no topo, aba no canto
 // direito ou Alt+C). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
 // esteiras, histórico e as análises das conversas, e procura imóveis. Nunca envia mensagem nem muda dados.
+import { FotoLead } from "@/components/FotoLead";
 import { CopilotoTreino } from "@/components/CopilotoTreino";
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -16,6 +17,7 @@ const CHAVE = "inmovya.copiloto.conversa";
 export const abrirCopiloto = (pergunta?: string) => window.dispatchEvent(new CustomEvent("inmovya:copiloto", { detail: { pergunta } }));
 
 const SUGESTOES = [
+  "O que eu devo fazer agora, pela minha rotina?",
   "Como está o meu mês em relação às metas?",
   "Quem eu devo chamar hoje e por quê?",
   "Quais leads estão mais quentes agora?",
@@ -41,7 +43,13 @@ function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
     const partes = s.split(/(\[\[lead:[^\]|]+\|[^\]]+\]\]|\*\*[^*]+\*\*)/g);
     return partes.map((p, i) => {
       const m = p.match(/^\[\[lead:([^\]|]+)\|([^\]]+)\]\]$/);
-      if (m) return <button key={`${k}${i}`} type="button" className="font-semibold text-sky-700 dark:text-sky-300 underline underline-offset-2" onClick={() => onLead(m[1])}>{m[2]}</button>;
+      if (m)
+        return (
+          <button key={`${k}${i}`} type="button" className="inline-flex items-center gap-1 align-middle rounded-full bg-sky-500/10 hover:bg-sky-500/20 pl-0.5 pr-2 py-0.5 font-semibold text-sky-700 dark:text-sky-300" onClick={() => onLead(m[1])}>
+            <FotoLead leadId={m[1]} nome={m[2]} tamanho={20} />
+            {m[2]}
+          </button>
+        );
       const b = p.match(/^\*\*([^*]+)\*\*$/);
       if (b) return <b key={`${k}${i}`}>{inline(b[1], `${k}${i}b`)}</b>;
       return <Fragment key={`${k}${i}`}>{p}</Fragment>;
@@ -131,7 +139,10 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
       const historico = nova.filter((m) => !m.erro).map(({ role, content }) => ({ role, content }));
       let r: any = null;
       for (let tentativa = 0; tentativa < 2; tentativa++) {
-        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: historico } });
+        // o Copiloto precisa da hora de agora (rotina do dia): vai junto com a última pergunta
+        const agoraSP = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+        const comHora = historico.map((m: any, i: number) => (i === historico.length - 1 && m.role === "user" ? { ...m, content: `${m.content}\n\n(agora: ${agoraSP})` } : m));
+        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: comHora } });
         if (error) throw new Error("O servidor da Inmovya IA não respondeu. Tente de novo.");
         r = data;
         if (r?.limite && tentativa === 0) {
