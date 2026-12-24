@@ -286,8 +286,8 @@ export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "
   if (!st.ligado) throw new Error("O OpenWA não está ligado neste computador.");
   if (st.status !== "ready") throw new Error("O WhatsApp do OpenWA não está conectado (Configurações → Conectar WhatsApp).");
   const id = await sessao();
-  const corpo = m.tipo === "imagem" ? { chatId: chat, url: m.url, caption: m.legenda || undefined } : { chatId: chat, url: m.url, filename: m.nomeArquivo || "arquivo.pdf", caption: m.legenda || undefined };
-  const r = await chamar(`/sessions/${id}/messages/${m.tipo === "imagem" ? "send-image" : "send-file"}`, { method: "POST", body: JSON.stringify(corpo), headers: { "Idempotency-Key": crypto.randomUUID() } }, 90000);
+  const corpo = m.tipo === "imagem" ? { chatId: chat, url: m.url, caption: m.legenda || undefined } : { chatId: chat, url: m.url, mimetype: "application/pdf", filename: m.nomeArquivo || "arquivo.pdf", caption: m.legenda || undefined };
+  const r = await chamar(`/sessions/${id}/messages/${m.tipo === "imagem" ? "send-image" : "send-document"}`, { method: "POST", body: JSON.stringify(corpo), headers: { "Idempotency-Key": crypto.randomUUID() } }, 90000);
   try { localStorage.setItem(CHAVE_ULTIMO_ENVIO, String(Date.now())); } catch { /* ok */ }
   return { id: r?.id || r?.messageId };
 }
