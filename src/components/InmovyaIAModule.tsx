@@ -68,7 +68,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
-  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }>>({});
+  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }>>({});
   const [idx, setIdx] = useState(0);
   const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string; texto?: string } | null>(null);
 
@@ -119,9 +119,9 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const buscarPara = async (it: LeadIA, pedido = "", pelaConversa = false) => {
     setBuscando(it.lead_id);
     try {
-      const r = pelaConversa ? await buscarIdealPelaConversa(it.lead_id, it.telefone, it.perfil || {}, pedido) : await buscarImoveisDetalhado(it.perfil || {}, pedido);
+      const r = pelaConversa ? await buscarIdealPelaConversa(it.lead_id, it.telefone, it.perfil || {}, pedido, it.imoveis || []) : await buscarImoveisDetalhado(it.perfil || {}, pedido, it.imoveis || []);
       const imoveis = r.imoveis;
-      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo, entendi: (r as any).entendi, evidencias: (r as any).evidencias, falta_saber: (r as any).falta_saber, lido: (r as any).lido } }));
+      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo, entendi_pedido: (r as any).entendi_pedido, entendi: (r as any).entendi, evidencias: (r as any).evidencias, falta_saber: (r as any).falta_saber, lido: (r as any).lido } }));
       await db.from("lead_ia").update(pelaConversa && r.perfil ? { imoveis, perfil: r.perfil } : { imoveis }).eq("lead_id", it.lead_id);
       toast.success(imoveis.length ? `${imoveis.length} imóveis encontrados` : "Nada encontrado com esses filtros", { description: r.resumo || undefined });
       carregar();
@@ -353,7 +353,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
@@ -460,6 +460,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
             {buscando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Buscar
           </Button>
         </div>
+        {infoBusca?.entendi_pedido && <p className="text-xs rounded-lg bg-sky-500/10 px-2.5 py-1.5"><b>🔎 Entendi o seu pedido:</b> {infoBusca.entendi_pedido}</p>}
         {infoBusca?.resumo && <p className="text-[11px] text-muted-foreground">Filtros usados: <b>{infoBusca.resumo}</b></p>}
         {infoBusca?.avisos?.map((a, i) => <p key={i} className="text-[11px] text-amber-700 dark:text-amber-300">⚠ {a}</p>)}
         {(it.imoveis || []).length > 0 ? (

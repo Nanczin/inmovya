@@ -219,7 +219,7 @@ const TIPO_NOME: Record<string, string> = { StudioOuKitchenette: "Studio", Apart
 const brl = (n: number) => "R$ " + Math.round(n).toLocaleString("pt-BR");
 const mil = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(".", ",").replace(/,?0+$/, "")} mi` : `${Math.round(n / 1000)} mil`);
 
-type Filtros = { regioes: string[]; ticket_min: number | null; ticket_max: number | null; dorms: number | null; vagas: number | null; area_min: number | null; area_max: number | null; tipo: string; objetivo: string; planta_ou_pronto: string; perto_de: string };
+type Filtros = { ordenar?: string; regioes: string[]; ticket_min: number | null; ticket_max: number | null; dorms: number | null; vagas: number | null; area_min: number | null; area_max: number | null; tipo: string; objetivo: string; planta_ou_pronto: string; perto_de: string };
 
 function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: string[] } {
   const avisos: string[] = [];
@@ -232,24 +232,26 @@ function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: stri
     avisos.push(`Sem valor máximo: usei ${brl(ticket_max)} (entrada de ${brl(entrada)} como 20%).`);
   }
   let ticket_min = num(extra.ticket_min);
-  if (!ticket_min && ticket_max) ticket_min = Math.round(ticket_max * 0.45 / 10000) * 10000;
+  if (!ticket_min && ticket_max && extra.ordenar !== "menor_preco") ticket_min = Math.round(ticket_max * 0.45 / 10000) * 10000;
   const tipo = String(extra.tipo || "").toLowerCase();
-  const dorms = num(extra.dorms) ?? num(perfil?.dorms);
+  const doPedido = !!extra.__pedido; // com pedido escrito, quartos/vaga/área vêm só do pedido
+  const dorms = num(extra.dorms) ?? (doPedido ? null : num(perfil?.dorms));
   const f: Filtros = {
     regioes,
     ticket_min,
     ticket_max,
     dorms: tipo.startsWith("studio") ? 1 : dorms,
-    vagas: num(extra.vagas) ?? num(perfil?.vagas),
+    vagas: doPedido ? (num(extra.vagas) || null) : num(extra.vagas) ?? num(perfil?.vagas),
     area_min: num(extra.area_min),
     area_max: num(extra.area_max),
     tipo: /studio|kitnet|kitchenette/.test(tipo) ? "studio" : /casa/.test(tipo) ? "casa" : /apart/.test(tipo) ? "apartamento" : "",
     objetivo: String(extra.objetivo || perfil?.objetivo || ""),
     planta_ou_pronto: String(perfil?.planta_ou_pronto || ""),
     perto_de: String(extra.perto_de || ""),
+    ordenar: String(extra.ordenar || ""),
   };
   if (f.planta_ou_pronto === "planta") avisos.push("O lead prefere na planta: o QuintoAndar só tem imóveis prontos (usados ou novos). Use como comparação de preço do bairro.");
-  if (!f.ticket_max) avisos.push("Sem valor máximo nem entrada: a busca ficou ampla. Pergunte o ticket ao lead para acertar.");
+  if (!f.ticket_max && !f.ordenar) avisos.push("Sem valor máximo nem entrada: a busca ficou ampla. Pergunte o ticket ao lead para acertar.");
   return { f, avisos };
 }
 
@@ -356,7 +358,7 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
   });
   const ranqueados = unicos
     .map((h) => ({ h, ...pontuar(h, f, pedidos) }))
-    .sort((a, b) => Number(b.naRegiao) - Number(a.naRegiao) || b.s - a.s)
+    .sort((a, b) => Number(b.naRegiao) - Number(a.naRegiao) || (f.ordenar === "menor_preco" ? a.h.salePrice - b.h.salePrice : f.ordenar === "maior_preco" ? b.h.salePrice - a.h.salePrice : f.ordenar === "maior_area" ? (b.h.area || 0) - (a.h.area || 0) : f.ordenar === "rentabilidade" ? (b.h.yield || 0) - (a.h.yield || 0) : b.s - a.s))
     .slice(0, 8)
     .map(({ h, naRegiao, motivos }) => ({
       fonte: "QuintoAndar",
@@ -377,18 +379,43 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
     }));
   if (usouVizinhos && ranqueados.some((x) => x.vizinho)) avisos.push("Poucas opções no bairro pedido: incluí bairros vizinhos (marcados).");
   if (!ranqueados.length) avisos.push("Nada passou nos filtros. Tente subir o valor máximo, tirar a vaga ou outro bairro.");
-  const resumo = [f.regioes.join(", ") || "São Paulo", f.tipo || "", f.dorms ? `${f.dorms} dorm.` : "", f.vagas ? `${f.vagas}+ vaga` : "", f.ticket_max ? `${f.ticket_min ? mil(f.ticket_min) + " a " : "até "}${mil(f.ticket_max)}` : "", f.area_min ? `${f.area_min}+ m²` : ""].filter(Boolean).join(" · ");
+  const resumo = [f.regioes.join(", ") || "São Paulo", f.tipo || "", f.dorms ? `${f.dorms} dorm.` : "", f.vagas ? `${f.vagas}+ vaga` : "", f.ticket_max ? `${f.ticket_min ? mil(f.ticket_min) + " a " : "até "}${mil(f.ticket_max)}` : "", f.area_min ? `${f.area_min}+ m²` : "", f.ordenar === "menor_preco" ? "mais baratos primeiro" : f.ordenar === "maior_preco" ? "mais caros primeiro" : f.ordenar === "maior_area" ? "maiores primeiro" : f.ordenar === "rentabilidade" ? "melhor aluguel primeiro" : ""].filter(Boolean).join(" · ");
   return { imoveis: ranqueados, avisos, filtros: { ...f, resumo }, analisados: achados.size };
 }
 
-// entende um pedido em texto livre ("studio até 450 mil perto do metrô em Pinheiros") e vira filtros
-async function filtrosDoPedido(chave: string, modelo: string, pedido: string, perfil: any) {
+// entende um pedido em texto livre ("algo mais barato", "studio até 450 mil com vaga em Pinheiros") e vira filtros
+async function filtrosDoPedido(chave: string, modelo: string, pedido: string, perfil: any, anteriores: any[] = []) {
   if (!pedido.trim() || !chave) return {};
+  const vistos = (anteriores || []).slice(0, 8).map((x: any) => `${x.titulo || ""} · R$ ${Math.round(Number(x.preco) || 0).toLocaleString("pt-BR")} · ${x.area || "?"} m² · ${x.vagas ?? 0} vaga`).join("\n");
   const r = await chamarGroq(chave, modelo, [
-    { role: "system", content: "Você transforma pedidos de busca de imóveis em São Paulo em filtros. Responda só JSON." },
-    { role: "user", content: `Perfil atual do lead: ${JSON.stringify(perfil || {})}\nPedido do corretor: "${pedido}"\nResponda: {"regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","perto_de":""}. Valores em reais inteiros (\"450 mil\" = 450000, \"1,2 mi\" = 1200000). Use o perfil só para o que o pedido não disser. Se o pedido citar um lugar (metrô, avenida, shopping), coloque em perto_de e escolha os bairros onde ele fica.` },
-  ], 600);
-  return r?.json && typeof r.json === "object" ? r.json : {};
+    { role: "system", content: "Você transforma pedidos de busca de imóveis em São Paulo em filtros, entendendo o jeito que um corretor fala. Responda só JSON." },
+    { role: "user", content: `Perfil do lead: ${JSON.stringify(perfil || {})}
+Imóveis que o corretor já está vendo agora:
+${vistos || "(nenhum)"}
+Pedido do corretor: "${pedido}"
+
+Regras:
+- O PEDIDO manda. Só use o perfil para o que o pedido não falar (região e objetivo, principalmente).
+- "mais barato"/"mais em conta"/"menor preço" sem valor: ticket_max = 90% do MAIS BARATO já mostrado (se houver) e ordenar = "menor_preco".
+- "mais caro"/"mais alto padrão": ticket_min = o mais caro já mostrado e ordenar = "maior_preco".
+- "maior"/"mais espaço": area_min = maior área já mostrada e ordenar = "maior_area". "menor": area_max.
+- "melhor rentabilidade"/"pra alugar": ordenar = "rentabilidade".
+- "com vaga" = vagas 1; "sem vaga", "não precisa de vaga" ou o pedido não falar de vaga = vagas 0.
+- "1 dormitório"/"1 quarto" = dorms 1; "studio" = tipo studio.
+- Valores em reais inteiros ("450 mil" = 450000, "1,2 mi" = 1200000).
+- Se citar um lugar (metrô, avenida, shopping), coloque em perto_de e escolha os bairros onde ele fica.
+Responda: {"entendi":"1 frase dizendo o que você entendeu do pedido","regioes":["bairros"],"ticket_min":null,"ticket_max":null,"dorms":null,"vagas":0,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","ordenar":"menor_preco|maior_preco|maior_area|rentabilidade|","perto_de":""}` },
+  ], 700);
+  const j: any = r?.json && typeof r.json === "object" ? r.json : {};
+  // garantia: "mais barato" sempre baixa o teto e ordena pelo preço, mesmo se a IA esquecer
+  const precos = (anteriores || []).map((x: any) => Number(x.preco) || 0).filter((x: number) => x > 0);
+  if (/mais\s+barat|mais\s+em\s+conta|menor\s+pre|mais\s+acess|baratinh/i.test(pedido)) {
+    j.ordenar = "menor_preco";
+    if (!Number(j.ticket_max) && precos.length) j.ticket_max = Math.round(Math.min(...precos) * 0.9 / 5000) * 5000;
+    j.ticket_min = null;
+  }
+  if (!/vaga/i.test(pedido)) j.vagas = 0;
+  return { ...j, __pedido: true };
 }
 
 // lê a CONVERSA do lead e tira o que ele procura (só o que o LEAD disse)
@@ -782,7 +809,9 @@ Deno.serve(async (req) => {
       // "ler a conversa e achar o imóvel ideal": entende o pedido pela conversa, busca e escolhe os melhores
       if (Array.isArray(corpo.conversa) && corpo.conversa.length && chave) {
         const lido = await filtrosDaConversa(chave, modelo, corpo.conversa, corpo.perfil).catch(() => null);
-        const extra = { ...(lido || {}), ...(corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil).catch(() => ({})) : {}) };
+        const doPedido: any = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil, corpo.anteriores).catch(() => ({})) : {};
+        const limpo = Object.fromEntries(Object.entries(doPedido).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && !v.length)));
+        const extra = { ...(lido || {}), ...limpo };
         const perfilNovo = { ...(corpo.perfil || {}) };
         for (const k of ["regioes", "ticket_max", "entrada", "dorms", "vagas", "objetivo", "planta_ou_pronto"]) {
           const v = (lido as any)?.[k];
@@ -790,10 +819,10 @@ Deno.serve(async (req) => {
         }
         const r = await buscarQuintoAndar(perfilNovo, extra);
         const imoveis = await escolherIdeais(chave, modelo, String(lido?.entendi || ""), r.filtros, r.imoveis).catch(() => r.imoveis);
-        return responder({ ok: true, ...r, imoveis, entendi: lido?.entendi || "", evidencias: Array.isArray(lido?.evidencias) ? lido.evidencias.slice(0, 4) : [], falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
+        return responder({ ok: true, ...r, imoveis, entendi_pedido: doPedido?.entendi || "", entendi: lido?.entendi || "", evidencias: Array.isArray(lido?.evidencias) ? lido.evidencias.slice(0, 4) : [], falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
       }
-      const extra = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil).catch(() => ({})) : {};
-      return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {}, extra)) });
+      const extra: any = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil, corpo.anteriores).catch(() => ({})) : {};
+      return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {}, extra)), entendi_pedido: extra?.entendi || "" });
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 
