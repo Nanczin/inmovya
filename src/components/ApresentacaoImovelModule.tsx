@@ -151,8 +151,21 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const apagarSalva = async (id: string) => {
-    await db.from("apresentacoes_imovel").delete().eq("id", id);
-    if (salvaId === id) setSalvaId(null);
+    if (!window.confirm("Excluir esta apresentação? Ela some de vez.")) return;
+    setSalvas((l) => l.filter((x) => x.id !== id)); // some na hora
+    const { error, count } = await db.from("apresentacoes_imovel").delete({ count: "exact" }).eq("id", id);
+    if (error || count === 0) {
+      toast.error("Não consegui excluir" + (error ? `: ${error.message}` : "."));
+      return carregarSalvas();
+    }
+    // se ela estava aberta na tela, fecha — senão "Gerar PDF"/"Salvar" criaria uma cópia nova e ela "voltaria"
+    if (salvaId === id) {
+      setSalvaId(null);
+      setA(null);
+      setO(null);
+      setLink("");
+    }
+    toast.success("Apresentação excluída.");
     carregarSalvas();
   };
 

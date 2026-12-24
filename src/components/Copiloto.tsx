@@ -9,7 +9,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Brain, CheckCircle2, ExternalLink, Loader2, Maximize2, Minimize2, Send, SendHorizonal, Trash2 } from "lucide-react";
+import { Brain, CheckCircle2, ExternalLink, History, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, SendHorizonal, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
@@ -163,14 +163,53 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   };
   const fim = useRef<HTMLDivElement>(null);
 
+  // ---- histórico de conversas (guardado no Inmovya, aparece em qualquer aparelho) ----
+  const [convId, setConvId] = useState<string | null>(() => { try { return localStorage.getItem(CHAVE + ".id"); } catch { return null; } });
+  const [historico, setHistorico] = useState<{ id: string; titulo: string; updated_at: string; n: number }[]>([]);
+  const [verHistorico, setVerHistorico] = useState(false);
+  const dbc = supabase as any;
+  const carregarHistorico = async () => {
+    const { data } = await dbc.from("copiloto_conversas").select("id, titulo, updated_at, mensagens").order("updated_at", { ascending: false }).limit(60);
+    setHistorico(((data as any[]) || []).map((c) => ({ id: c.id, titulo: c.titulo, updated_at: c.updated_at, n: Array.isArray(c.mensagens) ? c.mensagens.length : 0 })));
+  };
+  useEffect(() => { if (verHistorico) carregarHistorico(); }, [verHistorico]);
+  const guardando = useRef<number | null>(null);
   useEffect(() => {
     try {
       localStorage.setItem(CHAVE, JSON.stringify(msgs.slice(-40)));
+      if (convId) localStorage.setItem(CHAVE + ".id", convId); else localStorage.removeItem(CHAVE + ".id");
     } catch {
       /* cheio */
     }
     fim.current?.scrollIntoView({ behavior: "smooth" });
+    // salva a conversa no histórico (1,5 s depois da última mudança)
+    if (pensando || !msgs.length) return;
+    if (guardando.current) window.clearTimeout(guardando.current);
+    guardando.current = window.setTimeout(async () => {
+      const titulo = String(msgs.find((m) => m.role === "user")?.content || "Conversa").replace(/\s+/g, " ").slice(0, 70);
+      const linha = { titulo, mensagens: msgs.slice(-80), updated_at: new Date().toISOString() };
+      if (convId) {
+        const { data } = await dbc.from("copiloto_conversas").update(linha).eq("id", convId).select("id");
+        if (data?.length) return;
+      }
+      const { data } = await dbc.from("copiloto_conversas").insert(linha).select("id").single();
+      if (data?.id) setConvId(data.id);
+    }, 1500);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [msgs, pensando]);
+  const novaConversa = () => { setMsgs([]); setConvId(null); setVerHistorico(false); };
+  const abrirConversa = async (id: string) => {
+    const { data } = await dbc.from("copiloto_conversas").select("mensagens").eq("id", id).maybeSingle();
+    setMsgs(Array.isArray(data?.mensagens) ? data.mensagens : []);
+    setConvId(id);
+    setVerHistorico(false);
+  };
+  const excluirConversa = async (id: string) => {
+    if (!window.confirm("Excluir esta conversa do histórico?")) return;
+    setHistorico((h) => h.filter((x) => x.id !== id));
+    await dbc.from("copiloto_conversas").delete().eq("id", id);
+    if (id === convId) { setMsgs([]); setConvId(null); }
+  };
 
   // abrir: botão do topo, a aba do canto ou Alt+C
   useEffect(() => {
@@ -308,8 +347,32 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
             <div className="flex-1 overflow-y-auto">
               <InmovyaIAModule onIr={(m, p) => { setAberto(false); onIr?.(m, p); }} compacto />
             </div>
+          ) : verHistorico ? (
+            <div className={`flex-1 overflow-y-auto py-3 space-y-2 text-sm ${cheia ? "px-[max(1rem,calc((100%-48rem)/2))]" : "px-4"}`}>
+              <div className="flex items-center gap-2">
+                <b className="flex-1">Conversas anteriores</b>
+                <Button size="sm" variant="outline" className="h-8 gap-1" onClick={novaConversa}><MessageSquarePlus className="w-4 h-4" /> Nova</Button>
+                <Button size="sm" variant="ghost" className="h-8" onClick={() => setVerHistorico(false)}>Voltar</Button>
+              </div>
+              {!historico.length && <p className="text-xs text-muted-foreground py-6 text-center">Nenhuma conversa guardada ainda.</p>}
+              {historico.map((c) => (
+                <div key={c.id} className={`group flex items-center gap-2 rounded-xl border px-3 py-2 hover:bg-muted/60 ${c.id === convId ? "border-primary/60 bg-primary/5" : ""}`}>
+                  <button type="button" className="flex-1 min-w-0 text-left" onClick={() => abrirConversa(c.id)}>
+                    <span className="block font-medium truncate">{c.titulo}</span>
+                    <span className="block text-[11px] text-muted-foreground">{new Date(c.updated_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {c.n} mensagens{c.id === convId ? " · aberta" : ""}</span>
+                  </button>
+                  <button type="button" onClick={() => excluirConversa(c.id)} className="p-1.5 rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-500/10" aria-label="Excluir conversa" title="Excluir conversa">
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
           ) : (
             <>
+              <div className={`flex items-center gap-1 border-b py-1.5 ${cheia ? "px-[max(1rem,calc((100%-56rem)/2))]" : "px-4"}`}>
+                <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" onClick={() => setVerHistorico(true)}><History className="w-3.5 h-3.5" /> Histórico</button>
+                <button type="button" className="inline-flex items-center gap-1 rounded-md px-2 py-1 text-xs text-muted-foreground hover:bg-muted hover:text-foreground" onClick={novaConversa}><MessageSquarePlus className="w-3.5 h-3.5" /> Nova conversa</button>
+              </div>
               <div className={`flex-1 overflow-y-auto py-3 space-y-3 text-sm ${cheia ? "px-[max(1rem,calc((100%-56rem)/2))]" : "px-4"}`}>
                 {temChave === false && (
                   <div className="rounded-lg border border-amber-300 bg-amber-400/10 p-3 text-xs">
@@ -387,11 +450,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                     {pensando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
                   </Button>
                 </div>
-                {msgs.length > 0 && (
-                  <button type="button" className="text-[11px] text-muted-foreground inline-flex items-center gap-1 hover:underline" onClick={() => setMsgs([])}>
-                    <Trash2 className="w-3 h-3" /> começar conversa nova
-                  </button>
-                )}
+
               </div>
             </>
           )}
