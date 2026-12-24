@@ -32,27 +32,59 @@ const FORMATO = `Responda neste JSON:
 prioridade: 5 = trabalhar hoje sem falta … 1 = pode esperar. precisa_imoveis = true se o lead está buscando opções e já dá para procurar (tem região ou ticket).
 Valores em reais como número inteiro (ex.: 650000). Se não souber, null ou "".`;
 
-async function chamarGroq(chave: string, modelo: string, mensagens: { role: string; content: string }[], maxTokens = 900) {
-  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-    method: "POST",
-    headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
-    body: JSON.stringify({ model: modelo, messages: mensagens, temperature: 0.2, max_tokens: maxTokens, response_format: { type: "json_object" } }),
-  });
-  if (r.status === 429) {
-    const espera = Number(r.headers.get("retry-after")) || 20;
-    return { erro: "limite", espera };
-  }
-  if (r.status === 401) return { erro: "A chave do Groq não foi aceita. Confira se colou a chave inteira (começa com gsk_)." };
+// modelos em ordem de preferência (os grandes primeiro); usa o primeiro que a conta do Groq tiver
+const PREFERIDOS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+const cacheModelos = new Map<string, { lista: string[]; em: number }>();
+async function modelosDaConta(chave: string): Promise<string[] | { erro: string }> {
+  const c = cacheModelos.get(chave);
+  if (c && Date.now() - c.em < 30 * 60000) return c.lista;
+  const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${chave}` } });
   const j = await r.json().catch(() => null);
-  if (!r.ok) return { erro: j?.error?.message || `Groq respondeu ${r.status}` };
-  const txt = j?.choices?.[0]?.message?.content || "";
-  try {
-    return { json: JSON.parse(txt), uso: j?.usage };
-  } catch {
-    const m = txt.match(/\{[\s\S]*\}/);
-    if (m) try { return { json: JSON.parse(m[0]), uso: j?.usage }; } catch { /* segue */ }
-    return { erro: "A IA respondeu fora do formato." };
+  if (r.status === 401) return { erro: "A chave do Groq não foi aceita. Confira se colou a chave inteira (começa com gsk_)." };
+  if (!r.ok) return { erro: `Groq respondeu ${r.status}: ${j?.error?.message || "sem detalhe"}` };
+  const ids: string[] = (j?.data || []).filter((m: any) => m?.active !== false).map((m: any) => String(m.id));
+  const lista = [...PREFERIDOS.filter((m) => ids.includes(m)), ...ids.filter((m) => !PREFERIDOS.includes(m) && !/whisper|tts|guard|playai|compound|prompt/i.test(m))];
+  cacheModelos.set(chave, { lista, em: Date.now() });
+  return lista;
+}
+
+async function chamarGroq(chave: string, _modelo: string, mensagens: { role: string; content: string }[], maxTokens = 1600): Promise<any> {
+  const lista = await modelosDaConta(chave);
+  if (!Array.isArray(lista)) { console.error("groq modelos:", lista.erro); return { erro: lista.erro }; }
+  if (!lista.length) return { erro: "A sua conta do Groq não tem nenhum modelo de texto liberado." };
+  let ultimoErro = "";
+  for (const modelo of lista.slice(0, 4)) {
+    for (const comJson of [true, false]) {
+      const corpo: any = { model: modelo, messages: mensagens, temperature: 0.2, max_tokens: maxTokens };
+      if (comJson) corpo.response_format = { type: "json_object" };
+      if (/gpt-oss/.test(modelo)) corpo.reasoning_effort = "low"; // modelo que "pensa" antes: pensa pouco, responde rápido
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+        body: JSON.stringify(corpo),
+      });
+      if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+      if (r.status === 401) return { erro: "A chave do Groq não foi aceita. Confira se colou a chave inteira (começa com gsk_)." };
+      const j = await r.json().catch(() => null);
+      if (!r.ok) {
+        ultimoErro = `${modelo}: ${j?.error?.message || `Groq respondeu ${r.status}`}`;
+        console.error("groq erro:", ultimoErro);
+        const msg = String(j?.error?.message || "").toLowerCase();
+        if (comJson && /json|response_format|format/.test(msg)) continue; // tenta o mesmo modelo sem o modo JSON
+        break; // tenta o próximo modelo
+      }
+      const txt = String(j?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "");
+      try {
+        return { json: JSON.parse(txt), uso: j?.usage, modelo };
+      } catch {
+        const m = txt.match(/\{[\s\S]*\}/);
+        if (m) try { return { json: JSON.parse(m[0]), uso: j?.usage, modelo }; } catch { /* segue */ }
+        ultimoErro = `${modelo}: respondeu fora do formato`;
+        console.error("groq formato:", txt.slice(0, 300));
+      }
+    }
   }
+  return { erro: `A IA não respondeu (${ultimoErro || "sem detalhe"}).` };
 }
 
 const corta = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
@@ -140,8 +172,9 @@ Deno.serve(async (req) => {
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 
     if (acao === "testar") {
-      const r = await chamarGroq(chave, modelo, [{ role: "system", content: "Responda só com JSON." }, { role: "user", content: 'Responda {"ok":true,"frase":"uma frase curta de boas-vindas para um corretor"}' }], 80);
-      return responder(r.json ? { ok: true, frase: r.json.frase || "Pronto!", modelo } : { ok: false, erro: r.erro === "limite" ? "Limite do Groq atingido agora; tente em 1 minuto." : r.erro });
+      const r = await chamarGroq(chave, modelo, [{ role: "system", content: "Responda só com JSON." }, { role: "user", content: 'Responda {"ok":true,"frase":"uma frase curta de boas-vindas para um corretor"}' }], 500);
+      if (r.json) await sb.from("ia_config").update({ modelo: r.modelo }).eq("user_id", u.user.id);
+      return responder(r.json ? { ok: true, frase: r.json.frase || "Pronto!", modelo: r.modelo } : { ok: false, erro: r.erro === "limite" ? "Limite do Groq atingido agora; tente em 1 minuto." : r.erro });
     }
 
     if (acao === "analisar") {
@@ -157,7 +190,7 @@ Deno.serve(async (req) => {
       const r = await chamarGroq(chave, modelo, [
         { role: "system", content: REGRAS },
         { role: "user", content: `${metas}Leads analisados hoje:\n${linhas.join("\n")}\n\nDê os insights do dia em JSON: {"manchete":"1 frase","foco_hoje":[{"lead":"nome","porque":"…","acao":"…"}],"alertas":["…"],"oportunidades":["…"],"dica":"1 dica prática de vendas para hoje"}. Máximo 5 itens em foco_hoje.` },
-      ], 900);
+      ], 1600);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       return responder(r.json ? { ok: true, insights: r.json } : { ok: false, erro: r.erro });
     }

@@ -309,21 +309,43 @@ export async function prepararFotos(urls: string[], aoProgresso?: (feitas: numbe
 
 // ---------- sua foto do WhatsApp ----------
 const CHAVE_FOTO = "inmovya.apresentacao.minhaFoto";
-export function pedirMinhaFoto(): Promise<string | null> {
+const CHAVE_FOTO_MANUAL = "inmovya.apresentacao.minhaFotoManual";
+export const fotoManual = () => { try { return localStorage.getItem(CHAVE_FOTO_MANUAL); } catch { return null; } };
+export const salvarFotoManual = (f: string | null) => { try { f ? localStorage.setItem(CHAVE_FOTO_MANUAL, f) : localStorage.removeItem(CHAVE_FOTO_MANUAL); } catch { /* cheio */ } };
+export const ultimaFotoWhatsApp = () => { try { return localStorage.getItem(CHAVE_FOTO); } catch { return null; } };
+/** Foto escolhida do computador, reduzida para 320 px (quadrada). */
+export function lerFotoDoArquivo(arq: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(arq);
+    const i = new Image();
+    i.onload = () => {
+      const lado = 320, esc = Math.max(lado / i.width, lado / i.height);
+      const cv = document.createElement("canvas");
+      cv.width = lado; cv.height = lado;
+      cv.getContext("2d")!.drawImage(i, (lado - i.width * esc) / 2, (lado - i.height * esc) / 2, i.width * esc, i.height * esc);
+      URL.revokeObjectURL(url);
+      res(cv.toDataURL("image/jpeg", 0.88));
+    };
+    i.onerror = () => rej(new Error("Não consegui abrir essa imagem."));
+    i.src = url;
+  });
+}
+const telefoneWA = (fone?: string) => { const d = String(fone || "").replace(/\D/g, ""); return d.length >= 10 && d.length <= 11 ? `55${d}` : d; };
+/** Sua foto do WhatsApp agora (null = não achou; aí usa a escolhida do computador ou a última puxada). */
+export function pedirMinhaFoto(telefone?: string): Promise<string | null> {
   return new Promise((resolve) => {
     const token = crypto.randomUUID();
-    const reserva = () => { try { return localStorage.getItem(CHAVE_FOTO); } catch { return null; } };
-    const fim = window.setTimeout(() => { window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener); resolve(reserva()); }, 9000);
+    const fim = window.setTimeout(() => { window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener); resolve(null); }, 12000);
     const ouvir = (ev: CustomEvent) => {
       if (ev.detail?.token !== token) return;
       window.clearTimeout(fim);
       window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
       const foto = ev.detail?.ok ? (ev.detail.conversas || [])[0]?.foto : null;
       if (foto) try { localStorage.setItem(CHAVE_FOTO, foto); } catch { /* cheio */ }
-      resolve(foto || reserva());
+      resolve(foto || null);
     };
     window.addEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
-    window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args: { modo: "minha_foto" } } }));
+    window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args: { modo: "minha_foto", telefone: telefoneWA(telefone) } } }));
   });
 }
 const esc = (t: unknown) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
@@ -771,11 +793,11 @@ export async function abrirPdf(a: Anuncio, o: Opcoes) {
   const aviso = (t: string) => { try { const el = w.document.getElementById("p"); if (el) el.textContent = t; } catch { /* janela fechada */ } };
   const [prontas, minhaFoto] = await Promise.all([
     prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aviso(`Ajustando as fotos (${f} de ${t})…`)),
-    pedirMinhaFoto().catch(() => null),
+    pedirMinhaFoto(o.corretorFone).catch(() => null),
   ]);
   if (w.closed) return true;
   w.document.open();
-  w.document.write(htmlApresentacao(a, { ...o, corretorFoto: minhaFoto || o.corretorFoto || null }, prontas));
+  w.document.write(htmlApresentacao(a, { ...o, corretorFoto: minhaFoto || fotoManual() || ultimaFotoWhatsApp() || o.corretorFoto || null }, prontas));
   w.document.close();
   return true;
 }

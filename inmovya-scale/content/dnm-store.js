@@ -367,7 +367,8 @@
   }
 
   // Sua própria foto de perfil do WhatsApp (para a Apresentação de imóvel do Inmovya), em 320px
-  async function minhaFoto() {
+  async function minhaFoto(args) {
+    const meuTelefone = String(args?.telefone || '').replace(/\D/g, '');
     const fotoGrande = async (blob) => {
       try {
         const bmp = await createImageBitmap(blob);
@@ -386,17 +387,23 @@
       eu = (M && (M.getMaybeMePnUser?.() || M.getMaybeMeUser?.() || M.getMeUser?.())) || null;
     } catch (_) { eu = null; }
     if (!eu) try { const C = exigir('WAWebConnModel'); eu = C?.Conn?.wid || C?.default?.wid || null; } catch (_) { eu = null; }
+    // outros jeitos de achar você: o contato marcado como "eu" ou o seu número
+    if (!eu) try { const c = lista(colecoes().Contact).find(x => pegar(x, 'isMe')); eu = c ? pegar(c, 'id') : null; } catch (_) { eu = null; }
+    if (!eu && meuTelefone) try { const F = exigir('WAWebWidFactory'); eu = F?.createWid ? F.createWid(`${meuTelefone}@c.us`) : null; } catch (_) { eu = null; }
+    const ids = [eu];
+    if (meuTelefone) try { const F = exigir('WAWebWidFactory'); if (F?.createWid) ids.push(F.createWid(`${meuTelefone}@c.us`)); } catch (_) { /* segue */ }
     const col = colecoes().ProfilePicThumb;
-    if (eu && col) {
+    for (const id of ids.filter(Boolean)) {
+      if (!col) break;
       try {
-        let m = typeof col.get === 'function' ? col.get(eu) : null;
-        if ((!m || !(pegar(m, 'imgFull') || pegar(m, 'img') || pegar(m, 'eurl'))) && typeof col.find === 'function') m = await Promise.race([col.find(eu), espera(6000).then(() => null)]);
+        let m = typeof col.get === 'function' ? col.get(id) : null;
+        if ((!m || !(pegar(m, 'imgFull') || pegar(m, 'img') || pegar(m, 'eurl'))) && typeof col.find === 'function') m = await Promise.race([col.find(id), espera(6000).then(() => null)]);
         const url = m && (pegar(m, 'imgFull') || pegar(m, 'img') || pegar(m, 'eurl'));
         if (url) {
           const r = await fetch(url);
-          if (r.ok) { const foto = await fotoGrande(await r.blob()); if (foto) return { foto }; }
+          if (r.ok) { const foto = await fotoGrande(await r.blob()); if (foto) return { foto, de: 'whatsapp' }; }
         }
-      } catch (_) { /* tenta pela tela */ }
+      } catch (_) { /* tenta o próximo jeito */ }
     }
     // reserva: a foto que aparece no canto do WhatsApp Web (menu de perfil)
     const img = [...document.querySelectorAll('header img, nav img, [data-testid="default-user"] img, #app img')]
@@ -603,7 +610,7 @@
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
       else if (op === 'etiquetarPorTelefone') resposta = { ok: true, dados: await etiquetarPorTelefone(args) };
       else if (op === 'nomesDeTodasEtiquetas') resposta = { ok: true, dados: nomesDeTodasEtiquetas() };
-      else if (op === 'minhaFoto') resposta = { ok: true, dados: await minhaFoto() };
+      else if (op === 'minhaFoto') resposta = { ok: true, dados: await minhaFoto(args) };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };
       else if (op === 'adicionarEtiqueta') resposta = { ok: true, dados: await adicionarEtiqueta(args.chatId, args.nome) };
       else if (op === 'garantirEtiqueta') resposta = { ok: true, dados: await garantirEtiqueta(args.nome, args.limite) };

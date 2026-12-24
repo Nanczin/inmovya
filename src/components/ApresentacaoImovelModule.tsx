@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Check, FileDown, Link2, Loader2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, fotosVariadas, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -250,6 +250,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                   </Button>
                 ))}
               </div>
+              <SuaFoto fone={o.corretorFone} />
               <div className="text-xs space-y-1.5">
                 <span className="text-muted-foreground">Tema do PDF</span>
                 <div className="flex flex-wrap gap-2">
@@ -402,6 +403,56 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
           </ul>
         </div>
       )}
+    </div>
+  );
+}
+
+/** Sua foto no PDF: puxa do WhatsApp na hora de gerar; dá para conferir aqui ou escolher uma do computador. */
+function SuaFoto({ fone }: { fone: string }) {
+  const [foto, setFoto] = useState<string | null>(() => fotoManual() || ultimaFotoWhatsApp());
+  const [origem, setOrigem] = useState<string>(() => (fotoManual() ? "do computador" : ultimaFotoWhatsApp() ? "do WhatsApp" : ""));
+  const [puxando, setPuxando] = useState(false);
+  const puxar = async () => {
+    setPuxando(true);
+    const f = await pedirMinhaFoto(fone).catch(() => null);
+    setPuxando(false);
+    if (f) {
+      salvarFotoManual(null);
+      setFoto(f);
+      setOrigem("do WhatsApp");
+      toast.success("Peguei a sua foto do WhatsApp.");
+    } else toast.error("Não consegui pegar a foto do WhatsApp.", { description: "Confira se o WhatsApp Web está aberto e o Inmovya Scale na versão 1.49.3. Ou escolha uma foto do computador." });
+  };
+  return (
+    <div className="flex items-center gap-3 rounded-lg border p-2.5">
+      {foto ? <img src={foto} alt="Sua foto" className="w-12 h-12 rounded-full object-cover" /> : <div className="w-12 h-12 rounded-full bg-muted flex items-center justify-center text-xs text-muted-foreground">sem foto</div>}
+      <div className="flex-1 text-xs">
+        <b className="block text-sm">Sua foto no PDF</b>
+        <span className="text-muted-foreground">{foto ? `Foto ${origem}. Ao gerar o PDF eu puxo a mais nova do WhatsApp.` : "Ao gerar o PDF eu puxo a sua foto do WhatsApp."}</span>
+        <div className="flex gap-3 mt-1">
+          <button type="button" className="underline" onClick={puxar} disabled={puxando}>{puxando ? "puxando…" : "puxar do WhatsApp agora"}</button>
+          <label className="underline cursor-pointer">
+            escolher do computador
+            <input
+              type="file"
+              accept="image/*"
+              className="hidden"
+              onChange={async (e) => {
+                const arq = e.target.files?.[0];
+                if (!arq) return;
+                try {
+                  const f = await lerFotoDoArquivo(arq);
+                  salvarFotoManual(f);
+                  setFoto(f);
+                  setOrigem("do computador");
+                } catch (err: any) {
+                  toast.error(err?.message || "Não consegui usar essa foto.");
+                }
+              }}
+            />
+          </label>
+        </div>
+      </div>
     </div>
   );
 }
