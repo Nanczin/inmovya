@@ -1,0 +1,126 @@
+// Cria a apresentação do imóvel em PDF (direto no navegador, sem janela de impressão), guarda no Inmovya
+// e envia pelo WhatsApp (OpenWA) com um texto que especifica cada coisa do imóvel.
+// Regras do Estevão: sem link do anúncio, sem portal e sem rua; só o preço cheio; termina com pergunta.
+import { supabase } from "@/integrations/supabase/client";
+import { brl0 } from "@/lib/fluxoObra";
+import { calcular, htmlApresentacao, pedirMinhaFoto, prepararFotos, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+
+const pn = (n?: string | null) => String(n || "").trim().split(/\s+/)[0] || "";
+const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
+/** Texto do WhatsApp com cada especificação do imóvel (cabe na legenda do WhatsApp: até ~1000 caracteres). */
+export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
+  const c = calcular(a, o);
+  const nome = pn(cliente);
+  const tipo = a.tipo || "Imóvel";
+  const linhas: string[] = [];
+  linhas.push(`${nome ? `${nome}, ` : ""}separei esta opção pra você 👇`);
+  linhas.push("");
+  linhas.push(`🏢 *${tipo}${a.bairro ? ` · ${a.bairro}` : ""}*`);
+  const tam: string[] = [];
+  if (a.area) tam.push(`${a.area} m²`);
+  if (a.quartos) tam.push(plural(a.quartos, "dormitório", "dormitórios"));
+  if (a.suites) tam.push(plural(a.suites, "suíte", "suítes"));
+  if (a.banheiros) tam.push(plural(a.banheiros, "banheiro", "banheiros"));
+  if (tam.length) linhas.push(`📐 ${tam.join(" · ")}`);
+  const extra: string[] = [];
+  extra.push(a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga");
+  if (a.andar) extra.push(/andar/i.test(a.andar) ? a.andar : `${a.andar}º andar`);
+  if (a.mobiliado === true) extra.push("mobiliado");
+  if (a.pertoMetro) extra.push("perto do metrô");
+  linhas.push(`🚗 ${extra.join(" · ")}`);
+  if (a.preco) linhas.push(`💰 Valor: *${brl0(a.preco)}*`);
+  const custos: string[] = [];
+  if (a.condominio) custos.push(`condomínio ${brl0(a.condominio)}`);
+  if (a.iptu) custos.push(`IPTU ${brl0(a.iptu)}`);
+  if (custos.length) linhas.push(`🧾 ${custos.join(" · ")}${custos.length > 1 ? ` (≈ ${brl0(c.custoMes)}/mês)` : ""}`);
+  if (o.objetivo === "investimento" && o.aluguel) {
+    linhas.push(`📈 Aluguel ${o.aluguelEstimado ? "estimado" : ""} ≈ ${brl0(o.aluguel)}/mês (${c.investimento.brutoPct.toFixed(2).replace(".", ",")}% a.m. bruto)`.replace("  ", " "));
+  }
+  if (a.preco && o.entradaPct) linhas.push(`🏦 Financiado: entrada de ${brl0(c.financiamento.entrada)} (${o.entradaPct}%) e parcela a partir de ${brl0(c.financiamento.price)}`);
+  const com = [...(a.comodidades || [])].slice(0, 6);
+  if (com.length) linhas.push(`✨ ${com.join(", ")}`);
+  const laz = [...(a.lazer || [])].slice(0, 6);
+  if (laz.length) linhas.push(`🏊 Lazer: ${laz.join(", ")}`);
+  const perto = (a.perto || []).slice(0, 3).map((p) => p.nome).filter(Boolean);
+  if (perto.length) linhas.push(`📍 Perto de: ${perto.join(", ")}`);
+  linhas.push("");
+  linhas.push("No PDF estão as fotos, os custos e as contas completas.");
+  linhas.push(o.objetivo === "investimento" ? "Faz sentido pra você eu já levantar a disponibilidade e marcar uma visita essa semana?" : "Quer que eu veja um horário pra você conhecer pessoalmente essa semana?");
+  let t = linhas.join("\n");
+  // garante o limite da legenda do WhatsApp
+  while (t.length > 1000 && linhas.some((l) => /^(✨|🏊|📍)/.test(l))) {
+    const i = linhas.findIndex((l) => /^(📍|🏊|✨)/.test(l));
+    linhas.splice(i, 1);
+    t = linhas.join("\n");
+  }
+  return t.slice(0, 1024);
+}
+
+/** Monta o PDF (uma página A4 por seção) a partir da mesma apresentação da tela. */
+export async function gerarPdfApresentacao(a: Anuncio, o: Opcoes, aoAndar?: (t: string) => void): Promise<Blob> {
+  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+  aoAndar?.("Ajustando as fotos…");
+  const [prontas, minhaFoto] = await Promise.all([
+    prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aoAndar?.(`Ajustando as fotos (${f} de ${t})…`)),
+    pedirMinhaFoto(o.corretorFone).catch(() => null),
+  ]);
+  const html = htmlApresentacao(a, { ...o, corretorFoto: minhaFoto || fotoManual() || ultimaFotoWhatsApp() || o.corretorFoto || null }, prontas, { previa: true })
+    .replace("</body>", "<style>body{background:#fff!important}.pagina{margin:0!important;box-shadow:none!important}</style></body>");
+  const fr = document.createElement("iframe");
+  fr.setAttribute("aria-hidden", "true");
+  fr.style.cssText = "position:fixed;left:-12000px;top:0;width:800px;height:1200px;border:0;opacity:0;pointer-events:none";
+  document.body.appendChild(fr);
+  try {
+    const doc = fr.contentDocument!;
+    doc.open();
+    doc.write(html);
+    doc.close();
+    aoAndar?.("Montando as páginas…");
+    await new Promise((ok) => (doc.readyState === "complete" ? ok(null) : fr.addEventListener("load", () => ok(null), { once: true })));
+    await Promise.race([(doc as any).fonts?.ready || Promise.resolve(), new Promise((ok) => setTimeout(ok, 6000))]);
+    // espera as fotos de fundo
+    const urls = [...doc.querySelectorAll<HTMLElement>('[style*="background-image"]')].map((e) => /url\(["']?([^"')]+)["']?\)/.exec(e.style.backgroundImage)?.[1]).filter(Boolean) as string[];
+    await Promise.race([Promise.all(urls.map((u) => new Promise((ok) => { const i = new Image(); i.onload = i.onerror = () => ok(null); i.src = u; }))), new Promise((ok) => setTimeout(ok, 15000))]);
+    await new Promise((ok) => setTimeout(ok, 300));
+    const paginas = [...doc.querySelectorAll<HTMLElement>("section.pagina")];
+    if (!paginas.length) throw new Error("A apresentação ficou vazia.");
+    const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
+    for (let i = 0; i < paginas.length; i++) {
+      aoAndar?.(`Gerando o PDF (página ${i + 1} de ${paginas.length})…`);
+      const cv = await html2canvas(paginas[i], { scale: 1.6, useCORS: true, allowTaint: false, backgroundColor: "#ffffff", logging: false, windowWidth: 800 });
+      if (i) pdf.addPage();
+      pdf.addImage(cv.toDataURL("image/jpeg", 0.82), "JPEG", 0, 0, 210, 297, undefined, "FAST");
+    }
+    return pdf.output("blob");
+  } finally {
+    fr.remove();
+  }
+}
+
+const nomeArquivo = (a: Anuncio, cliente: string) =>
+  `Apresentacao ${a.tipo || "imovel"} ${a.bairro || ""}${cliente ? ` - ${pn(cliente)}` : ""}.pdf`.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^\w .-]+/g, "").replace(/\s+/g, " ").trim();
+
+/** Guarda o PDF no Inmovya e devolve um link temporário (o OpenWA baixa por ele para enviar). */
+export async function guardarPdf(blob: Blob, a: Anuncio, cliente: string) {
+  const { data: u } = await supabase.auth.getUser();
+  if (!u?.user) throw new Error("Faça login no Inmovya.");
+  const caminho = `${u.user.id}/${crypto.randomUUID()}.pdf`;
+  const { error } = await supabase.storage.from("apresentacoes").upload(caminho, blob, { contentType: "application/pdf", upsert: false });
+  if (error) throw new Error(`Não consegui guardar o PDF: ${error.message}`);
+  const { data, error: e2 } = await supabase.storage.from("apresentacoes").createSignedUrl(caminho, 60 * 60 * 6);
+  if (e2 || !data?.signedUrl) throw new Error("Não consegui gerar o link do PDF.");
+  return { url: data.signedUrl, caminho, nome: nomeArquivo(a, cliente) };
+}
+
+export function baixarBlob(blob: Blob, nome: string) {
+  const url = URL.createObjectURL(blob);
+  const el = document.createElement("a");
+  el.href = url;
+  el.download = nome;
+  document.body.appendChild(el);
+  el.click();
+  el.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+export { nomeArquivo };

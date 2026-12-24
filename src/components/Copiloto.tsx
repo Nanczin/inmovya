@@ -15,8 +15,10 @@ import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
 import { confirmar } from "@/lib/confirmar";
+import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
+import { brl0 } from "@/lib/fluxoObra";
 
-type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar"; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
+type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar" | "imoveis"; imoveis?: any[]; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
 const ACOES: Record<string, string> = { analisar_leads: "🧠 Analisar os leads agora", conferir_etiquetas: "🏷️ Conferir etiquetas agora", abrir_esteiras: "🛤️ Abrir Esteiras para enviar" };
 
 /** Lê no computador (OpenWA, com áudios e fotos) as conversas que o Copiloto pediu. */
@@ -141,6 +143,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   const [pensando, setPensando] = useState(false);
   const [temChave, setTemChave] = useState<boolean | null>(null);
   const [revisar, setRevisar] = useState<AcaoUI | null>(null);
+  const [enviarImovel, setEnviarImovel] = useState<{ link: string; lead: { id: string; nome?: string | null; telefone?: string | null } | null } | null>(null);
   const [status, setStatus] = useState("");
   const [rodandoAcao, setRodandoAcao] = useState("");
   // ações que o Estevão autorizou na conversa: executa de verdade
@@ -451,6 +454,25 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                                 <p className="text-xs whitespace-pre-wrap text-muted-foreground line-clamp-4">{u.texto}</p>
                                 <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setRevisar(u)} disabled={!u.telefone}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar</Button>
                               </div>
+                            ) : u.tipo === "imoveis" && u.imoveis?.length ? (
+                              <div key={k} className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                {u.imoveis.slice(0, 8).map((im: any, n: number) => (
+                                  <div key={im.id || n} className={`rounded-xl border bg-background overflow-hidden text-xs ${im.ideal ? "ring-2 ring-amber-500" : ""}`}>
+                                    {im.foto && <img src={im.foto} alt="" loading="lazy" className="w-full h-24 object-cover" />}
+                                    <div className="p-2 space-y-0.5">
+                                      <b className="block truncate">{n + 1}. {im.titulo}</b>
+                                      <span className="block">{brl0(im.preco)}{im.area ? ` · ${im.area} m²` : ""}{im.quartos ? ` · ${im.quartos} dorm.` : ""}{` · ${im.vagas ? `${im.vagas} vaga${im.vagas > 1 ? "s" : ""}` : "sem vaga"}`}</span>
+                                      {im.condominio_iptu ? <span className="block text-muted-foreground">Cond. + IPTU {brl0(im.condominio_iptu)}/mês</span> : null}
+                                      {im.rentabilidade ? <span className="block text-emerald-700 dark:text-emerald-300">≈ {(im.rentabilidade * 100).toFixed(2).replace(".", ",")}% a.m. de aluguel</span> : null}
+                                      {im.vizinho && <span className="inline-block text-[10px] rounded-full px-1.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">bairro vizinho</span>}
+                                      <div className="flex items-center gap-2 pt-1">
+                                        <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setEnviarImovel({ link: im.link, lead: u.lead_id ? { id: u.lead_id, nome: u.nome, telefone: u.telefone } : null })}><SendHorizonal className="w-3.5 h-3.5" /> Criar e enviar apresentação</Button>
+                                        <a href={im.link} target="_blank" rel="noreferrer" className="underline text-muted-foreground" title="Só para você (não mande ao cliente)">anúncio</a>
+                                      </div>
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                             ) : u.tipo === "acao" && ACOES[u.acao || ""] ? (
                               <Button key={k} size="sm" className="h-8 gap-1 bg-[#013459] hover:bg-[#013459]/90 text-white" disabled={!!rodandoAcao} onClick={() => executarAcao(u.acao!)}>
                                 {rodandoAcao === u.acao ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} {u.rotulo || ACOES[u.acao!]}
@@ -497,6 +519,10 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
           )}
         </SheetContent>
       </Sheet>
+      {enviarImovel && (
+        <EnviarImovelDialog aberto onFechar={() => setEnviarImovel(null)} link={enviarImovel.link} lead={enviarImovel.lead}
+          onAbrirEditor={(link, leadId) => { setEnviarImovel(null); setAberto(false); onIr?.("apresentacao", { link, leadId }); }} />
+      )}
       <Dialog open={!!revisar} onOpenChange={(v) => !v && setRevisar(null)}>
         <DialogContent className="w-[96vw] max-w-[620px] max-h-[92vh] overflow-y-auto">
           <DialogHeader>

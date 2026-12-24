@@ -17,6 +17,7 @@ import { brl0 } from "@/lib/fluxoObra";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, buscarIdealPelaConversa, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
 import { confirmar } from "@/lib/confirmar";
+import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -356,6 +357,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
 
 function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
+  const [enviarLink, setEnviarLink] = useState<string | null>(null);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
     if (!(await confirmar(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`))) return;
@@ -479,7 +481,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
                   {im.rentabilidade ? <span className="block text-emerald-700 dark:text-emerald-300">≈ {(im.rentabilidade * 100).toFixed(2).replace(".", ",")}% a.m. de aluguel</span> : null}
                   <div className="flex gap-2 pt-1">
                     <a href={im.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline"><ExternalLink className="w-3 h-3" /> anúncio</a>
-                    <button type="button" className="inline-flex items-center gap-0.5 underline" onClick={() => onIr?.("apresentacao", { link: im.link, leadId: it.lead_id })}><Presentation className="w-3 h-3" /> apresentação</button>
+                    <button type="button" className="inline-flex items-center gap-0.5 underline font-semibold text-emerald-700 dark:text-emerald-300" onClick={() => setEnviarLink(im.link)}><Presentation className="w-3 h-3" /> criar e enviar apresentação</button>
                   </div>
                 </div>
               </div>
@@ -489,6 +491,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? "Clique em Buscar para procurar no QuintoAndar." : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
         )}
       </div>
+      {enviarLink && <EnviarImovelDialog aberto onFechar={() => setEnviarLink(null)} link={enviarLink} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} onAbrirEditor={(link, leadId) => { setEnviarLink(null); onIr?.("apresentacao", { link, leadId }); }} />}
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
     </div>
   );
