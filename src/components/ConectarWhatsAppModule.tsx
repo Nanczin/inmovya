@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { toast } from "sonner";
 import { CheckCircle2, Loader2, LogOut, MonitorSmartphone, Power, QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { desconectar, iniciarSessao, qrCode, statusOpenWA, type StatusOpenWA } from "@/lib/openwa";
+import { confirmar } from "@/lib/confirmar";
 
 const db = supabase as any;
 
@@ -49,7 +50,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
     }
   };
   const sair = async () => {
-    if (!window.confirm("Desconectar o OpenWA do seu WhatsApp? O Inmovya para de receber as mensagens até você escanear o QR Code de novo.")) return;
+    if (!(await confirmar("Desconectar o OpenWA do seu WhatsApp? O Inmovya para de receber as mensagens até você escanear o QR Code de novo."))) return;
     setAgindo(true);
     try {
       await desconectar();

@@ -25,6 +25,7 @@ import {
   Eye
 } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
+import { confirmar } from "@/lib/confirmar";
 
 interface EmailCampaign {
   id: string;
@@ -546,7 +547,7 @@ export function EmailCampaignManager() {
   };
 
   const handleDeleteCampaign = async (campaignId: string, campaignName: string) => {
-    if (!confirm(`Tem certeza que deseja excluir a campanha "${campaignName}"? Esta ação não pode ser desfeita.`)) {
+    if (!(await confirmar(`Tem certeza que deseja excluir a campanha "${campaignName}"? Esta ação não pode ser desfeita.`))) {
       return;
     }
 

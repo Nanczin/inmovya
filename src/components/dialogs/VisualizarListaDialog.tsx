@@ -21,6 +21,7 @@ import {
 } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
+import { confirmar } from "@/lib/confirmar";
 
 interface Lista {
   id: string;
@@ -132,7 +133,7 @@ export function VisualizarListaDialog({ children, lista }: VisualizarListaDialog
   };
 
   const excluirContato = async (id: string) => {
-    if (!confirm('Deseja realmente excluir este contato?')) return;
+    if (!(await confirmar('Deseja realmente excluir este contato?'))) return;
     try {
       const { error } = await supabase.from('contatos').delete().eq('id', id);
       if (error) throw error;

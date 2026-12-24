@@ -7,6 +7,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Badge } from "@/components/ui/badge";
 import { Mail, Settings, CheckCircle, AlertCircle, ExternalLink } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
+import { pedirTexto } from "@/lib/confirmar";
 
 interface GmailAccount {
   id: string;
@@ -65,7 +66,7 @@ export function GmailAPIManager() {
   };
 
   const handleAuthCode = async () => {
-    const code = prompt("Cole aqui o código de autorização obtido do Google:");
+    const code = await pedirTexto("Cole aqui o código de autorização obtido do Google:");
     if (!code) return;
 
     setIsLoading(true);

@@ -12,6 +12,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Mail, Plus, Trash2, AlertCircle, CheckCircle, Clock, Eye, EyeOff, Filter } from "lucide-react";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { confirmar } from "@/lib/confirmar";
 
 interface GmailAccount {
   id: string;
@@ -164,7 +165,7 @@ export function GmailAccountManager() {
   };
 
   const handleDelete = async (accountId: string) => {
-    if (!confirm('Tem certeza que deseja excluir esta conta Gmail?')) {
+    if (!(await confirmar('Tem certeza que deseja excluir esta conta Gmail?'))) {
       return;
     }
 

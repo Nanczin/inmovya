@@ -17,6 +17,7 @@ import {
   Eye,
   Copy
 } from "lucide-react";
+import { confirmar } from "@/lib/confirmar";
 
 interface EmailTemplate {
   id: string;
@@ -157,7 +158,7 @@ export function EmailTemplates({ onSelectTemplate }: EmailTemplatesProps) {
   };
 
   const handleDelete = async (templateId: string) => {
-    if (!confirm('Tem certeza que deseja excluir este template?')) return;
+    if (!(await confirmar('Tem certeza que deseja excluir este template?'))) return;
 
     try {
       const { error } = await supabase

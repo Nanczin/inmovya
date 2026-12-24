@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { BookOpen, Compass, FileUp, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
+import { confirmar } from "@/lib/confirmar";
 
 const db = supabase as any;
 type Item = { id: string; tipo: "orientacao" | "conhecimento"; titulo: string; conteudo: string; ativo: boolean; updated_at: string };
@@ -51,7 +52,7 @@ export function CopilotoTreino() {
     ler();
   };
   const apagar = async (i: Item) => {
-    if (!window.confirm(`Apagar “${i.titulo}”? O Copiloto deixa de usar isso.`)) return;
+    if (!(await confirmar(`Apagar “${i.titulo}”? O Copiloto deixa de usar isso.`))) return;
     await db.from("copiloto_treino").delete().eq("id", i.id);
     ler();
   };

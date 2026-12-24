@@ -31,6 +31,7 @@ import {
   salvarConfigAgente,
   testarEnvio,
 } from "@/lib/primeiroContato";
+import { confirmar } from "@/lib/confirmar";
 
 const hora = (iso?: string | null) =>
   iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
@@ -202,7 +203,7 @@ export function PrimeiroContatoPainel() {
     const pergunta = soSelecionados
       ? `Excluir ${ids.length} lead(s) selecionado(s)?\n\nEles saem da fila do 1º contato E são apagados da base de leads do Inmovya. Não dá para desfazer.`
       : `Excluir a fila inteira do 1º contato?\n\n${ids.length} lead(s) que ainda não receberam são apagados da base de leads do Inmovya. Quem já recebeu não é apagado. Não dá para desfazer.`;
-    if (!window.confirm(pergunta)) return;
+    if (!(await confirmar(pergunta))) return;
     setMexendo("limpar");
     try {
       const excluidos = await excluirDaFilaEDaBase(ids);

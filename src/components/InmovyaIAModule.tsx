@@ -16,6 +16,7 @@ import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Pres
 import { brl0 } from "@/lib/fluxoObra";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, buscarIdealPelaConversa, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
+import { confirmar } from "@/lib/confirmar";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -357,7 +358,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
-    if (!window.confirm(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`)) return;
+    if (!(await confirmar(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`))) return;
     setDesfazendo(true);
     const db = supabase as any;
     await db.from("leads").update({ status: antes }).eq("id", it.lead_id);

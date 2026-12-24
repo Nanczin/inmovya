@@ -9,6 +9,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Loader2, Building } from 'lucide-react';
 import { toast } from 'sonner';
+import { avisar } from "@/lib/confirmar";
 
 export default function Auth() {
   const navigate = useNavigate();
@@ -166,7 +167,7 @@ export default function Auth() {
                           if (email) {
                             handlePasswordReset({ preventDefault: () => {}, currentTarget: { email: { value: email } } } as any);
                           } else {
-                            alert('Por favor, digite seu email primeiro');
+                            void avisar('Por favor, digite seu email primeiro');
                           }
                         }}
                       >

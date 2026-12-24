@@ -19,6 +19,7 @@ import { FotoLead } from "@/components/FotoLead";
 import { RastroEsteira } from "@/components/esteiras/RastroEsteira";
 import { atualizarFotoDoLead } from "@/lib/fotosLeads";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
+import { confirmar } from "@/lib/confirmar";
 interface Props {
   leadId: string | null;
   onClose: () => void;
@@ -72,7 +73,7 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
 
   // Tira do quadro de Negócios (e da esteira) e deixa só na base de leads, com a tag "base"
   const deixarNaBase = async () => {
-    if (!window.confirm(`Tirar ${lead.nome || "este lead"} de Negócios e deixar só na base? Ele sai da esteira também. Para voltar, coloque numa etapa pela aba Leads ou por "Novo negócio".`)) return;
+    if (!(await confirmar(`Tirar ${lead.nome || "este lead"} de Negócios e deixar só na base? Ele sai da esteira também. Para voltar, coloque numa etapa pela aba Leads ou por "Novo negócio".`))) return;
     const tags = Array.from(new Set([...(lead.tags || []), "base"]));
     const { error } = await supabase.from("leads").update({ status: "Nenhuma", tags } as any).eq("id", lead.id);
     if (error) {

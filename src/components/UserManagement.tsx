@@ -9,6 +9,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from 
 import { useToast } from "@/hooks/use-toast";
 import { supabase } from "@/integrations/supabase/client";
 import { Users, UserPlus, Edit, Trash2, Crown, Shield } from "lucide-react";
+import { confirmar } from "@/lib/confirmar";
 
 type AppRole = "admin" | "manager" | "consultant" | "viewer" | "guest";
 
@@ -194,7 +195,7 @@ export function UserManagement() {
   };
 
   const removeUser = async (userId: string, userEmail: string) => {
-    if (!confirm(`Tem certeza que deseja remover o usuário ${userEmail}?`)) {
+    if (!(await confirmar(`Tem certeza que deseja remover o usuário ${userEmail}?`))) {
       return;
     }
 

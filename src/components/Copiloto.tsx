@@ -14,6 +14,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
+import { confirmar } from "@/lib/confirmar";
 
 type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar"; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
 const ACOES: Record<string, string> = { analisar_leads: "🧠 Analisar os leads agora", conferir_etiquetas: "🏷️ Conferir etiquetas agora", abrir_esteiras: "🛤️ Abrir Esteiras para enviar" };
@@ -243,7 +244,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
     setVerHistorico(false);
   };
   const excluirConversa = async (id: string) => {
-    if (!window.confirm("Excluir esta conversa do histórico?")) return;
+    if (!(await confirmar("Excluir esta conversa do histórico?"))) return;
     setHistorico((h) => h.filter((x) => x.id !== id));
     await dbc.from("copiloto_conversas").delete().eq("id", id);
     if (id === convId) { setMsgs([]); setConvId(null); }

@@ -11,6 +11,7 @@ import { toast } from "sonner";
 import { Check, Eye, FileDown, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
 import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { confirmar } from "@/lib/confirmar";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -151,7 +152,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
   const apagarSalva = async (id: string) => {
-    if (!window.confirm("Excluir esta apresentação? Ela some de vez.")) return;
+    if (!(await confirmar("Excluir esta apresentação? Ela some de vez."))) return;
     setSalvas((l) => l.filter((x) => x.id !== id)); // some na hora
     const { error, count } = await db.from("apresentacoes_imovel").delete({ count: "exact" }).eq("id", id);
     if (error || count === 0) {

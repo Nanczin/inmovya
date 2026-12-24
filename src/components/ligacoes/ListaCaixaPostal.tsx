@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Loader2, PhoneMissed } from "lucide-react";
+import { confirmar } from "@/lib/confirmar";
 
 export const CAIXA_POSTAL = "Caixa Postal/Cliente Não Atendeu";
 
@@ -140,7 +141,7 @@ export function ListaCaixaPostal({ lista, listas, extrair, onCriada }: { lista: 
   };
 
   const zerarHistorico = async () => {
-    if (!window.confirm(`Esquecer quem já foi exportado do mailing "${lista.nome}"? Eles poderão sair de novo num próximo arquivo.`)) return;
+    if (!(await confirmar(`Esquecer quem já foi exportado do mailing "${lista.nome}"? Eles poderão sair de novo num próximo arquivo.`))) return;
     const { data: atual } = await supabase.from("listas_contatos").select("metadados").eq("id", lista.id).maybeSingle();
     const meta = { ...(((atual as any)?.metadados || {}) as any) };
     delete meta.disparo_exportados;
