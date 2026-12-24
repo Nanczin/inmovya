@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2 } from "lucide-react";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
@@ -59,7 +59,9 @@ export function IAAutomatica() {
   return null;
 }
 
-type Filtro = "todos" | "quentes" | "mudaram" | "imoveis";
+type Filtro = "todos" | "quentes" | "mudaram" | "imoveis" | "feitos";
+// "Feito": some da fila até chegar mensagem nova do lead (ou a IA analisar de novo uma conversa mais nova)
+const ehFeito = (x: any) => !!x.feito_em && (!x.ultima_msg || new Date(x.ultima_msg).getTime() <= new Date(x.feito_em).getTime());
 
 export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any) => void; compacto?: boolean }) {
   const [cfg, setCfg] = useState<IAConfig | null>(null);
@@ -135,10 +137,17 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     }
   };
 
+  const marcarFeito = async (leadId: string, feito: boolean) => {
+    const quando = feito ? new Date().toISOString() : null;
+    setItens((l) => l.map((x) => (x.lead_id === leadId ? ({ ...x, feito_em: quando } as any) : x)));
+    const { error } = await db.from("lead_ia").update({ feito_em: quando }).eq("lead_id", leadId);
+    if (error) { toast.error("Não consegui marcar: " + error.message); return carregar(); }
+    if (feito) toast.success("Feito ✓ — o lead saiu da fila", { description: "Ele volta sozinho quando mandar mensagem nova (ou veja em ✓ Feitos).", action: { label: "Desfazer", onClick: () => marcarFeito(leadId, false) } });
+  };
   const visiveis = useMemo(
     () =>
       itens.filter((x) =>
-        filtro === "quentes" ? x.temperatura === "quente" || (x.prioridade || 0) >= 4 : filtro === "mudaram" ? x.mudou_etapa : filtro === "imoveis" ? (x.imoveis || []).length > 0 : true,
+        filtro === "feitos" ? ehFeito(x) : ehFeito(x) ? false : filtro === "quentes" ? x.temperatura === "quente" || (x.prioridade || 0) >= 4 : filtro === "mudaram" ? x.mudou_etapa : filtro === "imoveis" ? (x.imoveis || []).length > 0 : true,
       ),
     [itens, filtro],
   );
@@ -236,7 +245,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
           )}
 
           <div className="flex flex-wrap gap-2">
-            {([["todos", `Todos (${itens.length})`], ["quentes", "🔥 Para trabalhar hoje"], ["mudaram", "↗ Mudaram de etapa"], ["imoveis", "🏠 Com imóveis sugeridos"]] as [Filtro, string][]).map(([k, r]) => (
+            {([["todos", `A fazer (${itens.filter((x) => !ehFeito(x)).length})`], ["quentes", "🔥 Para trabalhar hoje"], ["mudaram", "↗ Mudaram de etapa"], ["imoveis", "🏠 Com imóveis sugeridos"], ["feitos", `✓ Feitos (${itens.filter(ehFeito).length})`]] as [Filtro, string][]).map(([k, r]) => (
               <button key={k} type="button" onClick={() => setFiltro(k)} className={`px-3 py-1 rounded-full text-xs border ${filtro === k ? "bg-[#013459] text-white border-[#013459]" : ""}`}>{r}</button>
             ))}
           </div>
@@ -287,7 +296,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
                   onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}
                   onTouchEnd={(e) => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 60) ir(d < 0 ? 1 : -1); }}>
                   <div key={atual.lead_id} className="animate-in fade-in slide-in-from-right-4 duration-300">
-                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={(pedido?: string, conversa?: boolean) => buscarPara(atual, pedido, conversa)} infoBusca={infoBusca[atual.lead_id]} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
+                    <CartaoLead it={atual} onFeito={(f: boolean) => marcarFeito(atual.lead_id, f)} buscando={buscando === atual.lead_id} onBuscar={(pedido?: string, conversa?: boolean) => buscarPara(atual, pedido, conversa)} infoBusca={infoBusca[atual.lead_id]} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
                   </div>
                 </div>
               )}
@@ -356,7 +365,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca, onFeito }: { onFeito?: (feito: boolean) => void; it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
   const desfazer = async () => {
@@ -390,13 +399,16 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
   const telefone = it.telefone || "";
   return (
     <div className="p-5 space-y-3">
-      <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={56} />
         <div className="min-w-0 flex-1">
           <button type="button" className="font-bold text-lg leading-tight hover:underline text-left block truncate max-w-full" onClick={() => onIr?.("leads", { id: it.lead_id })}>{it.nome}</button>
           {it.telefone && <span className="text-xs text-muted-foreground">{it.telefone}</span>}
         </div>
         {onConversa && <Button size="sm" className="gap-1.5 shrink-0 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={() => onConversa()}><MessageSquareText className="w-4 h-4" /> Ler a conversa</Button>}
+        {onFeito && (ehFeito(it)
+          ? <Button size="sm" variant="outline" className="shrink-0" onClick={() => onFeito(false)}>Desfazer feito</Button>
+          : <Button size="sm" className="gap-1 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white" title="Já trabalhei este lead: tirar da fila" onClick={() => onFeito(true)}><Check className="w-4 h-4" /> Feito</Button>)}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs rounded-full px-2 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
