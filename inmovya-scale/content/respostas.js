@@ -36,11 +36,11 @@
     if (msg?.action !== 'ler_conversas_aba') return;
     const args = msg.args || {};
     // modo "lista": todas as conversas com as etiquetas, sem mensagens (rápido); senão, as conversas com mensagens
-    const op = ({ lista: 'listaParaPlano', fotos: 'fotosDosChats', etiquetar: 'etiquetarPorTelefone', nomes_etiquetas: 'nomesDeTodasEtiquetas' })[args.modo] || 'conversasParaPlano';
+    const op = ({ lista: 'listaParaPlano', fotos: 'fotosDosChats', etiquetar: 'etiquetarPorTelefone', nomes_etiquetas: 'nomesDeTodasEtiquetas', minha_foto: 'minhaFoto' })[args.modo] || 'conversasParaPlano';
     perguntar(op, args, args.carregar || args.modo === 'fotos' ? 55000 : 25000).then(r => {
       if (!r.ok) return sendResponse({ ok: false, error: r.erro || 'erro' });
       const d = r.dados;
-      if (args.modo === 'etiquetar' || args.modo === 'nomes_etiquetas') return sendResponse({ ok: true, conversas: [d] });
+      if (args.modo === 'etiquetar' || args.modo === 'nomes_etiquetas' || args.modo === 'minha_foto') return sendResponse({ ok: true, conversas: [d] });
       sendResponse(Array.isArray(d) ? { ok: true, conversas: d } : { ok: true, conversas: d?.conversas || [], diag: d?.diag || null });
     });
     return true;

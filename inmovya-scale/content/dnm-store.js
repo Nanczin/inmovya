@@ -366,6 +366,48 @@
     return res;
   }
 
+  // Sua própria foto de perfil do WhatsApp (para a Apresentação de imóvel do Inmovya), em 320px
+  async function minhaFoto() {
+    const fotoGrande = async (blob) => {
+      try {
+        const bmp = await createImageBitmap(blob);
+        const lado = 320;
+        const esc = Math.max(lado / bmp.width, lado / bmp.height);
+        const w = Math.round(bmp.width * esc), h = Math.round(bmp.height * esc);
+        const cv = document.createElement('canvas');
+        cv.width = lado; cv.height = lado;
+        cv.getContext('2d').drawImage(bmp, (lado - w) / 2, (lado - h) / 2, w, h);
+        return cv.toDataURL('image/jpeg', 0.88);
+      } catch (_) { return null; }
+    };
+    let eu = null;
+    try {
+      const M = exigir('WAWebUserPrefsMeUser');
+      eu = (M && (M.getMaybeMePnUser?.() || M.getMaybeMeUser?.() || M.getMeUser?.())) || null;
+    } catch (_) { eu = null; }
+    if (!eu) try { const C = exigir('WAWebConnModel'); eu = C?.Conn?.wid || C?.default?.wid || null; } catch (_) { eu = null; }
+    const col = colecoes().ProfilePicThumb;
+    if (eu && col) {
+      try {
+        let m = typeof col.get === 'function' ? col.get(eu) : null;
+        if ((!m || !(pegar(m, 'imgFull') || pegar(m, 'img') || pegar(m, 'eurl'))) && typeof col.find === 'function') m = await Promise.race([col.find(eu), espera(6000).then(() => null)]);
+        const url = m && (pegar(m, 'imgFull') || pegar(m, 'img') || pegar(m, 'eurl'));
+        if (url) {
+          const r = await fetch(url);
+          if (r.ok) { const foto = await fotoGrande(await r.blob()); if (foto) return { foto }; }
+        }
+      } catch (_) { /* tenta pela tela */ }
+    }
+    // reserva: a foto que aparece no canto do WhatsApp Web (menu de perfil)
+    const img = [...document.querySelectorAll('header img, nav img, [data-testid="default-user"] img, #app img')]
+      .find(i => /pps\.whatsapp\.net/.test(i.src || '') && i.getBoundingClientRect().left < 120 && i.getBoundingClientRect().top < 200)
+      || [...document.querySelectorAll('img')].find(i => /pps\.whatsapp\.net/.test(i.src || '') && i.getBoundingClientRect().left < 80);
+    if (img) {
+      try { const r = await fetch(img.src); if (r.ok) { const foto = await fotoGrande(await r.blob()); if (foto) return { foto }; } } catch (_) { /* sem foto */ }
+    }
+    return { foto: null };
+  }
+
   // Lista (rápida, sem mensagens) de TODAS as conversas com estas etiquetas
   function listaParaPlano(args) {
     const chats = lista(colecoes().Chat).filter(ehPessoa);
@@ -561,6 +603,7 @@
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
       else if (op === 'etiquetarPorTelefone') resposta = { ok: true, dados: await etiquetarPorTelefone(args) };
       else if (op === 'nomesDeTodasEtiquetas') resposta = { ok: true, dados: nomesDeTodasEtiquetas() };
+      else if (op === 'minhaFoto') resposta = { ok: true, dados: await minhaFoto() };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };
       else if (op === 'adicionarEtiqueta') resposta = { ok: true, dados: await adicionarEtiqueta(args.chatId, args.nome) };
       else if (op === 'garantirEtiqueta') resposta = { ok: true, dados: await garantirEtiqueta(args.nome, args.limite) };
