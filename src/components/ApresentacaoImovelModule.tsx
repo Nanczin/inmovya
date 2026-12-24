@@ -503,7 +503,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
   }, [grande]);
 
   const LARG_PAG = 860; // 210 mm + margens, em px
-  const escala = Math.min(1, largura / LARG_PAG);
+  const escala = Math.min(grande ? 1 : 0.56, largura / LARG_PAG);
   // cada página A4 = 297 mm (1123 px) + 8 mm de espaço entre elas
   const alturaDoc = Math.ceil(((html.match(/<section class="pagina/g) || []).length || 1) * (1122.5 + 30.3) + 24);
   const alturaVisivel = grande ? window.innerHeight - 150 : 640;
