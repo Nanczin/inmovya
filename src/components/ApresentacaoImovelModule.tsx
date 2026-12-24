@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Check, FileDown, Link2, Loader2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { abrirPdf, calcular, fotosVariadas, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, fotosVariadas, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -135,9 +135,10 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     if (!a || !o) return;
     if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
     // abre a janela já no clique (o navegador bloqueia se demorar) e salva em seguida
-    if (!abrirPdf(a, o)) return toast.error("O navegador bloqueou a janela. Libere pop-ups para o Inmovya.");
-    toast.success("Na janela que abriu, escolha “Salvar como PDF” e salve.");
+    const aberto = abrirPdf(a, o);
     salvar();
+    if (!(await aberto)) return toast.error("O navegador bloqueou a janela. Libere pop-ups para o Inmovya.");
+    toast.success("Na janela que abriu, escolha “Salvar como PDF” e salve.");
   };
 
   const abrirSalva = (s: Salva) => {
@@ -248,6 +249,20 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                     {x === "investimento" ? "Investidor" : "Moradia"}
                   </Button>
                 ))}
+              </div>
+              <div className="text-xs space-y-1.5">
+                <span className="text-muted-foreground">Tema do PDF</span>
+                <div className="flex flex-wrap gap-2">
+                  {TEMAS.map((t) => (
+                    <button key={t.id} type="button" onClick={() => mudarO({ tema: t.id })} className={`flex items-center gap-2 rounded-lg border px-2.5 py-1.5 ${(o.tema || "azul") === t.id ? "ring-2 ring-amber-400 border-transparent" : ""}`} title={t.nome}>
+                      <span className="flex">
+                        <span className="w-4 h-4 rounded-full border border-white/40" style={{ background: t.p }} />
+                        <span className="w-4 h-4 rounded-full -ml-1.5 border border-white/40" style={{ background: t.d }} />
+                      </span>
+                      <span style={{ fontFamily: t.titulo }}>{t.nome}</span>
+                    </button>
+                  ))}
+                </div>
               </div>
               <label className="block text-xs">
                 <span className="text-muted-foreground">Nome na capa (“Preparado para…”)</span>

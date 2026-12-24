@@ -53,6 +53,8 @@ export type Opcoes = {
   corretorFone: string;
   corretorEmpresa: string;
   corretorCreci: string;
+  tema?: string; // id do tema do PDF
+  corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
 
 export const CORRETOR_PADRAO = { corretorNome: "Estevão Venancio", corretorFone: "(11) 96177-8929", corretorEmpresa: "", corretorCreci: "" };
@@ -107,7 +109,7 @@ export function lerCorretor(): Partial<Opcoes> {
 }
 export function salvarCorretor(o: Opcoes) {
   try {
-    localStorage.setItem(CHAVE_CORRETOR, JSON.stringify({ corretorNome: o.corretorNome, corretorFone: o.corretorFone, corretorEmpresa: o.corretorEmpresa, corretorCreci: o.corretorCreci }));
+    localStorage.setItem(CHAVE_CORRETOR, JSON.stringify({ corretorNome: o.corretorNome, corretorFone: o.corretorFone, corretorEmpresa: o.corretorEmpresa, corretorCreci: o.corretorCreci, tema: o.tema }));
   } catch {
     /* sem armazenamento: tudo bem */
   }
@@ -214,9 +216,116 @@ export function calcular(a: Anuncio, o: Opcoes): Contas {
 }
 
 // ---------- PDF ----------
-const AZUL = "#013459";
-const AZUL2 = "#0b4a7a";
-const AMBAR = "#f5a524";
+export type Tema = { id: string; nome: string; p: string; d: string; claro: string; suave: string; suaveBorda: string; suaveTexto: string; titulo: string; fonteUrl: string; textoSobreD: string };
+export const TEMAS: Tema[] = [
+  { id: "azul", nome: "Azul Inmovya", p: "#013459", d: "#f5a524", claro: "#f6f8fb", suave: "#fff7e6", suaveBorda: "#fde3b0", suaveTexto: "#b45309", titulo: '"Playfair Display",Georgia,serif', fonteUrl: "family=Playfair+Display:wght@600;700;800", textoSobreD: "#1e293b" },
+  { id: "noite", nome: "Preto e dourado", p: "#141414", d: "#c9a227", claro: "#f6f4ef", suave: "#faf6ea", suaveBorda: "#e9dcae", suaveTexto: "#8a6d12", titulo: '"Cormorant Garamond",Georgia,serif', fonteUrl: "family=Cormorant+Garamond:wght@600;700", textoSobreD: "#141414" },
+  { id: "salvia", nome: "Verde sálvia", p: "#1f3d33", d: "#c08b5c", claro: "#f2f5f2", suave: "#f7efe6", suaveBorda: "#e6cdb2", suaveTexto: "#8a5a2f", titulo: '"DM Serif Display",Georgia,serif', fonteUrl: "family=DM+Serif+Display", textoSobreD: "#1f2a24" },
+  { id: "terracota", nome: "Terracota", p: "#5b2a1d", d: "#e3894a", claro: "#fbf5f0", suave: "#fdf0e4", suaveBorda: "#f3c9a6", suaveTexto: "#9a4a17", titulo: '"Fraunces",Georgia,serif', fonteUrl: "family=Fraunces:opsz,wght@9..144,600;9..144,700", textoSobreD: "#2b130c" },
+  { id: "minimal", nome: "Minimalista", p: "#1f2937", d: "#2563eb", claro: "#f4f5f7", suave: "#eef4ff", suaveBorda: "#c7d8fb", suaveTexto: "#1d4ed8", titulo: 'Inter,"Segoe UI",Arial,sans-serif', fonteUrl: "", textoSobreD: "#ffffff" },
+];
+export const temaPorId = (id?: string) => TEMAS.find((t) => t.id === id) || TEMAS[0];
+// cores do tema em uso (trocadas a cada PDF)
+let AZUL = TEMAS[0].p;
+let AMBAR = TEMAS[0].d;
+const rgba = (hex: string, a: number) => {
+  const h = hex.replace("#", "");
+  const n = parseInt(h.length === 3 ? h.split("").map((c) => c + c).join("") : h, 16);
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${a})`;
+};
+
+// ---------- fotos: tira as faixas (pretas/brancas) e descobre a orientação ----------
+export type FotoPronta = { src: string; w: number; h: number; orient: "retrato" | "paisagem" | "quadrada" };
+const fotoMaior = (u: string) => u.replace("/img/xlg/", "/img/1280x/").replace("/img/med/", "/img/1280x/");
+function carregarImg(u: string, cors: boolean) {
+  return new Promise<HTMLImageElement | null>((res) => {
+    const i = new Image();
+    if (cors) i.crossOrigin = "anonymous";
+    const fim = setTimeout(() => res(null), 15000);
+    i.onload = () => { clearTimeout(fim); res(i); };
+    i.onerror = () => { clearTimeout(fim); res(null); };
+    i.src = u;
+  });
+}
+const orientDe = (w: number, h: number): FotoPronta["orient"] => (w / h < 0.9 ? "retrato" : w / h > 1.15 ? "paisagem" : "quadrada");
+/** Recorta as faixas lisas das laterais/topo (comuns em foto tirada em pé e publicada deitada). */
+function recortar(img: HTMLImageElement): FotoPronta | null {
+  try {
+    const W = img.naturalWidth, H = img.naturalHeight;
+    const esc = Math.min(1, 1600 / Math.max(W, H));
+    const cv = document.createElement("canvas");
+    cv.width = Math.round(W * esc);
+    cv.height = Math.round(H * esc);
+    const cx = cv.getContext("2d", { willReadFrequently: true })!;
+    cx.drawImage(img, 0, 0, cv.width, cv.height);
+    const { data } = cx.getImageData(0, 0, cv.width, cv.height);
+    const w = cv.width, h = cv.height;
+    const lum = (x: number, y: number) => { const k = (y * w + x) * 4; return 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]; };
+    const lisa = (vals: number[]) => { const m = vals.reduce((s, v) => s + v, 0) / vals.length; return Math.sqrt(vals.reduce((s, v) => s + (v - m) * (v - m), 0) / vals.length) < 7; };
+    const col = (x: number) => { const v: number[] = []; for (let y = 0; y < h; y += 6) v.push(lum(x, y)); return v; };
+    const lin = (y: number) => { const v: number[] = []; for (let x = 0; x < w; x += 6) v.push(lum(x, y)); return v; };
+    let x0 = 0, x1 = w - 1, y0 = 0, y1 = h - 1;
+    while (x0 < w * 0.4 && lisa(col(x0))) x0 += 2;
+    while (x1 > w * 0.6 && lisa(col(x1))) x1 -= 2;
+    while (y0 < h * 0.4 && lisa(lin(y0))) y0 += 2;
+    while (y1 > h * 0.6 && lisa(lin(y1))) y1 -= 2;
+    // só recorta faixas de verdade (mais de 3% do lado)
+    if (x0 < w * 0.03) x0 = 0;
+    if (w - 1 - x1 < w * 0.03) x1 = w - 1;
+    if (y0 < h * 0.03) y0 = 0;
+    if (h - 1 - y1 < h * 0.03) y1 = h - 1;
+    const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+    const out = document.createElement("canvas");
+    out.width = cw;
+    out.height = ch;
+    out.getContext("2d")!.drawImage(cv, x0, y0, cw, ch, 0, 0, cw, ch);
+    return { src: out.toDataURL("image/jpeg", 0.86), w: cw, h: ch, orient: orientDe(cw, ch) };
+  } catch {
+    return null; // a imagem não deixa ler os pixels: usa como está
+  }
+}
+export async function prepararFotos(urls: string[], aoProgresso?: (feitas: number, total: number) => void) {
+  const mapa = new Map<string, FotoPronta>();
+  let feitas = 0;
+  const fila = [...urls];
+  const trabalhar = async () => {
+    while (fila.length) {
+      const u = fila.shift()!;
+      const grande = fotoMaior(u);
+      let pronta: FotoPronta | null = null;
+      const comCors = (await carregarImg(grande, true)) || (grande !== u ? await carregarImg(u, true) : null);
+      if (comCors) pronta = recortar(comCors);
+      if (!pronta) {
+        const semCors = (await carregarImg(grande, false)) || (await carregarImg(u, false));
+        if (semCors) pronta = { src: semCors.src, w: semCors.naturalWidth, h: semCors.naturalHeight, orient: orientDe(semCors.naturalWidth, semCors.naturalHeight) };
+      }
+      mapa.set(u, pronta || { src: u, w: 4, h: 3, orient: "paisagem" });
+      aoProgresso?.(++feitas, urls.length);
+    }
+  };
+  await Promise.all([trabalhar(), trabalhar(), trabalhar(), trabalhar()]);
+  return mapa;
+}
+
+// ---------- sua foto do WhatsApp ----------
+const CHAVE_FOTO = "inmovya.apresentacao.minhaFoto";
+export function pedirMinhaFoto(): Promise<string | null> {
+  return new Promise((resolve) => {
+    const token = crypto.randomUUID();
+    const reserva = () => { try { return localStorage.getItem(CHAVE_FOTO); } catch { return null; } };
+    const fim = window.setTimeout(() => { window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener); resolve(reserva()); }, 9000);
+    const ouvir = (ev: CustomEvent) => {
+      if (ev.detail?.token !== token) return;
+      window.clearTimeout(fim);
+      window.removeEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+      const foto = ev.detail?.ok ? (ev.detail.conversas || [])[0]?.foto : null;
+      if (foto) try { localStorage.setItem(CHAVE_FOTO, foto); } catch { /* cheio */ }
+      resolve(foto || reserva());
+    };
+    window.addEventListener("INMOVYA_LER_CONVERSAS_RESULT", ouvir as EventListener);
+    window.dispatchEvent(new CustomEvent("INMOVYA_LER_CONVERSAS", { detail: { token, args: { modo: "minha_foto" } } }));
+  });
+}
 const esc = (t: unknown) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const p2 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 const anos = (v: number) => (Number.isFinite(v) && v > 0 ? `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} anos` : "—");
@@ -295,14 +404,22 @@ function composicao(a: Anuncio, c: Contas, o: Opcoes) {
     <div class="legenda">${partes.map((p) => `<span><i style="background:${p.cor}"></i>${esc(p.r)} <b>${brl0(p.v)}</b></span>`).join("")}</div>`;
 }
 
-export function htmlApresentacao(a: Anuncio, o: Opcoes) {
+export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>) {
+  const T = temaPorId(o.tema);
+  AZUL = T.p;
+  AMBAR = T.d;
   const c = calcular(a, o);
   const fotos = o.fotosEscolhidas.filter(Boolean);
+  const info = (u: string): FotoPronta => prontas?.get(u) || { src: u, w: 4, h: 3, orient: "paisagem" };
+  const src = (u: string) => info(u).src;
+  const ehRetrato = (u: string) => info(u).orient === "retrato";
   const capa = fotos[0] || "";
-  // fotos de abertura das seções (se houver fotos suficientes) e o resto vai para a galeria
+  // fotos de abertura das seções e o resto vai para a galeria (cada uma onde o formato dela encaixa)
   const resto = fotos.slice(1);
-  const heroImovel = resto.length >= 4 ? resto.shift()! : "";
-  const heroFinal = resto.length >= 4 ? resto.pop()! : capa;
+  const tirar = (cond: (u: string) => boolean) => { const i = resto.findIndex(cond); return i >= 0 ? resto.splice(i, 1)[0] : ""; };
+  const heroImovel = resto.length >= 4 ? tirar(ehRetrato) || tirar(() => true) : "";
+  const cartaRetrato = !!heroImovel && ehRetrato(heroImovel);
+  const heroFinal = resto.length >= 4 ? tirar((u) => !ehRetrato(u)) || tirar(() => true) : capa;
   const legenda = (u: string) => a.fotos.find((f) => f.url === u)?.legenda || "";
   const local = [a.bairro, a.cidade && a.uf ? `${a.cidade} – ${a.uf}` : a.cidade].filter(Boolean).join(" · ");
   const titulo = a.titulo || [a.tipo, a.bairro].filter(Boolean).join(" em ") || "Imóvel selecionado";
@@ -312,14 +429,15 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes) {
   const assinatura = [o.corretorNome, o.corretorEmpresa, o.corretorCreci ? `CRECI ${o.corretorCreci}` : ""].filter(Boolean).join(" · ");
   let pag = 0;
   // faixa de foto que ocupa o espaço que sobra no fim da página (vai girando pelas fotos escolhidas)
-  const paraFaixa = fotos.slice(1).length ? fotos.slice(1) : fotos;
+  const deitadas = fotos.slice(1).filter((u) => !ehRetrato(u));
+  const paraFaixa = deitadas.length ? deitadas : [];
   let nFaixa = 0;
-  const faixa = () => (paraFaixa.length ? `<div class="banda" style="background-image:${urlCss(paraFaixa[(nFaixa++ * 3 + 1) % paraFaixa.length])}"></div>` : "");
+  const faixa = () => (paraFaixa.length ? `<div class="banda" style="background-image:${urlCss(src(paraFaixa[(nFaixa++ * 3 + 1) % paraFaixa.length]))}"></div>` : "");
   const pagina = (conteudo: string, classe = "", cabecalho = true, comFaixa = false) => {
     pag++;
     return `<section class="pagina ${classe}">${cabecalho ? `<header class="topo"><span>${esc(titulo)}</span><span>${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>`;
   };
-  const fig = (u: string, cls = "") => `<figure class="${cls}" style="background-image:${urlCss(u)}">${legenda(u) ? `<figcaption>${esc(legenda(u))}</figcaption>` : ""}</figure>`;
+  const fig = (u: string, cls = "") => `<figure class="${cls}" style="background-image:${urlCss(src(u))}">${legenda(u) ? `<figcaption>${esc(legenda(u))}</figcaption>` : ""}</figure>`;
 
   // ---- capa
   const destaques = [
@@ -329,7 +447,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes) {
     a.vagas != null ? [ic("vaga", "#fff"), `${a.vagas}`, a.vagas === 1 ? "vaga" : "vagas"] : null,
   ].filter(Boolean) as string[][];
   const capaHtml = pagina(
-    `<div class="capa-bg" style="background-image:${urlCss(capa)}"></div><div class="capa-veu"></div>
+    `<div class="capa-bg" style="background-image:${urlCss(src(capa))}"></div><div class="capa-veu"></div>
      <div class="capa-top">${o.cliente ? `<span class="para">Preparado para ${esc(o.cliente)}</span>` : "<span></span>"}<span class="data">${esc(hoje)}</span></div>
      <div class="capa-txt">
        <div class="kicker">${ic("pin", AMBAR, 18)} ${esc(local)}</div>
@@ -343,8 +461,8 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes) {
 
   // ---- carta de abertura
   const cartaHtml = pagina(
-    `<div class="carta">
-       <div class="carta-foto" style="background-image:${urlCss(heroImovel || capa)}"></div>
+    `<div class="carta ${cartaRetrato ? "" : "deitada"}">
+       <div class="carta-foto" style="background-image:${urlCss(src(heroImovel || capa))}"></div>
        <div class="carta-txt">
          <div class="selo-t">Uma seleção para você</div>
          <h2 class="grande">${o.cliente ? `Olá, ${esc(primeiroNome(o.cliente))}.` : "Olá!"}</h2>
@@ -355,23 +473,29 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes) {
            ${o.objetivo === "investimento" && o.aluguel ? `<div><span>Aluguel ${o.aluguelEstimado ? "estimado" : "de mercado"}</span><b>${brl0(o.aluguel)}</b></div>` : ""}
            ${a.preco && a.area ? `<div><span>Preço por m²</span><b>${brl0(a.preco / a.area)}</b></div>` : ""}
          </div>
-         <div class="corretor"><div class="avatar">${esc((o.corretorNome || "?").trim().charAt(0))}</div><div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<br><span>${esc(o.corretorEmpresa)}</span>` : ""}<br><span>${esc(o.corretorFone)}</span></div></div>
+         <div class="corretor">${o.corretorFoto ? `<div class="avatar foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<br><span>${esc(o.corretorEmpresa)}</span>` : ""}<br><span>${esc(o.corretorFone)}</span></div></div>
        </div>
      </div>`,
   );
 
-  // ---- galeria: páginas em mosaico (1 grande + 2 / 2x2 / 1 grande + 3), quantas forem precisas
-  const modelos = [3, 4, 4];
-  const paginasGaleria: string[] = [];
-  let g = 0, mod = 0;
-  while (g < resto.length) {
-    const qt = Math.min(modelos[mod % modelos.length], resto.length - g);
-    const grupo = resto.slice(g, g + qt);
-    const cls = grupo.length === 1 ? "m1" : grupo.length === 2 ? "m2" : grupo.length === 3 ? "m3" : mod % 2 ? "m4b" : "m4";
-    paginasGaleria.push(pagina(`${g === 0 ? `<h2 class="secao"><em>Galeria</em>Cada detalhe</h2>` : ""}<div class="mosaico ${cls}${g === 0 ? "" : " cheio"}">${grupo.map((u, j) => fig(u, `f${j}`)).join("")}</div>`));
-    g += qt;
-    mod++;
+  // ---- galeria: cada página junta fotos do mesmo formato (em pé com em pé, deitada com deitada)
+  const emPe = resto.filter(ehRetrato);
+  const deitadasG = resto.filter((u) => !ehRetrato(u));
+  const paginasG: { cls: string; fotos: string[] }[] = [];
+  let alterna = 0;
+  while (emPe.length || deitadasG.length) {
+    if (emPe.length >= 2) paginasG.push({ cls: "r2", fotos: emPe.splice(0, 2) });
+    else if (emPe.length === 1 && deitadasG.length >= 2) paginasG.push({ cls: "r1l2", fotos: [emPe.shift()!, ...deitadasG.splice(0, 2)] });
+    else if (emPe.length === 1) paginasG.push({ cls: deitadasG.length ? "r1l1" : "r1", fotos: [emPe.shift()!, ...deitadasG.splice(0, 1)] });
+    else {
+      const qt = Math.min(alterna++ % 2 ? 4 : 3, deitadasG.length);
+      const fs = deitadasG.splice(0, qt);
+      paginasG.push({ cls: fs.length === 1 ? "m1" : fs.length === 2 ? "m2" : fs.length === 3 ? "m3" : "m4", fotos: fs });
+    }
   }
+  const paginasGaleria = paginasG.map((gr, gi) =>
+    pagina(`${gi === 0 ? `<h2 class="secao"><em>Galeria</em>Cada detalhe</h2>` : ""}<div class="mosaico ${gr.cls}${gi === 0 ? "" : " cheio"}">${gr.fotos.map((u, j) => fig(u, `f${j}`)).join("")}</div>`),
+  );
 
   // ---- o imóvel
   const ficha = [
@@ -464,12 +588,12 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes) {
 
   // ---- fechamento
   const fimHtml = pagina(
-    `<div class="fim-bg" style="background-image:${urlCss(heroFinal)}"></div><div class="fim-veu"></div>
+    `<div class="fim-bg" style="background-image:${urlCss(src(heroFinal))}"></div><div class="fim-veu"></div>
      <div class="fim-txt">
        <div class="kicker">Próximo passo</div>
        <h2>Vamos conhecer pessoalmente?</h2>
        <p>Me diga dois horários que funcionam para você nesta semana e eu já reservo a visita${o.cliente ? `, ${esc(primeiroNome(o.cliente))}` : ""}.</p>
-       <div class="contato"><div class="avatar grande">${esc((o.corretorNome || "?").trim().charAt(0))}</div><div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<span>${esc(o.corretorEmpresa)}</span>` : ""}${o.corretorCreci ? `<span>CRECI ${esc(o.corretorCreci)}</span>` : ""}<strong>${esc(o.corretorFone)}</strong></div></div>
+       <div class="contato">${o.corretorFoto ? `<div class="avatar grande foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar grande">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<span>${esc(o.corretorEmpresa)}</span>` : ""}${o.corretorCreci ? `<span>CRECI ${esc(o.corretorCreci)}</span>` : ""}<strong>${esc(o.corretorFone)}</strong></div></div>
      </div>`,
     "fim",
     false,
@@ -479,7 +603,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes) {
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?${T.fonteUrl ? `${T.fonteUrl}&` : ""}family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
 @page{size:A4;margin:0}
 *{box-sizing:border-box}
@@ -488,7 +612,7 @@ body{margin:0;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a
 .pagina>*{flex:none}
 .pagina>.banda{flex:1 1 0;min-height:0;max-height:95mm;margin-top:7mm;border-radius:3mm;background:#e2e8f0 center/cover no-repeat}
 @media print{body{background:#fff}.pagina{margin:0;box-shadow:none}}
-.serif,h1,h2.grande,.secao,.fim h2{font-family:"Playfair Display",Georgia,serif}
+.serif,h1,h2.grande,.secao,.fim h2{font-family:${T.titulo}}
 .topo{position:absolute;top:8mm;left:15mm;right:15mm;display:flex;justify-content:space-between;font-size:9.5px;letter-spacing:.14em;text-transform:uppercase;color:#94a3b8}
 .topo span:last-child{color:${AMBAR};font-weight:800}
 .rodape{position:absolute;left:15mm;right:15mm;bottom:7mm;display:flex;justify-content:space-between;font-size:9.5px;color:#94a3b8;border-top:1px solid #eef2f6;padding-top:2.5mm}
@@ -503,9 +627,9 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 /* capa */
 .capa{padding:0;color:#fff}
 .capa-bg,.fim-bg{position:absolute;inset:0;background:#1e293b center/cover no-repeat}
-.capa-veu{position:absolute;inset:0;background:linear-gradient(180deg,rgba(1,24,44,.55) 0%,rgba(1,24,44,0) 22%,rgba(1,24,44,0) 42%,rgba(1,30,54,.94) 78%,${AZUL} 100%)}
+.capa-veu{position:absolute;inset:0;background:linear-gradient(180deg,${rgba(T.p, 0.55)} 0%,${rgba(T.p, 0)} 22%,${rgba(T.p, 0)} 42%,${rgba(T.p, 0.94)} 78%,${AZUL} 100%)}
 .capa-top{position:absolute;top:12mm;left:15mm;right:15mm;display:flex;justify-content:space-between;align-items:center;font-size:12px}
-.para{background:${AMBAR};color:#1e293b;font-weight:700;padding:6px 14px;border-radius:999px;font-size:12px}
+.para{background:${AMBAR};color:${T.textoSobreD};font-weight:700;padding:6px 14px;border-radius:999px;font-size:12px}
 .data{opacity:.85}
 .capa-txt{position:absolute;left:15mm;right:15mm;bottom:22mm}
 .kicker{font-size:12px;letter-spacing:.16em;text-transform:uppercase;font-weight:700;color:${AMBAR};display:flex;align-items:center;gap:6px}
@@ -521,17 +645,20 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 /* carta */
 .carta{display:grid;grid-template-columns:72mm 1fr;gap:9mm;flex:1 1 auto!important}
 .carta-foto{border-radius:4mm;background:#e2e8f0 center/cover no-repeat;height:235mm}
+.carta.deitada{grid-template-columns:1fr;gap:6mm}.carta.deitada .carta-foto{height:92mm}.carta.deitada .selo-t{margin-top:0}
 .selo-t{font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:${AMBAR};font-weight:800;margin-top:6mm}
 .grande{font-size:38px;color:${AZUL};margin:3mm 0 5mm}
 .lead{font-size:15px;line-height:1.7;color:#334155;margin:0}
 .resumo{display:grid;grid-template-columns:1fr 1fr;gap:3mm;margin:9mm 0}
-.resumo div{background:#f6f8fb;border-radius:3mm;padding:4mm}
+.resumo div{background:${T.claro};border-radius:3mm;padding:4mm}
 .resumo span{display:block;font-size:10.5px;color:#64748b;text-transform:uppercase;letter-spacing:.08em}
 .resumo b{font-size:19px;color:${AZUL}}
 .corretor{display:flex;gap:4mm;align-items:center;font-size:13px;line-height:1.5;border-top:1px solid #eef2f6;padding-top:6mm}
 .corretor span{color:#64748b}
-.avatar{width:13mm;height:13mm;border-radius:50%;background:${AZUL};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;font-family:"Playfair Display",serif;flex:none}
-.avatar.grande{width:18mm;height:18mm;font-size:28px;background:${AMBAR};color:#1e293b}
+.avatar{width:13mm;height:13mm;border-radius:50%;background:${AZUL};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;font-family:${T.titulo};flex:none}
+.avatar.foto{background:#e2e8f0 center/cover no-repeat;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.15)}
+.avatar.grande{width:22mm;height:22mm;font-size:30px;background:${AMBAR};color:${T.textoSobreD}}
+.avatar.grande.foto{background-color:#e2e8f0;border:3px solid ${AMBAR}}
 
 /* galeria */
 .mosaico{display:grid;gap:3.5mm;height:225mm}
@@ -542,16 +669,19 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 .m2{grid-template:1fr 1fr/1fr}
 .m3{grid-template:1.35fr 1fr/1fr 1fr}.m3 .f0{grid-column:1/3}
 .m4{grid-template:1.2fr 1fr 1fr/1fr 1fr}.m4 .f0{grid-column:1/3}.m4 .f3{grid-column:1/3}
-.m4b{grid-template:1fr 1fr 1fr/1.3fr 1fr}.m4b .f0{grid-row:1/4}
+.r2{grid-template:1fr/1fr 1fr}
+.r1{grid-template:1fr/1fr;width:72%;margin:0 auto}
+.r1l1{grid-template:1fr/1fr 1fr}
+.r1l2{grid-template:1fr 1fr/1fr 1.25fr}.r1l2 .f0{grid-row:1/3}
 
 /* imóvel */
 .ficha{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm;margin-bottom:7mm}
 .ficha div{border:1px solid #e6ebf1;border-radius:3mm;padding:4mm;display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:3mm;align-items:center}
 .ficha .ic{grid-row:1/3}
 .ficha b{font-size:17px;color:${AZUL};line-height:1.1}.ficha span{font-size:10.5px;color:#64748b;text-transform:uppercase;letter-spacing:.08em}
-blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};background:#fffaf0;font-size:14px;line-height:1.6;color:#334155;border-radius:0 3mm 3mm 0;font-style:italic}
+blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};background:${T.suave};font-size:14px;line-height:1.6;color:#334155;border-radius:0 3mm 3mm 0;font-style:italic}
 .duas{display:grid;grid-template-columns:1fr 1fr;gap:6mm}
-.bloco{background:#f6f8fb;border-radius:3mm;padding:2mm 5mm 5mm}
+.bloco{background:${T.claro};border-radius:3mm;padding:2mm 5mm 5mm}
 .checks{list-style:none;margin:0;padding:0;font-size:12.5px;line-height:1.3}
 .checks li{display:flex;gap:6px;align-items:center;padding:1.6mm 0;border-bottom:1px dashed #e2e8f0}
 .checks li:last-child{border-bottom:0}
@@ -563,7 +693,7 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .numeros b{display:block;font-size:17px;color:${AZUL};margin:1mm 0}
 .numeros small{font-size:10px;color:#94a3b8}
 .n-grande{background:${AZUL};border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
-.n-escuro{background:#fff7e6;border-color:#fde3b0!important}.n-escuro b{color:#b45309!important}
+.n-escuro{background:${T.suave};border-color:${T.suaveBorda}!important}.n-escuro b{color:${T.suaveTexto}!important}
 .pilula{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;margin-bottom:4mm}
 .perto{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
 .card-perto{border:1px solid #e6ebf1;border-radius:3mm;padding:4mm}
@@ -572,7 +702,7 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .cp-i{font-size:12.5px;color:#334155;padding:1mm 0}
 
 /* investimento */
-.inv-topo{display:grid;grid-template-columns:58mm 1fr;gap:6mm;align-items:center;background:linear-gradient(135deg,#f6f8fb,#fff);border:1px solid #e6ebf1;border-radius:4mm;padding:5mm}
+.inv-topo{display:grid;grid-template-columns:58mm 1fr;gap:6mm;align-items:center;background:linear-gradient(135deg,${T.claro},#fff);border:1px solid #e6ebf1;border-radius:4mm;padding:5mm}
 .anel{text-align:center}.anel-ref{font-size:11px;color:#64748b;margin-top:1mm}
 .kpis{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
 .kpis div{background:#fff;border-radius:3mm;padding:3.5mm;border-left:3px solid ${AMBAR};box-shadow:0 1px 0 #eef2f6}
@@ -594,7 +724,7 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .fin-cards{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
 .fin-cards div{border-radius:3mm;padding:5mm}
 .fin-cards b{display:block;font-size:24px;margin:1mm 0}
-.fc-claro{background:#fff7e6;border:1px solid #fde3b0}.fc-claro b{color:#b45309}
+.fc-claro{background:${T.suave};border:1px solid ${T.suaveBorda}}.fc-claro b{color:${T.suaveTexto}}
 .fc-escuro{background:${AZUL};color:#fff}.fc-escuro span,.fc-escuro small{color:rgba(255,255,255,.7)!important}
 .grafico{margin:6mm 0 2mm;border:1px solid #e6ebf1;border-radius:3mm;padding:3mm 3mm 0}
 .comp{width:100%;border-collapse:collapse;font-size:12.5px;margin-top:3mm}
@@ -604,7 +734,7 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 
 /* fechamento */
 .fim{padding:0;color:#fff}
-.fim-veu{position:absolute;inset:0;background:linear-gradient(180deg,rgba(1,30,54,.25),rgba(1,30,54,.92) 62%,${AZUL})}
+.fim-veu{position:absolute;inset:0;background:linear-gradient(180deg,${rgba(T.p, 0.25)},${rgba(T.p, 0.92)} 62%,${AZUL})}
 .fim-txt{position:absolute;left:15mm;right:15mm;bottom:26mm}
 .fim h2{font-size:40px;margin:4mm 0;line-height:1.1}
 .fim p{font-size:15px;line-height:1.6;max-width:150mm;opacity:.92}
@@ -626,11 +756,26 @@ ${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${regiaoHtml}${mio
 </script></body></html>`;
 }
 
-export function abrirPdf(a: Anuncio, o: Opcoes) {
+const ESPERA_HTML = `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>Preparando a apresentação…</title></head>
+<body style="margin:0;height:100vh;display:flex;align-items:center;justify-content:center;font-family:Segoe UI,Arial,sans-serif;background:#0b2238;color:#fff">
+<div style="text-align:center"><div style="font-size:22px;font-weight:700">Preparando a apresentação…</div>
+<div id="p" style="margin-top:10px;opacity:.75">Ajustando as fotos e buscando a sua foto do WhatsApp</div></div></body></html>`;
+
+/** Abre a janela já no clique, prepara as fotos (recorte e formato) e a sua foto do WhatsApp, e monta o PDF. */
+export async function abrirPdf(a: Anuncio, o: Opcoes) {
   const w = window.open("", "_blank");
   if (!w) return false;
   w.document.open();
-  w.document.write(htmlApresentacao(a, o));
+  w.document.write(ESPERA_HTML);
+  w.document.close();
+  const aviso = (t: string) => { try { const el = w.document.getElementById("p"); if (el) el.textContent = t; } catch { /* janela fechada */ } };
+  const [prontas, minhaFoto] = await Promise.all([
+    prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aviso(`Ajustando as fotos (${f} de ${t})…`)),
+    pedirMinhaFoto().catch(() => null),
+  ]);
+  if (w.closed) return true;
+  w.document.open();
+  w.document.write(htmlApresentacao(a, { ...o, corretorFoto: minhaFoto || o.corretorFoto || null }, prontas));
   w.document.close();
   return true;
 }
