@@ -143,6 +143,8 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
     const alvo = (lista.conversas as ConversaWA[])
       .map((c) => ({ c, lead: porTel.get(ult8(c.telefone)) }))
       .filter((x) => x.lead && x.c.chatId)
+      // só leads do funil: etapa 20/50/70 (no Inmovya ou na etiqueta) ou em esteira
+      .filter((x) => ["20%", "50%", "70%", "75%"].includes(x.lead.status) || x.lead.esteira_id || !!etapaPelasEtiquetas(x.c.etiquetas || []))
       .filter((x) => {
         const f = jaFeito.get(x.lead.id);
         if (opts.todas || !f?.ultima_msg) return true;

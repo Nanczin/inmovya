@@ -481,6 +481,9 @@ const FERRAMENTAS = FERRAMENTAS_BASE.map((t) => ({ ...t, function: { ...t.functi
 type Ctx = { uid: string; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[]; ultimaUser?: string; ultimaAssistente?: string };
 const PERMISSAO = /\b(sim|pode|podes|manda|mande|envia|envie|enviar|dispara|dispare|roda|rode|rodar|executa|execute|executar|autorizo|autorizado|confirmo|confirmado|ok|okay|vai|bora|fechou|beleza|claro|faz|fa[çc]a|liberado)\b/i;
 const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido"];
+// a intelig\u00eancia s\u00f3 olha os leads do funil: 20%, 50%, 70% (75% antigo) e quem est\u00e1 em esteira
+const FUNIL = 'status.in.("20%","50%","70%","75%"),esteira_id.not.is.null';
+const noFunil = (l: any) => !!l && (["20%", "50%", "70%", "75%"].includes(l.status) || !!l.esteira_id);
 async function acharLead(sb: any, a: any) {
   if (a?.lead_id) {
     const { data } = await sb.from("leads").select("id, nome, telefone, status, tags, observacoes").eq("id", String(a.lead_id)).maybeSingle();
@@ -488,8 +491,12 @@ async function acharLead(sb: any, a: any) {
   }
   const n = String(a?.nome || "").trim();
   if (!n) return { erro: "Diga qual lead (id ou nome)." };
-  const { data } = await sb.from("leads").select("id, nome, telefone, status, tags, observacoes").ilike("nome", `%${n.replace(/[%,()]/g, " ")}%`).limit(6);
+  const filtro = `%${n.replace(/[%,()]/g, " ")}%`;
+  let { data } = await sb.from("leads").select("id, nome, telefone, status, tags, observacoes").ilike("nome", filtro).or(FUNIL).limit(6);
+  if (!data?.length) ({ data } = await sb.from("leads").select("id, nome, telefone, status, tags, observacoes").ilike("nome", filtro).limit(6));
   if (!data?.length) return { erro: `Nenhum lead com o nome "${n}".` };
+  const exato = data.filter((l: any) => normal(String(l.nome || "")).trim() === normal(n).trim());
+  if (exato.length === 1) return { lead: exato[0] };
   if (data.length > 1) return { erro: "Mais de um lead com esse nome: pergunte qual é.", opcoes: data.map((l: any) => ({ id: l.id, nome: l.nome, telefone: l.telefone, etapa: l.status })) };
   return { lead: data[0] };
 }
@@ -499,11 +506,11 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
   switch (nome) {
     case "resumo_negocio": {
       const [{ data: leads }, { data: tarefas }, { data: lig }, { data: metas }, { data: quentes }, { data: est }] = await Promise.all([
-        sb.from("leads").select("id, status, created_at, esteira_id, tags"),
+        sb.from("leads").select("id, status, created_at, esteira_id, tags").or(FUNIL),
         sb.from("tasks").select("title, due_date, status, lead_id").neq("status", "completed").order("due_date", { ascending: true }).limit(200),
         sb.from("ligacoes").select("resultado, data_ligacao, created_at").gte("created_at", inicioDoMesUTC()).limit(5000),
         sb.from("arena_metas").select("metas").maybeSingle(),
-        sb.from("lead_ia").select("lead_id, temperatura, prioridade, resumo, proximo_passo, leads(nome, status)").gte("prioridade", 4).order("prioridade", { ascending: false }).limit(8),
+        sb.from("lead_ia").select("lead_id, temperatura, prioridade, resumo, proximo_passo, leads(nome, status, esteira_id)").gte("prioridade", 4).order("prioridade", { ascending: false }).limit(30),
         sb.from("esteiras").select("id, nome"),
       ]);
       const L = leads || [];
@@ -522,11 +529,12 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
         ligacoes_hoje: { total: ligHoje.length, por_resultado: contar(ligHoje, (x) => x.resultado) },
         ligacoes_mes: { total: (lig || []).length, por_resultado: contar(lig || [], (x) => x.resultado) },
         metas_do_mes: metas?.metas || null,
-        leads_quentes_ia: (quentes || []).map((q: any) => ({ lead_id: q.lead_id, nome: q.leads?.nome, etapa: q.leads?.status, temperatura: q.temperatura, prioridade: q.prioridade, resumo: q.resumo, proximo_passo: q.proximo_passo })),
+        observacao: "S\u00f3 leads do funil (20%, 50%, 70% e em esteira).",
+        leads_quentes_ia: (quentes || []).filter((q: any) => noFunil(q.leads)).slice(0, 8).map((q: any) => ({ lead_id: q.lead_id, nome: q.leads?.nome, etapa: q.leads?.status, temperatura: q.temperatura, prioridade: q.prioridade, resumo: q.resumo, proximo_passo: q.proximo_passo })),
       };
     }
     case "buscar_leads": {
-      let q = sb.from("leads").select("id, nome, telefone, status, tags, origem, observacoes, created_at, ultimo_contato").order("updated_at", { ascending: false }).limit(lim(a?.limite, 15, 40));
+      let q = sb.from("leads").select("id, nome, telefone, status, tags, origem, observacoes, created_at, ultimo_contato, esteira_id").order("updated_at", { ascending: false }).limit(300);
       const t = String(a?.texto || "").trim();
       if (t) {
         const dig = t.replace(/\D/g, "");
@@ -536,12 +544,13 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       if (a?.tag) q = q.contains("tags", [String(a.tag)]);
       const { data, error } = await q;
       if (error) return { erro: error.message };
-      return (data || []).map((l: any) => ({ ...l, observacoes: corta(String(l.observacoes || ""), 160) }));
+      return (data || []).filter(noFunil).slice(0, lim(a?.limite, 15, 40)).map((l: any) => ({ ...l, observacoes: corta(String(l.observacoes || ""), 160) }));
     }
     case "detalhes_lead": {
       let id = String(a?.lead_id || "");
       if (!id && a?.nome) {
-        const { data } = await sb.from("leads").select("id, nome").ilike("nome", `%${String(a.nome).trim()}%`).limit(5);
+        let { data } = await sb.from("leads").select("id, nome").ilike("nome", `%${String(a.nome).trim()}%`).or(FUNIL).limit(5);
+        if (!data?.length) ({ data } = await sb.from("leads").select("id, nome").ilike("nome", `%${String(a.nome).trim()}%`).limit(5));
         if (!data?.length) return { erro: "nenhum lead com esse nome" };
         if (data.length > 1) return { varios: data };
         id = data[0].id;
@@ -739,7 +748,7 @@ async function conversar(sb: any, chave: string, historico: { role: string; cont
   const hoje = hojeSP().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
   const sistema = `${REGRAS.replace("Responda SEMPRE em português do Brasil e SOMENTE com JSON válido.", "Responda SEMPRE em português do Brasil.")}
 Agora você é o COPILOTO do Inmovya (o CRM do corretor). Hoje é ${hoje}. Converse de forma direta e prática, como um gerente comercial sênior.
-Para qualquer número ou fato do negócio, CONSULTE as ferramentas — nunca invente números, nomes ou valores. Se a ferramenta não trouxer, diga que não tem a informação.
+Voc\u00ea trabalha s\u00f3 com os leads do FUNIL: etapas 20%, 50%, 70% e os que est\u00e3o em esteira (os outros n\u00e3o entram nas contas nem nas sugest\u00f5es). Para qualquer número ou fato do negócio, CONSULTE as ferramentas — nunca invente números, nomes ou valores. Se a ferramenta não trouxer, diga que não tem a informação.
 Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
 Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente.

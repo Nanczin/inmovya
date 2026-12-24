@@ -78,8 +78,9 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     const c = await lerConfig().catch(() => null);
     setCfg(c);
     setCarregado(true);
-    const { data } = await db.from("lead_ia").select("*, leads(nome, status)").order("prioridade", { ascending: false }).order("analisado_em", { ascending: false }).limit(200);
-    setItens(((data || []) as any[]).filter((x) => x.leads).map((x) => ({ ...x, nome: x.leads.nome, status: x.leads.status })));
+    const { data } = await db.from("lead_ia").select("*, leads(nome, status, esteira_id)").order("prioridade", { ascending: false }).order("analisado_em", { ascending: false }).limit(200);
+    // só leads do funil: 20%, 50%, 70% (ou 75%) e quem está em esteira
+    setItens(((data || []) as any[]).filter((x) => x.leads && (["20%", "50%", "70%", "75%"].includes(x.leads.status) || x.leads.esteira_id)).map((x) => ({ ...x, nome: x.leads.nome, status: x.leads.status })));
   }, []);
   useEffect(() => {
     carregar();
