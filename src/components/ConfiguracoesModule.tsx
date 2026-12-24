@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { ConectarWhatsAppModule } from "@/components/ConectarWhatsAppModule";
+import { UsoIA } from "@/components/UsoIA";
 import { useTheme } from "next-themes";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
@@ -161,6 +163,8 @@ export function ConfiguracoesModule() {
 
   return (
     <div className="max-w-4xl mx-auto space-y-6">
+      <ConectarWhatsAppModule embutido />
+      <UsoIA />
       <FerramentasWhatsApp />
 
       <section className="rounded-2xl border bg-card p-5 sm:p-6 shadow-card">

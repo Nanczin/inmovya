@@ -6,7 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Brain, Loader2, Send, Trash2 } from "lucide-react";
+import { Brain, Loader2, Maximize2, Minimize2, Send, Trash2 } from "lucide-react";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
 
@@ -62,6 +62,22 @@ function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
 export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   const [aberto, setAberto] = useState(false);
   const [aba, setAba] = useState<"conversa" | "leads">("conversa");
+  const [cheia, setCheia] = useState(() => {
+    try {
+      return localStorage.getItem("inmovya.copiloto.cheia") === "1";
+    } catch {
+      return false;
+    }
+  });
+  const alternarCheia = () =>
+    setCheia((c) => {
+      try {
+        localStorage.setItem("inmovya.copiloto.cheia", c ? "0" : "1");
+      } catch {
+        /* ok */
+      }
+      return !c;
+    });
   const [msgs, setMsgs] = useState<Msg[]>(lerConversa);
   const [texto, setTexto] = useState("");
   const [pensando, setPensando] = useState(false);
@@ -158,9 +174,13 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
       )}
 
       <Sheet open={aberto} onOpenChange={setAberto}>
-        <SheetContent side="right" className="w-full sm:max-w-[460px] p-0 flex flex-col gap-0">
+        <SheetContent side="right" className={`w-full p-0 flex flex-col gap-0 ${cheia ? "sm:max-w-none" : "sm:max-w-[460px]"}`}>
           <SheetHeader className="px-4 pt-4 pb-2 border-b space-y-2">
-            <SheetTitle className="flex items-center gap-2"><Brain className="w-5 h-5 text-amber-500" /> Copiloto Inmovya</SheetTitle>
+            <SheetTitle className="flex items-center gap-2 pr-8"><Brain className="w-5 h-5 text-amber-500" /> Copiloto Inmovya
+              <button type="button" onClick={alternarCheia} className="ml-auto hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-normal hover:bg-muted" title={cheia ? "Voltar ao painel lateral" : "Abrir em tela cheia"} aria-label={cheia ? "Sair da tela cheia" : "Tela cheia"}>
+                {cheia ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {cheia ? "Painel" : "Tela cheia"}
+              </button>
+            </SheetTitle>
             <SheetDescription className="text-xs">Pergunte sobre seus leads, agenda, metas, ligações e imóveis. Ele só consulta: não envia mensagens nem muda nada.</SheetDescription>
             <div className="flex gap-1">
               {(["conversa", "leads"] as const).map((k) => (
@@ -177,7 +197,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
             </div>
           ) : (
             <>
-              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-sm">
+              <div className={`flex-1 overflow-y-auto py-3 space-y-3 text-sm ${cheia ? "px-[max(1rem,calc((100%-56rem)/2))]" : "px-4"}`}>
                 {temChave === false && (
                   <div className="rounded-lg border border-amber-300 bg-amber-400/10 p-3 text-xs">
                     Para conversar, ligue a Inmovya IA com a sua chave grátis do Groq.{" "}
@@ -206,7 +226,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                 )}
                 <div ref={fim} />
               </div>
-              <div className="border-t p-3 space-y-2">
+              <div className={`border-t py-3 space-y-2 ${cheia ? "px-[max(0.75rem,calc((100%-56rem)/2))]" : "px-3"}`}>
                 <div className="flex gap-2 items-end">
                   <Textarea
                     value={texto}

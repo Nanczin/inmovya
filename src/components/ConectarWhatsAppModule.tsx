@@ -8,7 +8,7 @@ import { desconectar, iniciarSessao, qrCode, statusOpenWA, type StatusOpenWA } f
 
 const db = supabase as any;
 
-export function ConectarWhatsAppModule() {
+export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolean } = {}) {
   const [st, setSt] = useState<StatusOpenWA | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [cfg, setCfg] = useState<any>(null);
@@ -66,16 +66,18 @@ export function ConectarWhatsAppModule() {
   const minDesde = (iso?: string | null) => (iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : null);
 
   return (
-    <div className="p-4 md:p-6 max-w-3xl mx-auto space-y-5">
+    <section className={embutido ? "rounded-2xl border bg-card p-5 sm:p-6 shadow-card space-y-4" : "p-4 md:p-6 max-w-3xl mx-auto space-y-5"}>
       <div className="flex items-center gap-3">
-        <MonitorSmartphone className="w-7 h-7 text-emerald-500" />
+        <div className="w-10 h-10 rounded-xl bg-emerald-500/10 text-emerald-600 flex items-center justify-center shrink-0">
+          <MonitorSmartphone className="w-5 h-5" />
+        </div>
         <div>
-          <h1 className="text-xl font-bold">Conectar WhatsApp</h1>
+          <h2 className="font-bold text-lg leading-tight">Conectar WhatsApp</h2>
           <p className="text-sm text-muted-foreground">O OpenWA roda no seu PC e manda cada mensagem do WhatsApp para o Inmovya: conversa e foto em cada lead, IA mudando a etapa e criando tarefas.</p>
         </div>
       </div>
 
-      <div className="rounded-2xl border p-5 space-y-4">
+      <div className={embutido ? "rounded-xl border p-4 space-y-4" : "rounded-2xl border p-5 space-y-4"}>
         {!st && (
           <div className="flex items-center gap-2 text-muted-foreground">
             <Loader2 className="w-4 h-4 animate-spin" /> Procurando o OpenWA neste computador…
@@ -158,6 +160,6 @@ export function ConectarWhatsAppModule() {
           <RefreshCw className="w-3.5 h-3.5" /> Atualizar
         </Button>
       </div>
-    </div>
+    </section>
   );
 }

@@ -48,6 +48,20 @@ async function modelosDaConta(chave: string): Promise<string[] | { erro: string 
   return lista;
 }
 
+
+// registro de uso (tokens) — cada resposta do Groq soma no ia_uso; os limites vêm dos cabeçalhos
+let registrarUso: ((modelo: string, uso: any, limites: any) => Promise<unknown>) | null = null;
+function limitesDe(h: Headers) {
+  const n = (k: string) => (h.get(k) != null ? Number(h.get(k)) : null);
+  return { req_dia_limite: n("x-ratelimit-limit-requests"), req_dia_restante: n("x-ratelimit-remaining-requests"), tok_min_limite: n("x-ratelimit-limit-tokens"), tok_min_restante: n("x-ratelimit-remaining-tokens"), reset_req: h.get("x-ratelimit-reset-requests"), reset_tok: h.get("x-ratelimit-reset-tokens") };
+}
+function anotarUso(modelo: string, j: any, h: Headers) {
+  if (!registrarUso || !j?.usage) return;
+  const p = registrarUso(modelo, j.usage, limitesDe(h)).catch((e) => console.error("uso:", e?.message));
+  // @ts-ignore EdgeRuntime existe no Supabase: segura a função viva até gravar
+  try { EdgeRuntime.waitUntil(p); } catch { /* ok */ }
+}
+
 async function chamarGroq(chave: string, _modelo: string, mensagens: { role: string; content: string }[], maxTokens = 1600): Promise<any> {
   const lista = await modelosDaConta(chave);
   if (!Array.isArray(lista)) { console.error("groq modelos:", lista.erro); return { erro: lista.erro }; }
@@ -66,6 +80,7 @@ async function chamarGroq(chave: string, _modelo: string, mensagens: { role: str
       if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
       if (r.status === 401) return { erro: "A chave do Groq não foi aceita. Confira se colou a chave inteira (começa com gsk_)." };
       const j = await r.json().catch(() => null);
+      if (r.ok) anotarUso(modelo, j, r.headers);
       if (!r.ok) {
         ultimoErro = `${modelo}: ${j?.error?.message || `Groq respondeu ${r.status}`}`;
         console.error("groq erro:", ultimoErro);
@@ -304,6 +319,7 @@ Links de anúncio são só para o corretor: pode mostrar, mas avise que não dev
         const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
         if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
         const j = await r.json().catch(() => null);
+        if (r.ok) anotarUso(modelo, j, r.headers);
         if (!r.ok) { ultimoErro = `${modelo}: ${j?.error?.message || r.status}`; console.error("copiloto:", ultimoErro); break; }
         const m = j?.choices?.[0]?.message;
         const chamadas = m?.tool_calls || [];
@@ -340,6 +356,7 @@ Deno.serve(async (req) => {
     if (!u?.user) return responder({ ok: false, erro: "Faça login no Inmovya." }, 401);
     const corpo = await req.json().catch(() => ({}));
     const acao = String(corpo?.acao || "");
+    registrarUso = async (modelo, uso, limites) => await sb.rpc("somar_uso_ia", { p_modelo: modelo, p_onde: acao === "conversar" ? "copiloto" : acao, p_entrada: uso.prompt_tokens || 0, p_saida: uso.completion_tokens || 0, p_limites: limites });
 
     if (acao === "buscar") return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {})) });
 

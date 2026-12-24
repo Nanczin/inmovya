@@ -13,7 +13,6 @@ import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
-import { ConectarWhatsAppModule } from "@/components/ConectarWhatsAppModule";
 import { IAAutomatica } from "@/components/InmovyaIAModule";
 import { Copiloto } from "@/components/Copiloto";
 import { ArenaModule } from "@/components/ArenaModule";
@@ -250,7 +249,6 @@ const Index = () => {
       case "historico":
         return <HistoricoAcoesModule onIr={handleNavigation} />;
       case "openwa":
-        return <ConectarWhatsAppModule />;
       case "settings":
         return <ConfiguracoesModule />;
       default:
