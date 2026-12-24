@@ -241,3 +241,36 @@ export async function midiaDaMensagem(chat: string, msgId: string, posicaoDoFim 
   cacheMidia.set(k, m);
   return m;
 }
+
+// ---------- envio (só quando o próprio Estevão aperta "Enviar") ----------
+export const INTERVALO_ENVIO_MS = 2 * 60 * 1000; // regra dele: no mínimo 2 minutos entre envios (evita bloqueio)
+const CHAVE_ULTIMO_ENVIO = "inmovya.openwa.ultimoEnvio";
+export function esperaParaEnviar(): number {
+  try {
+    const ult = Number(localStorage.getItem(CHAVE_ULTIMO_ENVIO) || 0);
+    return Math.max(0, ult + INTERVALO_ENVIO_MS - Date.now());
+  } catch {
+    return 0;
+  }
+}
+
+/** Envia um texto pelo WhatsApp conectado no OpenWA. `destino`: telefone ou id do chat. */
+export async function enviarTexto(destino: string, texto: string): Promise<{ id?: string }> {
+  const t = texto.trim();
+  if (!t) throw new Error("Escreva a mensagem.");
+  const falta = esperaParaEnviar();
+  if (falta > 0) throw new Error(`Espere ${Math.ceil(falta / 1000)} s: são no mínimo 2 minutos entre um envio e outro.`);
+  const chat = /@/.test(destino) ? destino : chatDoTelefone(destino);
+  if (!chat) throw new Error("Esse lead não tem telefone.");
+  const st = await statusOpenWA();
+  if (!st.ligado) throw new Error("O OpenWA não está ligado neste computador.");
+  if (st.status !== "ready") throw new Error("O WhatsApp do OpenWA não está conectado (Configurações → Conectar WhatsApp).");
+  const id = await sessao();
+  const r = await chamar(`/sessions/${id}/messages/send-text`, { method: "POST", body: JSON.stringify({ chatId: chat, text: t }), headers: { "Idempotency-Key": crypto.randomUUID() } }, 30000);
+  try {
+    localStorage.setItem(CHAVE_ULTIMO_ENVIO, String(Date.now()));
+  } catch {
+    /* ok */
+  }
+  return { id: r?.id || r?.messageId };
+}

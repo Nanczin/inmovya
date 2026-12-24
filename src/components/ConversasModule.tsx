@@ -10,6 +10,7 @@ import { ArrowLeft, ExternalLink, Loader2, MessageCircle, RefreshCw, Search, Use
 import { FotoLead } from "@/components/FotoLead";
 import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
+import { CaixaEnvio } from "@/components/CaixaEnvio";
 import { conversaDoChat, conversaGuardada, listarChats, statusOpenWA, telefonesDosChats, type ChatWA, type MsgConversa } from "@/lib/openwa";
 
 const db = supabase as any;
@@ -284,7 +285,13 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
                 );
               })}
             </div>
-            <div className="px-3 py-2 border-t text-[11px] text-muted-foreground">Somente leitura — para responder, toque em WhatsApp. {fonte === "whatsapp" ? "Atualiza sozinha a cada 20 s." : ""}</div>
+            <div className="px-3 py-2 border-t">
+              {fonte === "whatsapp" ? (
+                <CaixaEnvio destino={aberto.chat || aberto.telefone} nome={aberto.nome} leadId={aberto.lead?.id} onEnviado={(m) => setMsgs((a) => [...(a || []), m])} />
+              ) : (
+                <p className="text-[11px] text-muted-foreground">O OpenWA não está ligado neste PC: para responder, toque em WhatsApp.</p>
+              )}
+            </div>
           </>
         )}
       </div>

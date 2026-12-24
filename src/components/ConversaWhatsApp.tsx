@@ -6,11 +6,12 @@ import { Loader2, MessageSquareText, RefreshCw, ImageDown } from "lucide-react";
 import { conversaDoWhatsApp, conversaGuardada, statusOpenWA, type MsgConversa } from "@/lib/openwa";
 import { fotoPeloOpenWA } from "@/lib/fotosLeads";
 import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
+import { CaixaEnvio } from "@/components/CaixaEnvio";
 
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto = false }: { leadId: string; telefone?: string | null; nome?: string | null; autoLer?: boolean; alto?: boolean }) {
+export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto = false, textoInicial = "" }: { leadId: string; telefone?: string | null; nome?: string | null; autoLer?: boolean; alto?: boolean; textoInicial?: string }) {
   const [msgs, setMsgs] = useState<MsgConversa[] | null>(null);
   const [lendo, setLendo] = useState(false);
   const [fonte, setFonte] = useState<"whatsapp" | "guardada" | null>(null);
@@ -124,6 +125,11 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
               </div>
             );
           })}
+        </div>
+      )}
+      {msgs && fonte === "whatsapp" && telefone && (
+        <div className="mt-2">
+          <CaixaEnvio destino={telefone} nome={nome} leadId={leadId} inicial={textoInicial} onEnviado={(m) => setMsgs((a) => [...(a || []), m])} />
         </div>
       )}
       {!msgs && <p className="text-xs text-muted-foreground">Clique em “Ler conversa” para ver as mensagens com {nome?.split(" ")[0] || "o lead"} aqui, sem abrir o WhatsApp.</p>}

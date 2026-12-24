@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { ChevronLeft, ChevronRight, MessageSquareText, Undo2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2 } from "lucide-react";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
@@ -69,7 +69,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
   const [idx, setIdx] = useState(0);
-  const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string } | null>(null);
+  const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string; texto?: string } | null>(null);
 
   const carregar = useCallback(async () => {
     const c = await lerConfig().catch(() => null);
@@ -260,7 +260,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
                   onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}
                   onTouchEnd={(e) => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 60) ir(d < 0 ? 1 : -1); }}>
                   <div key={atual.lead_id} className="animate-in fade-in slide-in-from-right-4 duration-300">
-                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={() => buscarPara(atual)} onIr={onIr} onDesfeito={carregar} onConversa={() => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome })} />
+                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={() => buscarPara(atual)} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
                   </div>
                 </div>
               )}
@@ -306,7 +306,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
               {conversa && <FotoLead leadId={conversa.id} nome={conversa.nome} tamanho={32} />} Conversa com {conversa?.nome}
             </DialogTitle>
           </DialogHeader>
-          {conversa && <ConversaWhatsApp leadId={conversa.id} telefone={conversa.telefone} nome={conversa.nome} autoLer alto />}
+          {conversa && <ConversaWhatsApp leadId={conversa.id} telefone={conversa.telefone} nome={conversa.nome} autoLer alto textoInicial={conversa.texto || ""} />}
         </DialogContent>
       </Dialog>
     </div>
@@ -329,7 +329,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: () => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
@@ -367,7 +367,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { 
           <button type="button" className="font-bold text-lg leading-tight hover:underline text-left block truncate max-w-full" onClick={() => onIr?.("leads", { id: it.lead_id })}>{it.nome}</button>
           {it.telefone && <span className="text-xs text-muted-foreground">{it.telefone}</span>}
         </div>
-        {onConversa && <Button size="sm" className="gap-1.5 shrink-0 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={onConversa}><MessageSquareText className="w-4 h-4" /> Ler a conversa</Button>}
+        {onConversa && <Button size="sm" className="gap-1.5 shrink-0 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={() => onConversa()}><MessageSquareText className="w-4 h-4" /> Ler a conversa</Button>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs rounded-full px-2 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
@@ -394,7 +394,8 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { 
           <Textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={3} className="text-sm" />
           <div className="flex flex-wrap gap-2">
             <Button size="sm" variant="outline" className="gap-1" onClick={() => { navigator.clipboard.writeText(msg); toast.success("Mensagem copiada"); }}><Copy className="w-3.5 h-3.5" /> Copiar</Button>
-            {telefone && <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirWhatsAppComAviso((x) => (x.variant ? toast.error(x.title, { description: x.description }) : toast(x.title, { description: x.description })), telefone, msg)}><MessageCircle className="w-3.5 h-3.5" /> Pôr no WhatsApp (não envia)</Button>}
+            {telefone && <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirWhatsAppComAviso((x) => (x.variant ? toast.error(x.title, { description: x.description }) : toast(x.title, { description: x.description })), telefone, msg)}><MessageCircle className="w-3.5 h-3.5" /> Abrir no WhatsApp Web</Button>}
+            {telefone && onConversa && <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => onConversa(msg)}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar pelo Inmovya</Button>}
           </div>
         </div>
       )}
