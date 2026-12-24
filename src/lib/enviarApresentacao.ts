@@ -108,7 +108,7 @@ export async function guardarPdf(blob: Blob, a: Anuncio, cliente: string) {
   const caminho = `${u.user.id}/${crypto.randomUUID()}.pdf`;
   const { error } = await supabase.storage.from("apresentacoes").upload(caminho, blob, { contentType: "application/pdf", upsert: false });
   if (error) throw new Error(`Não consegui guardar o PDF: ${error.message}`);
-  const { data, error: e2 } = await supabase.storage.from("apresentacoes").createSignedUrl(caminho, 60 * 60 * 6);
+  const { data, error: e2 } = await supabase.storage.from("apresentacoes").createSignedUrl(caminho, 60 * 60 * 24 * 30);
   if (e2 || !data?.signedUrl) throw new Error("Não consegui gerar o link do PDF.");
   return { url: data.signedUrl, caminho, nome: nomeArquivo(a, cliente) };
 }
@@ -144,6 +144,20 @@ export async function enviarApresentacaoWhatsApp(a: Anuncio, o: Opcoes, lead: { 
   aoAndar?.("Guardando o PDF…");
   const g = await guardarPdf(pdf, a, lead.nome || "");
   aoAndar?.("Enviando pelo WhatsApp…");
-  await enviarMidiaPorUrl(lead.telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto, blob: pdf });
+  await enviarPdfOuLink(lead.telefone, g, texto, pdf, aoAndar);
   return "enviado";
+}
+
+/** Tenta mandar o PDF como arquivo; se o WhatsApp do OpenWA recusar, manda o texto com o link do PDF (o nosso, não o do anúncio). */
+export async function enviarPdfOuLink(telefone: string, g: { url: string; nome: string }, texto: string, pdf: Blob, aoAndar?: (t: string) => void): Promise<"arquivo" | "link"> {
+  const { enviarMidiaPorUrl, enviarTexto } = await import("@/lib/openwa");
+  try {
+    await enviarMidiaPorUrl(telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto, blob: pdf });
+    return "arquivo";
+  } catch (e: any) {
+    console.warn("PDF como arquivo falhou, mandando o link:", e?.message);
+    aoAndar?.("O WhatsApp recusou o arquivo: mandando o texto com o link do PDF…");
+    await enviarTexto(telefone, `${texto}\n\n📄 Apresentação completa (PDF): ${g.url}`);
+    return "link";
+  }
 }
