@@ -86,6 +86,13 @@ export function CompromissoLeads({ aberto, onFechar, titulo, quando, descricao, 
                   <span className={`text-sm font-semibold truncate ${ok ? "line-through text-muted-foreground" : ""}`}>{a.nome}</span>
                   {a.repetido && <span className="text-[11px] text-muted-foreground shrink-0 tabular-nums">{final(a.telefone)}</span>}
                 </button>
+                <button
+                  type="button"
+                  onClick={() => onAlternarFeito(a.id)}
+                  className={`shrink-0 flex items-center gap-1 rounded-lg border px-2 py-1 text-xs font-semibold ${ok ? "text-muted-foreground hover:bg-muted" : "border-emerald-500/40 bg-emerald-500/10 text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"}`}
+                >
+                  {ok ? "Desfazer" : <><Check className="w-3.5 h-3.5" /> Feito</>}
+                </button>
               </li>
             );
           })}

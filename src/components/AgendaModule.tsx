@@ -376,6 +376,19 @@ export function AgendaModule({ initialTaskId }: { initialTaskId?: string }) {
           )}
           {!compacto && t.description && <div className="text-xs text-muted-foreground mt-1 line-clamp-2">{t.description}</div>}
         </div>
+        {!ok && (
+          <button
+            type="button"
+            title="Marcar como feito"
+            onClick={(e) => {
+              e.stopPropagation();
+              alternarFeito(t);
+            }}
+            className="shrink-0 self-center flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2 py-1 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300"
+          >
+            <Check className="w-3.5 h-3.5" /> Feito
+          </button>
+        )}
         <div className="flex gap-0.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 [@media(hover:none)]:opacity-100 transition-opacity">
           <Button
             variant="ghost"

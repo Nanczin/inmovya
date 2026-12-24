@@ -59,7 +59,8 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
 
 /** Monta o PDF (uma página A4 por seção) a partir da mesma apresentação da tela. */
 export async function gerarPdfApresentacao(a: Anuncio, o: Opcoes, aoAndar?: (t: string) => void): Promise<Blob> {
-  const [{ default: html2canvas }, { jsPDF }] = await Promise.all([import("html2canvas"), import("jspdf")]);
+  // html-to-image desenha a página com o próprio navegador (SVG foreignObject): texto, espaços e fotos saem iguais à tela
+  const [{ toJpeg }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
   aoAndar?.("Ajustando as fotos…");
   const [prontas, minhaFoto] = await Promise.all([
     prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aoAndar?.(`Ajustando as fotos (${f} de ${t})…`)),
@@ -88,9 +89,10 @@ export async function gerarPdfApresentacao(a: Anuncio, o: Opcoes, aoAndar?: (t: 
     const pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
     for (let i = 0; i < paginas.length; i++) {
       aoAndar?.(`Gerando o PDF (página ${i + 1} de ${paginas.length})…`);
-      const cv = await html2canvas(paginas[i], { scale: 1.6, useCORS: true, allowTaint: false, backgroundColor: "#ffffff", logging: false, windowWidth: 800 });
+      const el = paginas[i];
+      const jpg = await toJpeg(el, { quality: 0.85, pixelRatio: 1.6, backgroundColor: "#ffffff", width: el.offsetWidth, height: el.offsetHeight, cacheBust: false, skipAutoScale: true });
       if (i) pdf.addPage();
-      pdf.addImage(cv.toDataURL("image/jpeg", 0.82), "JPEG", 0, 0, 210, 297, undefined, "FAST");
+      pdf.addImage(jpg, "JPEG", 0, 0, 210, 297, undefined, "FAST");
     }
     return pdf.output("blob");
   } finally {
