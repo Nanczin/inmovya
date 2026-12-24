@@ -621,7 +621,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
        <h2>Vamos conhecer pessoalmente?</h2>
        <p>Me diga dois horários que funcionam para você nesta semana e eu já reservo a visita${o.cliente ? `, ${esc(primeiroNome(o.cliente))}` : ""}.</p>
        <div class="contato">${o.corretorFoto ? `<div class="avatar grande foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar grande">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<span>${esc(o.corretorEmpresa)}</span>` : ""}${o.corretorCreci ? `<span>CRECI ${esc(o.corretorCreci)}</span>` : ""}<strong>${esc(o.corretorFone)}</strong></div></div>
-       <div class="cta">${ic("check", T.textoSobreD, 16)} Agende sua visita · ${esc(o.corretorFone)}</div>
+       <div class="cta">${ic("check", T.textoSobreD, 16)} Me chame para agendar a visita</div>
      </div>`,
     "fim",
     false,
@@ -694,7 +694,8 @@ h3{font-size:11px;letter-spacing:.14em;text-transform:uppercase;color:#64748b;ma
 .avatar{width:13mm;height:13mm;border-radius:50%;background:${AZUL};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:20px;font-family:${T.titulo};flex:none}
 .avatar.foto{background:#e2e8f0 center/cover no-repeat;border:2px solid #fff;box-shadow:0 2px 8px rgba(0,0,0,.15)}
 .avatar.grande{width:22mm;height:22mm;font-size:30px;background:${AMBAR};color:${T.textoSobreD}}
-.avatar.grande.foto{background-color:#e2e8f0;border:3px solid ${AMBAR}}
+.avatar.foto,.avatar.grande.foto{background-color:#e2e8f0;background-position:center;background-size:cover;background-repeat:no-repeat}
+.avatar.grande.foto{border:3px solid ${AMBAR};box-shadow:0 0 0 6px ${rgba(T.d, 0.25)},0 10px 30px rgba(0,0,0,.3)}
 
 /* galeria */
 .mosaico{display:grid;gap:3.5mm;height:225mm}
