@@ -133,6 +133,7 @@ export function LeadTimeline({ leadId, isOpen, onClose }: LeadTimelineProps) {
       case 'meeting': return <Calendar className="w-4 h-4" />;
       case 'note': return <MessageSquare className="w-4 h-4" />;
       case 'status_change': return <User className="w-4 h-4" />;
+      case 'whatsapp': return <MessageSquare className="w-4 h-4" />;
       default: return <Clock className="w-4 h-4" />;
     }
   };
@@ -144,6 +145,7 @@ export function LeadTimeline({ leadId, isOpen, onClose }: LeadTimelineProps) {
       case 'meeting': return 'bg-success';
       case 'note': return 'bg-muted';
       case 'status_change': return 'bg-warning';
+      case 'whatsapp': return 'bg-emerald-600';
       default: return 'bg-muted';
     }
   };
@@ -364,7 +366,7 @@ export function LeadTimeline({ leadId, isOpen, onClose }: LeadTimelineProps) {
                             </div>
                           </div>
 
-                          <p className="text-sm text-muted-foreground mb-3">
+                          <p className="text-sm text-muted-foreground mb-3 whitespace-pre-line">
                             {event.description}
                           </p>
 

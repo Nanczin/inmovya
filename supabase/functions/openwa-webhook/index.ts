@@ -1,0 +1,253 @@
+// openwa-webhook: recebe as mensagens do WhatsApp que o OpenWA (rodando no PC do Estevão) manda.
+// Guarda cada mensagem, junta no histórico do lead (uma linha por dia), e quando o lead escreve
+// a Inmovya IA lê a conversa: avança a etapa (20→50→70), cria tarefa se o lead pediu algo e deixa
+// a etiqueta do WhatsApp pendente para a extensão trocar.
+// Gerado a partir de inmovya-ia (REGRAS/FORMATO/Groq) — ao mudar lá, copie para cá.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const ok = (b: unknown = { ok: true }, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { "Content-Type": "application/json" } });
+
+const REGRAS = `Você é a Inmovya IA, assistente de um corretor de imóveis de São Paulo (Estevão), que atende principalmente investidores.
+Etapas do funil (use exatamente estes nomes):
+- "20%": primeiro contato; o lead ainda não foi qualificado ou ainda não recebeu material.
+- "50%": já recebeu material E está qualificado (sabemos o objetivo e pelo menos região ou ticket/entrada).
+- "70%": em negociação: pediu/recebeu simulação ou proposta, visita marcada ou feita, mandou documentos, discute valores/condições.
+- "Fechado": venda fechada (assinou, pagou sinal/ato, confirmou a compra).
+Qualificação que o corretor busca: objetivo (investimento ou moradia), dormitórios, vaga, região, ticket (valor máximo), entrada disponível, planta ou pronto, prazo.
+Regras das mensagens sugeridas: escreva como o corretor, espelhando o jeito de escrever do lead (formal/informal, tamanho, emojis); curta (no máximo 3 frases);
+SEMPRE termine com uma pergunta inteligente que leve o cliente a um próximo passo; nunca cite descontos, bônus ou "novo valor" (só o preço cheio);
+nunca mande link de anúncio nem a rua/endereço exato (endereço só no agendamento da visita); respeite prazos, condições e o que o lead pediu (ex.: "me chama em janeiro").
+Seja objetivo e honesto: se a conversa não traz informação, diga que não traz. Responda SEMPRE em português do Brasil e SOMENTE com JSON válido.`;
+
+const FORMATO = `Responda neste JSON:
+{"etapa":"20%|50%|70%|Fechado","confianca":0.0,"motivo":"por que essa etapa, citando o que o lead disse",
+"temperatura":"quente|morno|frio","prioridade":1,"resumo":"2 frases sobre o momento do lead",
+"proximo_passo":"a ação mais útil para o corretor agora","mensagem_sugerida":"texto pronto para o corretor revisar e enviar (ou vazio se não for hora de mandar nada)",
+"objecoes":["..."],"perfil":{"objetivo":"investimento|moradia|","dorms":null,"vagas":null,"regioes":["bairros citados"],"ticket_max":null,"entrada":null,"planta_ou_pronto":"planta|pronto|tanto faz|","prazo":""},
+"precisa_imoveis":false}
+prioridade: 5 = trabalhar hoje sem falta … 1 = pode esperar. precisa_imoveis = true se o lead está buscando opções e já dá para procurar (tem região ou ticket).
+Valores em reais como número inteiro (ex.: 650000). Se não souber, null ou "".`;
+
+// modelos em ordem de preferência (os grandes primeiro); usa o primeiro que a conta do Groq tiver
+const PREFERIDOS = ["openai/gpt-oss-120b", "llama-3.3-70b-versatile", "moonshotai/kimi-k2-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct", "qwen/qwen3-32b", "meta-llama/llama-4-scout-17b-16e-instruct", "openai/gpt-oss-20b", "llama-3.1-8b-instant"];
+const cacheModelos = new Map<string, { lista: string[]; em: number }>();
+async function modelosDaConta(chave: string): Promise<string[] | { erro: string }> {
+  const c = cacheModelos.get(chave);
+  if (c && Date.now() - c.em < 30 * 60000) return c.lista;
+  const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${chave}` } });
+  const j = await r.json().catch(() => null);
+  if (r.status === 401) return { erro: "A chave do Groq não foi aceita. Confira se colou a chave inteira (começa com gsk_)." };
+  if (!r.ok) return { erro: `Groq respondeu ${r.status}: ${j?.error?.message || "sem detalhe"}` };
+  const ids: string[] = (j?.data || []).filter((m: any) => m?.active !== false).map((m: any) => String(m.id));
+  const lista = [...PREFERIDOS.filter((m) => ids.includes(m)), ...ids.filter((m) => !PREFERIDOS.includes(m) && !/whisper|tts|guard|playai|compound|prompt/i.test(m))];
+  cacheModelos.set(chave, { lista, em: Date.now() });
+  return lista;
+}
+
+async function chamarGroq(chave: string, _modelo: string, mensagens: { role: string; content: string }[], maxTokens = 1600): Promise<any> {
+  const lista = await modelosDaConta(chave);
+  if (!Array.isArray(lista)) { console.error("groq modelos:", lista.erro); return { erro: lista.erro }; }
+  if (!lista.length) return { erro: "A sua conta do Groq não tem nenhum modelo de texto liberado." };
+  let ultimoErro = "";
+  for (const modelo of lista.slice(0, 4)) {
+    for (const comJson of [true, false]) {
+      const corpo: any = { model: modelo, messages: mensagens, temperature: 0.2, max_tokens: maxTokens };
+      if (comJson) corpo.response_format = { type: "json_object" };
+      if (/gpt-oss/.test(modelo)) corpo.reasoning_effort = "low"; // modelo que "pensa" antes: pensa pouco, responde rápido
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+        body: JSON.stringify(corpo),
+      });
+      if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+      if (r.status === 401) return { erro: "A chave do Groq não foi aceita. Confira se colou a chave inteira (começa com gsk_)." };
+      const j = await r.json().catch(() => null);
+      if (!r.ok) {
+        ultimoErro = `${modelo}: ${j?.error?.message || `Groq respondeu ${r.status}`}`;
+        console.error("groq erro:", ultimoErro);
+        const msg = String(j?.error?.message || "").toLowerCase();
+        if (comJson && /json|response_format|format/.test(msg)) continue; // tenta o mesmo modelo sem o modo JSON
+        break; // tenta o próximo modelo
+      }
+      const txt = String(j?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "");
+      try {
+        return { json: JSON.parse(txt), uso: j?.usage, modelo };
+      } catch {
+        const m = txt.match(/\{[\s\S]*\}/);
+        if (m) try { return { json: JSON.parse(m[0]), uso: j?.usage, modelo }; } catch { /* segue */ }
+        ultimoErro = `${modelo}: respondeu fora do formato`;
+        console.error("groq formato:", txt.slice(0, 300));
+      }
+    }
+  }
+  return { erro: `A IA não respondeu (${ultimoErro || "sem detalhe"}).` };
+}
+
+const corta = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
+
+function promptConversa(lead: any, mensagens: any[]) {
+  const ult = (mensagens || []).slice(-30).map((m: any) => {
+    const quem = m.quem === "lead" ? "LEAD" : "CORRETOR";
+    const hora = m.hora ? new Date(m.hora).toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "";
+    return `[${hora}] ${quem}: ${corta(String(m.texto || "").replace(/\s+/g, " "), 400)}`;
+  });
+  const hoje = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "long", year: "numeric" });
+  return `Hoje é ${hoje}.
+Lead: ${lead?.nome || "?"} · etapa atual: ${lead?.etapa || "?"} · etiquetas no WhatsApp: ${(lead?.etiquetas || []).join(", ") || "nenhuma"}
+Tags no CRM: ${(lead?.tags || []).join(", ") || "—"} · origem: ${lead?.origem || "—"}
+Observações do corretor: ${corta(String(lead?.observacoes || "—"), 600)}
+Lembretes/compromissos: ${corta(String(lead?.lembretes || "—"), 400)}
+
+Conversa (mais antiga → mais nova):
+${ult.join("\n") || "(sem mensagens)"}
+
+${FORMATO}`;
+}
+
+
+const FORMATO_TAREFA = `
+Inclua também "tarefa": se o lead pediu ou combinou algo concreto que o corretor precisa fazer (visita, mandar material/simulação, ligar, retomar numa data), {"titulo":"verbo + o quê, curto","quando":"AAAA-MM-DD ou vazio"}; senão {"titulo":"","quando":""}.`;
+
+const ORDEM: Record<string, number> = { "20%": 1, "50%": 2, "70%": 3, "75%": 3, Fechado: 4 };
+const ult8 = (t: string | null | undefined) => String(t || "").replace(/\D/g, "").slice(-8);
+const dig = (jid: string | undefined) => (jid && /@c\.us$|@s\.whatsapp\.net$/.test(jid) ? jid.split("@")[0].replace(/\D/g, "") : "");
+const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const ROTULO: Record<string, string> = { image: "[foto]", ptt: "[áudio]", audio: "[áudio]", video: "[vídeo]", document: "[documento]", sticker: "[figurinha]", location: "[localização]", vcard: "[contato]", call: "[ligação]" };
+
+async function hmacOk(segredo: string, corpo: string, assinatura: string | null) {
+  if (!assinatura) return false;
+  const k = await crypto.subtle.importKey("raw", new TextEncoder().encode(segredo), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const s = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode(corpo)));
+  const hex = "sha256=" + [...s].map((b) => b.toString(16).padStart(2, "0")).join("");
+  if (hex.length !== assinatura.length) return false;
+  let d = 0;
+  for (let i = 0; i < hex.length; i++) d |= hex.charCodeAt(i) ^ assinatura.charCodeAt(i);
+  return d === 0;
+}
+
+const diaSP = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
+const horaSP = (d: Date) => d.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
+
+async function guardarMensagem(sb: any, uid: string, m: any) {
+  const chat = String(m.chatId || (m.fromMe ? m.to : m.from) || "");
+  if (m.isGroup || m.isStatusBroadcast || /@g\.us$|@broadcast$|@newsletter$/.test(chat)) return null;
+  const fromMe = !!m.fromMe;
+  let telefone = fromMe ? dig(m.to) || dig(chat) : String(m.senderPhone || "").replace(/\D/g, "") || String(m.contact?.number || "").replace(/\D/g, "") || dig(m.from) || dig(chat);
+  if (!telefone && chat) {
+    const { data: ant } = await sb.from("mensagens_whatsapp").select("telefone").eq("user_id", uid).eq("chat_id", chat).not("telefone", "is", null).limit(1).maybeSingle();
+    telefone = ant?.telefone || "";
+  }
+  const texto = String(m.body || "").trim() || ROTULO[m.type] || (m.type ? `[${m.type}]` : "");
+  if (!texto) return null;
+  const quando = new Date((Number(m.timestamp) || Date.now() / 1000) * (Number(m.timestamp) > 1e12 ? 1 : 1000));
+
+  let lead: any = null;
+  if (ult8(telefone).length === 8) {
+    const { data: ls } = await sb.from("leads").select("id, nome, telefone, status, tags, origem, observacoes").eq("user_id", uid).like("telefone", `%${ult8(telefone).slice(0, 4)}%${ult8(telefone).slice(4)}`).limit(5);
+    lead = (ls || []).find((l: any) => ult8(l.telefone) === ult8(telefone)) || null;
+  }
+  const { error } = await sb.from("mensagens_whatsapp").insert({
+    user_id: uid, lead_id: lead?.id || null, msg_id: String(m.id || crypto.randomUUID()), chat_id: chat || null, telefone: telefone || null,
+    nome: fromMe ? null : m.contact?.pushName || m.contact?.name || null, from_me: fromMe, tipo: m.type || null, texto, enviada_em: quando.toISOString(),
+  });
+  if (error) return error.code === "23505" ? null : (console.error("guardar:", error.message), null); // repetida: ignora
+
+  if (lead) {
+    // histórico do lead: uma linha por dia com a conversa
+    const dia = diaSP(quando);
+    const linha = `${horaSP(quando)} ${fromMe ? "Você" : primeiro(lead.nome)}: ${texto.length > 500 ? texto.slice(0, 500) + "…" : texto}`;
+    const { data: hoje } = await sb.from("lead_timeline").select("id, description").eq("lead_id", lead.id).eq("type", "whatsapp").eq("metadata->>openwa_dia", dia).limit(1).maybeSingle();
+    if (hoje) await sb.from("lead_timeline").update({ description: `${hoje.description || ""}\n${linha}`.slice(-8000) }).eq("id", hoje.id);
+    else await sb.from("lead_timeline").insert({ lead_id: lead.id, type: "whatsapp", title: `💬 Conversa no WhatsApp · ${dia.split("-").reverse().join("/")}`, description: linha, author: "OpenWA", metadata: { openwa_dia: dia } });
+    await sb.from("leads").update({ ultimo_contato: quando.toISOString() }).eq("id", lead.id);
+  }
+  return { lead, fromMe, quando };
+}
+const primeiro = (n: string) => String(n || "Lead").trim().split(/\s+/)[0];
+
+async function analisar(sb: any, uid: string, lead: any, quando: Date) {
+  await dormir(40000); // espera o lead terminar de escrever; se chegar mensagem nova, a análise fica com ela
+  const { data: nova } = await sb.from("mensagens_whatsapp").select("id").eq("lead_id", lead.id).eq("from_me", false).gt("enviada_em", quando.toISOString()).limit(1);
+  if (nova?.length) return;
+  const { data: cfg } = await sb.from("ia_config").select("groq_key, modelo, ligada").eq("user_id", uid).maybeSingle();
+  if (!cfg?.groq_key || cfg.ligada === false) return;
+  const { data: l } = await sb.from("leads").select("id, nome, telefone, status, tags, origem, observacoes").eq("id", lead.id).maybeSingle();
+  if (!l) return;
+  const etapaAgora = /^P\d+$/i.test(l.status || "") ? "20%" : String(l.status || "");
+  if (!["20%", "50%", "70%", "75%"].includes(etapaAgora)) return; // Fechado, Perdido etc.: não mexe
+  const [{ data: msgs }, { data: tarefas }] = await Promise.all([
+    sb.from("mensagens_whatsapp").select("from_me, texto, enviada_em").eq("lead_id", l.id).order("enviada_em", { ascending: false }).limit(30),
+    sb.from("tasks").select("title, due_date").eq("lead_id", l.id).neq("status", "completed").limit(10),
+  ]);
+  const mensagens = (msgs || []).reverse().map((x: any) => ({ quem: x.from_me ? "corretor" : "lead", hora: x.enviada_em, texto: x.texto }));
+  const lembretes = (tarefas || []).map((t: any) => `${t.title} (${new Date(t.due_date).toLocaleDateString("pt-BR")})`).join("; ");
+  let r: any = null;
+  for (let t = 0; t < 3; t++) {
+    r = await chamarGroq(cfg.groq_key, cfg.modelo || "", [{ role: "system", content: REGRAS }, { role: "user", content: promptConversa({ nome: l.nome, etapa: l.status, etiquetas: [], tags: l.tags, origem: l.origem, observacoes: l.observacoes, lembretes }, mensagens) + FORMATO_TAREFA }]);
+    if (r?.erro === "limite") { await dormir(Math.min(30, Math.max(5, Number(r.espera) || 15)) * 1000); continue; }
+    break;
+  }
+  const a = r?.json;
+  if (!a) { await sb.from("lead_ia").upsert({ lead_id: l.id, user_id: uid, erro: r?.erro || "sem resposta", analisado_em: new Date().toISOString() }, { onConflict: "lead_id" }); return; }
+
+  const etapaIA = String(a.etapa || "").replace("75%", "70%");
+  const conf = Number(a.confianca) || 0;
+  const avanca = ["20%", "50%", "70%"].includes(etapaIA) && (ORDEM[etapaIA] || 0) > (ORDEM[etapaAgora] || 0) && conf >= 0.6;
+  if (avanca) {
+    await sb.from("leads").update({ status: etapaIA }).eq("id", l.id);
+    await sb.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Inmovya IA: ${l.status || "sem etapa"} → ${etapaIA}`, description: a.motivo || "", author: "Inmovya IA" });
+  }
+  const { data: antes } = await sb.from("lead_ia").select("etiqueta_pendente, perfil, imoveis").eq("lead_id", l.id).maybeSingle();
+  await sb.from("lead_ia").upsert({
+    lead_id: l.id, user_id: uid, telefone: l.telefone, etapa: avanca ? etapaIA : etapaIA || etapaAgora, etapa_antes: etapaAgora, mudou_etapa: avanca,
+    motivo: a.motivo || null, temperatura: a.temperatura || null, prioridade: Number(a.prioridade) || null, resumo: a.resumo || null,
+    proximo_passo: a.proximo_passo || null, mensagem_sugerida: a.mensagem_sugerida || null,
+    objecoes: Array.isArray(a.objecoes) ? a.objecoes.filter(Boolean).slice(0, 6) : [], perfil: a.perfil && typeof a.perfil === "object" ? a.perfil : antes?.perfil || {},
+    imoveis: antes?.imoveis || [], ultima_msg: quando.toISOString(), analisado_em: new Date().toISOString(), erro: null,
+    etiqueta_pendente: avanca ? etapaIA : antes?.etiqueta_pendente || null,
+  }, { onConflict: "lead_id" });
+
+  const titulo = String(a.tarefa?.titulo || "").trim();
+  if (titulo) {
+    const ja = (tarefas || []).some((t: any) => t.title.toLowerCase().includes(titulo.toLowerCase().slice(0, 18)));
+    if (!ja) {
+      const q = /^\d{4}-\d{2}-\d{2}$/.test(String(a.tarefa?.quando || "")) ? new Date(`${a.tarefa.quando}T09:00:00-03:00`) : new Date(Date.now() + 2 * 3600e3);
+      await sb.from("tasks").insert({ user_id: uid, lead_id: l.id, title: `${primeiro(l.nome)}: ${titulo}`.slice(0, 140), description: `Criada pela Inmovya IA a partir da conversa no WhatsApp. ${a.proximo_passo || ""}`.trim(), due_date: q.toISOString(), status: "pending", acao_tipo: "whatsapp", acao_alvo: l.id });
+    }
+  }
+}
+
+Deno.serve(async (req) => {
+  if (req.method !== "POST") return ok({ ok: true, servico: "openwa-webhook" });
+  const uid = new URL(req.url).searchParams.get("u") || "";
+  const corpo = await req.text();
+  if (!/^[0-9a-f-]{36}$/.test(uid)) return ok({ ok: false }, 400);
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!, { global: { headers: { "x-inmovya-origem": "openwa" } } });
+  const { data: cfg } = await sb.from("openwa_config").select("segredo, msgs_hoje, ultima_msg").eq("user_id", uid).maybeSingle();
+  if (!cfg || !(await hmacOk(cfg.segredo, corpo, req.headers.get("X-OpenWA-Signature")))) return ok({ ok: false, erro: "assinatura" }, 401);
+  let p: any;
+  try { p = JSON.parse(corpo); } catch { return ok({ ok: false }, 400); }
+  const ev = String(p.event || req.headers.get("X-OpenWA-Event") || "");
+  const d = p.data?.message?.id ? p.data.message : p.data || {};
+  const agora = new Date();
+  try {
+    if (ev.startsWith("session.")) {
+      const st = ev === "session.disconnected" ? "desconectado" : ev === "session.qr" ? "esperando_qr" : ev === "session.authenticated" ? "conectado" : String(d.status || d.state || ev.replace("session.", "")).toLowerCase();
+      await sb.from("openwa_config").update({ status: st, numero: d.phone || d.me?.id || undefined, ultimo_evento: agora.toISOString(), updated_at: agora.toISOString() }).eq("user_id", uid);
+      return ok();
+    }
+    if (ev === "message.received" || ev === "message.sent") {
+      const g = await guardarMensagem(sb, uid, d);
+      const mesmoDia = cfg.ultima_msg && diaSP(new Date(cfg.ultima_msg)) === diaSP(agora);
+      await sb.from("openwa_config").update({ status: "conectado", ultimo_evento: agora.toISOString(), ultima_msg: agora.toISOString(), msgs_hoje: (mesmoDia ? cfg.msgs_hoje || 0 : 0) + (g ? 1 : 0) }).eq("user_id", uid);
+      if (g?.lead && !g.fromMe) {
+        // @ts-ignore EdgeRuntime existe no Supabase
+        EdgeRuntime.waitUntil(analisar(sb, uid, g.lead, g.quando).catch((e) => console.error("analisar:", e?.message)));
+      }
+    }
+    return ok();
+  } catch (e) {
+    console.error("webhook:", (e as Error).message);
+    return ok({ ok: false }, 200);
+  }
+});

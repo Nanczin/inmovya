@@ -11,7 +11,7 @@ import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
-import { buscarImoveis, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
+import { aplicarEtiquetasPendentes, buscarImoveis, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -29,6 +29,7 @@ export function IAAutomatica() {
     let vivo = true;
     const checar = async () => {
       if (!vivo || iaRodando()) return;
+      await aplicarEtiquetasPendentes().catch(() => 0);
       const cfg = await lerConfig().catch(() => null);
       if (!cfg?.ligada || !cfg.groq_key) return;
       const passou = cfg.ultima_rodada ? Date.now() - new Date(cfg.ultima_rodada).getTime() : Infinity;
@@ -135,6 +136,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
 
   return (
     <div className={compacto ? "p-4 space-y-4" : "p-4 md:p-6 max-w-6xl mx-auto space-y-5"}>
+      <OpenWAStatus />
       <div className="flex flex-wrap items-center gap-3">
         {!compacto && <Brain className="w-7 h-7 text-amber-500" />}
         <div className={compacto ? "hidden" : "flex-1 min-w-[220px]"}>
@@ -299,6 +301,43 @@ function CartaoLead({ it, buscando, onBuscar, onIr }: { it: LeadIA & { nome: str
         )}
       </div>
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
+    </div>
+  );
+}
+
+/** Cartão do OpenWA: mostra se o WhatsApp do PC está mandando as mensagens para o Inmovya. */
+function OpenWAStatus() {
+  const [c, setC] = useState<any>(null);
+  const [agora, setAgora] = useState(Date.now());
+  useEffect(() => {
+    let vivo = true;
+    const ler = () => (supabase as any).from("openwa_config").select("status, ultimo_evento, ultima_msg, msgs_hoje").maybeSingle().then(({ data }: any) => vivo && setC(data || null));
+    ler();
+    const t = setInterval(() => {
+      ler();
+      setAgora(Date.now());
+    }, 60000);
+    return () => {
+      vivo = false;
+      clearInterval(t);
+    };
+  }, []);
+  if (!c) return null;
+  const min = c.ultimo_evento ? Math.round((agora - new Date(c.ultimo_evento).getTime()) / 60000) : null;
+  const instalado = c.status && c.status !== "nao_instalado";
+  const ligado = instalado && c.status !== "desconectado" && c.status !== "esperando_qr" && min != null && min < 24 * 60;
+  const cor = !instalado ? "bg-slate-400" : c.status === "esperando_qr" ? "bg-amber-400" : ligado ? "bg-emerald-500" : "bg-red-500";
+  const texto = !instalado
+    ? "OpenWA ainda não instalado no PC"
+    : c.status === "esperando_qr"
+      ? "OpenWA esperando você escanear o QR Code"
+      : c.status === "desconectado"
+        ? "OpenWA desconectado — rode “Ligar OpenWA” no PC"
+        : `OpenWA ligado · ${c.msgs_hoje || 0} mensagem(ns) hoje${c.ultima_msg ? ` · última há ${Math.max(0, Math.round((agora - new Date(c.ultima_msg).getTime()) / 60000))} min` : ""}`;
+  return (
+    <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" title="O OpenWA roda no seu PC e manda cada mensagem do WhatsApp para o Inmovya: histórico no lead, IA atualizando a etapa e criando tarefas.">
+      <span className={`w-2.5 h-2.5 rounded-full ${cor}`} />
+      <span>{texto}</span>
     </div>
   );
 }

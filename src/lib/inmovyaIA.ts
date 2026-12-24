@@ -214,6 +214,22 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
 }
 
 // troca a etiqueta de etapa no WhatsApp: põe a nova e tira as outras de etapa
+/** Aplica no WhatsApp as etiquetas que a IA mudou pelo servidor (mensagens que chegaram pelo OpenWA). */
+export async function aplicarEtiquetasPendentes(): Promise<number> {
+  if (!(await checarExtensao(1500)) || !extensaoAtualizada("1.41.0")) return 0;
+  const { data } = await db.from("lead_ia").select("lead_id, telefone, etiqueta_pendente").not("etiqueta_pendente", "is", null).limit(20);
+  let feitas = 0;
+  for (const x of data || []) {
+    if (!x.telefone) continue;
+    if (await pedirEtiquetas(x.telefone, x.etiqueta_pendente)) {
+      await db.from("lead_ia").update({ etiqueta_pendente: null }).eq("lead_id", x.lead_id);
+      feitas++;
+    }
+    await dormir(1500);
+  }
+  return feitas;
+}
+
 function pedirEtiquetas(telefone: string, etapa: string) {
   return new Promise<boolean>((resolve) => {
     const token = crypto.randomUUID();
