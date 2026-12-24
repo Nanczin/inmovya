@@ -58,7 +58,7 @@ async function chamar(acao: string, corpo: any = {}) {
   return data;
 }
 export const testarChave = (chave?: string) => chamar("testar", chave ? { chave } : {});
-export type ResultadoBusca = { imoveis: Imovel[]; avisos: string[]; resumo: string; entendi?: string; falta_saber?: string[]; perfil?: Perfil };
+export type ResultadoBusca = { imoveis: Imovel[]; avisos: string[]; resumo: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; perfil?: Perfil; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } };
 /** Busca no QuintoAndar pelo perfil; `pedido` (texto livre) refina: "studio até 450 mil perto do metrô". */
 export async function buscarImoveisDetalhado(perfil: Perfil, pedido = ""): Promise<ResultadoBusca> {
   const r = await chamar("buscar", { perfil, pedido });
@@ -69,18 +69,25 @@ export async function buscarImoveisDetalhado(perfil: Perfil, pedido = ""): Promi
 export async function buscarIdealPelaConversa(leadId: string, telefone: string | null, perfil: Perfil, pedido = ""): Promise<ResultadoBusca> {
   const { conversaParaIA } = await import("@/lib/midiaIA");
   const { conversaGuardada } = await import("@/lib/openwa");
-  let conversa = telefone ? await conversaParaIA(telefone, leadId) : null;
-  if (!conversa?.length) conversa = (await conversaGuardada(leadId, 60)).map((m) => ({ quem: m.deMim ? "corretor" : "lead", texto: m.texto, hora: m.quando })) as any;
+  let conversa = telefone ? await conversaParaIA(telefone, leadId, 50, 10, 4) : null;
+  let fonte = conversa?.length ? "WhatsApp (OpenWA)" : "";
+  if (!conversa?.length) {
+    conversa = (await conversaGuardada(leadId, 60)).map((m) => ({ quem: m.deMim ? "corretor" : "lead", texto: m.texto, hora: m.quando })) as any;
+    if (conversa?.length) fonte = "mensagens guardadas no Inmovya";
+  }
   if (!conversa?.length && telefone) {
     // sem OpenWA: lê pelo WhatsApp Web aberto (Inmovya Scale)
     const { lerConversas } = await import("@/lib/oPlano");
     const r = await lerConversas({ telefones: [telefone], limite: 40 }, 30000).catch(() => null);
     if (r && "conversas" in r) conversa = (r.conversas[0]?.mensagens || []) as any;
+    if (conversa?.length) fonte = "WhatsApp Web (sem ouvir os áudios)";
   }
   if (!conversa?.length) throw new Error("Não achei a conversa desse lead. Ligue o OpenWA ou abra o WhatsApp Web neste computador.");
+  const doLead = (conversa || []).filter((m: any) => m.quem === "lead");
+  const lido = { mensagens: (conversa || []).length, audios: doLead.filter((m: any) => /^\[(áudio|vídeo)/i.test(m.texto) && String(m.texto).length > 12).length, fotos: doLead.filter((m: any) => /^\[foto/i.test(m.texto) && String(m.texto).length > 12).length, fonte };
   const r = await chamar("buscar", { perfil, pedido, conversa });
   if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
-  return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "", entendi: r.entendi || "", falta_saber: r.falta_saber || [], perfil: r.perfil };
+  return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "", entendi: r.entendi || "", evidencias: r.evidencias || [], falta_saber: r.falta_saber || [], perfil: r.perfil, lido };
 }
 export async function buscarImoveis(perfil: Perfil): Promise<Imovel[]> {
   return (await buscarImoveisDetalhado(perfil)).imoveis;

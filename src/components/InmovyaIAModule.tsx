@@ -68,7 +68,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
-  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string; entendi?: string; falta_saber?: string[] }>>({});
+  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }>>({});
   const [idx, setIdx] = useState(0);
   const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string; texto?: string } | null>(null);
 
@@ -121,7 +121,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     try {
       const r = pelaConversa ? await buscarIdealPelaConversa(it.lead_id, it.telefone, it.perfil || {}, pedido) : await buscarImoveisDetalhado(it.perfil || {}, pedido);
       const imoveis = r.imoveis;
-      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo, entendi: r.entendi, falta_saber: r.falta_saber } }));
+      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo, entendi: (r as any).entendi, evidencias: (r as any).evidencias, falta_saber: (r as any).falta_saber, lido: (r as any).lido } }));
       await db.from("lead_ia").update(pelaConversa && r.perfil ? { imoveis, perfil: r.perfil } : { imoveis }).eq("lead_id", it.lead_id);
       toast.success(imoveis.length ? `${imoveis.length} imóveis encontrados` : "Nada encontrado com esses filtros", { description: r.resumo || undefined });
       carregar();
@@ -353,7 +353,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi?: string; falta_saber?: string[] }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
@@ -432,9 +432,26 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           {buscando ? "Lendo a conversa e procurando…" : "Ler a conversa e achar o imóvel ideal"}
         </button>
         {infoBusca?.entendi && (
-          <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs space-y-1">
-            <p><b>🧠 Entendi:</b> {infoBusca.entendi}</p>
-            {!!infoBusca.falta_saber?.length && <p className="text-muted-foreground"><b>Falta perguntar:</b> {infoBusca.falta_saber.join(" · ")}</p>}
+          <div className="rounded-xl border border-amber-500/40 bg-gradient-to-b from-amber-500/10 to-transparent p-3 space-y-2">
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-bold">🧠 O que eu entendi do que {String(it.nome || "o lead").split(" ")[0]} pediu</span>
+              <button type="button" className="ml-auto inline-flex items-center gap-1 text-[11px] text-muted-foreground hover:text-foreground" onClick={() => { navigator.clipboard.writeText(infoBusca.entendi || ""); toast.success("Texto copiado"); }}><Copy className="w-3 h-3" /> copiar</button>
+            </div>
+            <p className="text-sm leading-relaxed">{infoBusca.entendi}</p>
+            {!!infoBusca.evidencias?.length && (
+              <div className="space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-muted-foreground">O que o lead disse</span>
+                {infoBusca.evidencias.map((e, i) => (
+                  <p key={i} className="text-xs italic border-l-2 border-amber-500/60 pl-2 text-muted-foreground">“{e}”</p>
+                ))}
+              </div>
+            )}
+            {!!infoBusca.falta_saber?.length && <p className="text-xs"><b>❓ Falta perguntar:</b> {infoBusca.falta_saber.join(" · ")}</p>}
+            {infoBusca.lido && (
+              <p className="text-[10px] text-muted-foreground">
+                Li {infoBusca.lido.mensagens} mensagens{infoBusca.lido.audios ? ` · ${infoBusca.lido.audios} áudio(s) transcrito(s)` : ""}{infoBusca.lido.fotos ? ` · ${infoBusca.lido.fotos} foto(s)` : ""} · fonte: {infoBusca.lido.fonte || "—"}
+              </p>
+            )}
           </div>
         )}
         <div className="flex gap-2">

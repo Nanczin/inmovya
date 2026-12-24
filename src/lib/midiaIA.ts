@@ -78,16 +78,16 @@ const ROT: Record<string, string> = { voice: "áudio", ptt: "áudio", audio: "á
  * Para a Inmovya IA: a conversa do lead com os áudios transcritos e fotos descritas (pelo OpenWA).
  * Devolve null se o OpenWA não estiver pronto — aí a análise usa a leitura normal.
  */
-export async function conversaParaIA(telefone: string, leadId: string): Promise<{ quem: "lead" | "corretor"; texto: string; hora: string }[] | null> {
+export async function conversaParaIA(telefone: string, leadId: string, limite = 30, audios = 6, fotos = 3): Promise<{ quem: "lead" | "corretor"; texto: string; hora: string }[] | null> {
   try {
     if (!pronto || Date.now() - pronto.em > 60000) {
       const st = await statusOpenWA();
       pronto = { ok: st.ligado && (st as any).status === "ready", em: Date.now() };
     }
     if (!pronto.ok) return null;
-    let msgs = await comTextos(await conversaDoWhatsApp(telefone, 30));
+    let msgs = await comTextos(await conversaDoWhatsApp(telefone, limite));
     if (!msgs.length) return null;
-    await transcreverAudiosDoLead(msgs, leadId, () => 0, 6, 3); // áudios e fotos do lead, automático
+    await transcreverAudiosDoLead(msgs, leadId, () => 0, audios, fotos); // áudios e fotos do lead, automático
     msgs = await comTextos(msgs);
     return msgs.map((m) => ({
       quem: m.deMim ? "corretor" : "lead",

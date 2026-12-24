@@ -393,10 +393,11 @@ async function filtrosDoPedido(chave: string, modelo: string, pedido: string, pe
 
 // lê a CONVERSA do lead e tira o que ele procura (só o que o LEAD disse)
 async function filtrosDaConversa(chave: string, modelo: string, mensagens: any[], perfil: any) {
-  const ult = (mensagens || []).slice(-40).map((m: any) => `${m.quem === "lead" ? "LEAD" : "CORRETOR"}: ${corta(String(m.texto || "").replace(/\s+/g, " "), 300)}`).join("\n");
+  const dia = (h: any) => (h ? new Date(h).toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", day: "2-digit", month: "2-digit" }) : "");
+  const ult = (mensagens || []).slice(-40).map((m: any) => `[${dia(m.hora)}] ${m.quem === "lead" ? "LEAD" : "CORRETOR"}: ${corta(String(m.texto || "").replace(/\s+/g, " "), 500)}`).join("\n");
   const r = await chamarGroq(chave, modelo, [
     { role: "system", content: "Você lê conversas de WhatsApp de um corretor de imóveis em São Paulo e descobre o imóvel que o cliente procura. Só vale o que o LEAD disse (o texto do CORRETOR é oferta, não é desejo do lead). Responda só JSON." },
-    { role: "user", content: `Perfil já anotado: ${JSON.stringify(perfil || {})}\nConversa:\n${ult || "(vazia)"}\n\nResponda: {"entendi":"1 frase dizendo o que o lead procura (ou que ele ainda não disse)","regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"entrada":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","planta_ou_pronto":"planta|pronto|tanto faz|","falta_saber":["o que ainda falta perguntar"]}. Valores em reais inteiros. Se o lead não disse, deixe null/vazio e use o perfil anotado.` },
+    { role: "user", content: `Perfil já anotado: ${JSON.stringify(perfil || {})}\nConversa:\n${ult || "(vazia)"}\n\nMensagens marcadas "[áudio transcrito]" ou "[áudio]" seguidas de texto são o que o LEAD falou em áudio: leve em conta igual ao texto. Responda: {"entendi":"de 2 a 4 frases, em linguagem simples, explicando para o corretor o que o lead pediu (objetivo, região, tamanho, valor, entrada, prazo) e o que ainda não disse; quando algo veio de um áudio, diga 'no áudio de dd/mm ele disse…'","evidencias":["até 4 frases curtas do próprio LEAD que mostram o pedido, com a data e se foi áudio"],"regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"entrada":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","planta_ou_pronto":"planta|pronto|tanto faz|","falta_saber":["o que ainda falta perguntar"]}. Valores em reais inteiros. Se o lead não disse, deixe null/vazio e use o perfil anotado.` },
   ], 900);
   return r?.json && typeof r.json === "object" ? r.json : null;
 }
@@ -735,7 +736,7 @@ Deno.serve(async (req) => {
         }
         const r = await buscarQuintoAndar(perfilNovo, extra);
         const imoveis = await escolherIdeais(chave, modelo, String(lido?.entendi || ""), r.filtros, r.imoveis).catch(() => r.imoveis);
-        return responder({ ok: true, ...r, imoveis, entendi: lido?.entendi || "", falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
+        return responder({ ok: true, ...r, imoveis, entendi: lido?.entendi || "", evidencias: Array.isArray(lido?.evidencias) ? lido.evidencias.slice(0, 4) : [], falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
       }
       const extra = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil).catch(() => ({})) : {};
       return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {}, extra)) });
