@@ -391,6 +391,31 @@ async function filtrosDoPedido(chave: string, modelo: string, pedido: string, pe
   return r?.json && typeof r.json === "object" ? r.json : {};
 }
 
+// lê a CONVERSA do lead e tira o que ele procura (só o que o LEAD disse)
+async function filtrosDaConversa(chave: string, modelo: string, mensagens: any[], perfil: any) {
+  const ult = (mensagens || []).slice(-40).map((m: any) => `${m.quem === "lead" ? "LEAD" : "CORRETOR"}: ${corta(String(m.texto || "").replace(/\s+/g, " "), 300)}`).join("\n");
+  const r = await chamarGroq(chave, modelo, [
+    { role: "system", content: "Você lê conversas de WhatsApp de um corretor de imóveis em São Paulo e descobre o imóvel que o cliente procura. Só vale o que o LEAD disse (o texto do CORRETOR é oferta, não é desejo do lead). Responda só JSON." },
+    { role: "user", content: `Perfil já anotado: ${JSON.stringify(perfil || {})}\nConversa:\n${ult || "(vazia)"}\n\nResponda: {"entendi":"1 frase dizendo o que o lead procura (ou que ele ainda não disse)","regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"entrada":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","planta_ou_pronto":"planta|pronto|tanto faz|","falta_saber":["o que ainda falta perguntar"]}. Valores em reais inteiros. Se o lead não disse, deixe null/vazio e use o perfil anotado.` },
+  ], 900);
+  return r?.json && typeof r.json === "object" ? r.json : null;
+}
+
+// entre as opções achadas, escolhe as que mais combinam com o lead e diz por quê
+async function escolherIdeais(chave: string, modelo: string, entendi: string, f: any, imoveis: any[]) {
+  if (imoveis.length < 2) return imoveis;
+  const lista = imoveis.map((x, i) => `${i + 1}. ${x.titulo} · ${brl(x.preco)} · ${x.area || "?"} m² · ${x.quartos ?? "?"} dorm · ${x.vagas ?? 0} vaga · cond+IPTU ${x.condominio_iptu ? brl(x.condominio_iptu) : "?"} · aluguel ${x.rentabilidade ? (x.rentabilidade * 100).toFixed(2) + "% a.m." : "?"}${x.vizinho ? " · bairro vizinho" : ""}`).join("\n");
+  const r = await chamarGroq(chave, modelo, [
+    { role: "system", content: "Você é um corretor sênior de São Paulo que atende investidores. Responda só JSON, em português." },
+    { role: "user", content: `O lead procura: ${entendi || JSON.stringify(f)}\nOpções:\n${lista}\n\nEscolha até 3 opções que melhor atendem (por número) e diga em 1 frase por que cada uma combina com ele. Responda: {"ideais":[{"n":1,"porque":"..."}]}` },
+  ], 700);
+  const ideais: any[] = Array.isArray(r?.json?.ideais) ? r.json.ideais : [];
+  const marcados = new Map<number, string>();
+  ideais.forEach((x: any) => { const n = Number(x?.n); if (n >= 1 && n <= imoveis.length && !marcados.has(n)) marcados.set(n, String(x?.porque || "")); });
+  const out = imoveis.map((x, i) => (marcados.has(i + 1) ? { ...x, ideal: true, porque_ia: marcados.get(i + 1) } : x));
+  return [...out.filter((x: any) => x.ideal), ...out.filter((x: any) => !x.ideal)];
+}
+
 // ---------- Copiloto: conversa com acesso (só leitura) aos dados do negócio ----------
 const hojeSP = () => new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
 const isoDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
@@ -699,6 +724,19 @@ Deno.serve(async (req) => {
     const modelo = String(cfg?.modelo || "llama-3.3-70b-versatile");
 
     if (acao === "buscar") {
+      // "ler a conversa e achar o imóvel ideal": entende o pedido pela conversa, busca e escolhe os melhores
+      if (Array.isArray(corpo.conversa) && corpo.conversa.length && chave) {
+        const lido = await filtrosDaConversa(chave, modelo, corpo.conversa, corpo.perfil).catch(() => null);
+        const extra = { ...(lido || {}), ...(corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil).catch(() => ({})) : {}) };
+        const perfilNovo = { ...(corpo.perfil || {}) };
+        for (const k of ["regioes", "ticket_max", "entrada", "dorms", "vagas", "objetivo", "planta_ou_pronto"]) {
+          const v = (lido as any)?.[k];
+          if (v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)) perfilNovo[k] = v;
+        }
+        const r = await buscarQuintoAndar(perfilNovo, extra);
+        const imoveis = await escolherIdeais(chave, modelo, String(lido?.entendi || ""), r.filtros, r.imoveis).catch(() => r.imoveis);
+        return responder({ ok: true, ...r, imoveis, entendi: lido?.entendi || "", falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
+      }
       const extra = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil).catch(() => ({})) : {};
       return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {}, extra)) });
     }

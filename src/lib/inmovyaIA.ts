@@ -14,7 +14,7 @@ const dbIA = supabaseComOrigem("ia") as any;
 
 export type IAConfig = { groq_key: string | null; modelo: string; ligada: boolean; intervalo_min: number; ultima_rodada: string | null; ultima_rodada_resumo: any };
 export type Perfil = { objetivo?: string; dorms?: number | null; vagas?: number | null; regioes?: string[]; ticket_max?: number | null; entrada?: number | null; planta_ou_pronto?: string; prazo?: string };
-export type Imovel = { fonte: string; id: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; condominio_iptu: number | null; aluguel: number | null; rentabilidade: number | null; foto: string | null; link: string; vizinho?: boolean; porque?: string };
+export type Imovel = { fonte: string; id: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; condominio_iptu: number | null; aluguel: number | null; rentabilidade: number | null; foto: string | null; link: string; vizinho?: boolean; porque?: string; ideal?: boolean; porque_ia?: string };
 export type LeadIA = {
   lead_id: string;
   telefone: string | null;
@@ -58,12 +58,23 @@ async function chamar(acao: string, corpo: any = {}) {
   return data;
 }
 export const testarChave = (chave?: string) => chamar("testar", chave ? { chave } : {});
-export type ResultadoBusca = { imoveis: Imovel[]; avisos: string[]; resumo: string };
+export type ResultadoBusca = { imoveis: Imovel[]; avisos: string[]; resumo: string; entendi?: string; falta_saber?: string[]; perfil?: Perfil };
 /** Busca no QuintoAndar pelo perfil; `pedido` (texto livre) refina: "studio até 450 mil perto do metrô". */
 export async function buscarImoveisDetalhado(perfil: Perfil, pedido = ""): Promise<ResultadoBusca> {
   const r = await chamar("buscar", { perfil, pedido });
   if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
   return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "" };
+}
+/** Lê a conversa do lead (com áudios transcritos, se o OpenWA estiver ligado), entende o que ele procura e acha os imóveis ideais. */
+export async function buscarIdealPelaConversa(leadId: string, telefone: string | null, perfil: Perfil, pedido = ""): Promise<ResultadoBusca> {
+  const { conversaParaIA } = await import("@/lib/midiaIA");
+  const { conversaGuardada } = await import("@/lib/openwa");
+  let conversa = telefone ? await conversaParaIA(telefone, leadId) : null;
+  if (!conversa?.length) conversa = (await conversaGuardada(leadId, 60)).map((m) => ({ quem: m.deMim ? "corretor" : "lead", texto: m.texto, hora: m.quando })) as any;
+  if (!conversa?.length) throw new Error("Não achei a conversa desse lead (ligue o OpenWA no PC para ler direto do WhatsApp).");
+  const r = await chamar("buscar", { perfil, pedido, conversa });
+  if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
+  return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "", entendi: r.entendi || "", falta_saber: r.falta_saber || [], perfil: r.perfil };
 }
 export async function buscarImoveis(perfil: Perfil): Promise<Imovel[]> {
   return (await buscarImoveisDetalhado(perfil)).imoveis;

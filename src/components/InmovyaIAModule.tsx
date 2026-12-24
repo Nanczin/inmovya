@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
-import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
+import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, buscarIdealPelaConversa, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -68,7 +68,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
-  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string }>>({});
+  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string; entendi?: string; falta_saber?: string[] }>>({});
   const [idx, setIdx] = useState(0);
   const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string; texto?: string } | null>(null);
 
@@ -116,13 +116,13 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     }
   };
 
-  const buscarPara = async (it: LeadIA, pedido = "") => {
+  const buscarPara = async (it: LeadIA, pedido = "", pelaConversa = false) => {
     setBuscando(it.lead_id);
     try {
-      const r = await buscarImoveisDetalhado(it.perfil || {}, pedido);
+      const r = pelaConversa ? await buscarIdealPelaConversa(it.lead_id, it.telefone, it.perfil || {}, pedido) : await buscarImoveisDetalhado(it.perfil || {}, pedido);
       const imoveis = r.imoveis;
-      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo } }));
-      await db.from("lead_ia").update({ imoveis }).eq("lead_id", it.lead_id);
+      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo, entendi: r.entendi, falta_saber: r.falta_saber } }));
+      await db.from("lead_ia").update(pelaConversa && r.perfil ? { imoveis, perfil: r.perfil } : { imoveis }).eq("lead_id", it.lead_id);
       toast.success(imoveis.length ? `${imoveis.length} imóveis encontrados` : "Nada encontrado com esses filtros", { description: r.resumo || undefined });
       carregar();
     } catch (e: any) {
@@ -284,7 +284,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
                   onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}
                   onTouchEnd={(e) => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 60) ir(d < 0 ? 1 : -1); }}>
                   <div key={atual.lead_id} className="animate-in fade-in slide-in-from-right-4 duration-300">
-                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={(pedido?: string) => buscarPara(atual, pedido)} infoBusca={infoBusca[atual.lead_id]} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
+                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={(pedido?: string, conversa?: boolean) => buscarPara(atual, pedido, conversa)} infoBusca={infoBusca[atual.lead_id]} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
                   </div>
                 </div>
               )}
@@ -353,7 +353,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string) => void; infoBusca?: { avisos: string[]; resumo: string }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi?: string; falta_saber?: string[] }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
@@ -426,8 +426,19 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
       )}
       <div className="border-t pt-3 space-y-2">
         <span className="text-xs font-semibold flex items-center gap-1"><Home className="w-3.5 h-3.5" /> Imóveis para este perfil</span>
+        <button type="button" onClick={() => onBuscar(pedido, true)} disabled={buscando}
+          className="w-full flex items-center justify-center gap-2 rounded-xl px-3 py-2.5 text-sm font-semibold text-white bg-gradient-to-r from-amber-500 to-orange-600 hover:brightness-110 shadow-sm disabled:opacity-70 transition">
+          {buscando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />}
+          {buscando ? "Lendo a conversa e procurando…" : "Ler a conversa e achar o imóvel ideal"}
+        </button>
+        {infoBusca?.entendi && (
+          <div className="rounded-lg bg-amber-500/10 px-3 py-2 text-xs space-y-1">
+            <p><b>🧠 Entendi:</b> {infoBusca.entendi}</p>
+            {!!infoBusca.falta_saber?.length && <p className="text-muted-foreground"><b>Falta perguntar:</b> {infoBusca.falta_saber.join(" · ")}</p>}
+          </div>
+        )}
         <div className="flex gap-2">
-          <Input value={pedido} onChange={(e) => setPedido(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBuscar(pedido)} placeholder="Refinar (opcional): ex. studio até 450 mil com vaga em Pinheiros" className="h-8 text-xs" />
+          <Input value={pedido} onChange={(e) => setPedido(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBuscar(pedido)} placeholder="Ou diga o que buscar: ex. studio até 450 mil com vaga em Pinheiros" className="h-8 text-xs" />
           <Button size="sm" variant="outline" className="gap-1 h-8 shrink-0" onClick={() => onBuscar(pedido)} disabled={buscando || (!pedido.trim() && !p.regioes?.length && !p.ticket_max && !p.entrada)} title="Buscar no QuintoAndar">
             {buscando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Buscar
           </Button>
@@ -437,10 +448,12 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
         {(it.imoveis || []).length > 0 ? (
           <div className="grid grid-cols-2 gap-2">
             {(it.imoveis || []).slice(0, 6).map((im: Imovel) => (
-              <div key={im.id} className="rounded-lg border overflow-hidden text-xs">
+              <div key={im.id} className={`rounded-lg border overflow-hidden text-xs ${im.ideal ? "ring-2 ring-amber-500 border-amber-500" : ""}`}>
                 {im.foto && <img src={im.foto} alt="" loading="lazy" className="w-full h-20 object-cover" />}
                 <div className="p-2 space-y-0.5">
+                  {im.ideal && <span className="inline-block text-[10px] font-bold rounded-full px-1.5 bg-amber-500 text-white">⭐ Ideal para o lead</span>}
                   <b className="block truncate">{im.titulo}</b>
+                  {im.porque_ia && <span className="block text-amber-800 dark:text-amber-200 leading-snug">{im.porque_ia}</span>}
                   {im.vizinho && <span className="inline-block text-[10px] rounded-full px-1.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">bairro vizinho</span>}
                   <span className="block">{brl0(im.preco)}{im.area ? ` · ${im.area} m²` : ""}{im.vagas ? ` · ${im.vagas} vaga${im.vagas > 1 ? "s" : ""}` : ""}</span>
                   {im.porque ? <span className="block text-muted-foreground">{im.porque}</span> : null}
