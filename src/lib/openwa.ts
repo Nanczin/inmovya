@@ -92,7 +92,7 @@ export function chatDoTelefone(tel?: string | null) {
 
 export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string };
 
-const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação" };
+const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação", call: "📞 Ligação", revoked: "🚫 Mensagem apagada", poll_creation: "📊 Enquete" };
 
 /** Conversa direto do WhatsApp (pelo OpenWA). */
 export async function conversaDoWhatsApp(tel: string, limite = 80): Promise<MsgConversa[]> {
