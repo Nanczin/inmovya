@@ -30,7 +30,7 @@ export function EnvioPlanoFlutuante({ onAbrir }: { onAbrir?: () => void }) {
     <div
       role="status"
       aria-live="polite"
-      className="fixed z-50 left-3 bottom-3 sm:left-auto sm:right-4 sm:bottom-24 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 rounded-2xl border bg-card/95 backdrop-blur px-3 py-2 shadow-lg"
+      className="fixed z-50 left-3 bottom-[calc(var(--barra-mobile,0px)+0.75rem)] sm:left-auto sm:right-4 sm:bottom-24 max-w-[calc(100vw-1.5rem)] flex items-center gap-2 rounded-2xl border bg-card/95 backdrop-blur px-3 py-2 shadow-lg"
     >
       {falta > 0 ? <Send className="w-4 h-4 text-primary shrink-0" /> : <Loader2 className="w-4 h-4 animate-spin text-primary shrink-0" />}
       <button type="button" onClick={onAbrir} className="text-left min-w-0" title="Abrir O Plano">

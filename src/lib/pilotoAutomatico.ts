@@ -144,7 +144,7 @@ export async function marcarRespondeu(leadId: string) {
 /** Aviso do sistema (aparece mesmo com o Inmovya atrás de outras janelas), se a pessoa permitiu. */
 export const avisar = (titulo: string, corpo: string) => {
   try {
-    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(titulo, { body: corpo, icon: "/favicon.ico" });
+    if (typeof Notification !== "undefined" && Notification.permission === "granted") new Notification(titulo, { body: corpo, icon: "/icons/icon-192x192.png", badge: "/icons/badge-96.png" } as any);
   } catch {
     /* ignore */
   }

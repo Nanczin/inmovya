@@ -64,7 +64,7 @@ self.addEventListener('push', (event) => {
     const options: any = {
         body: data.body,
         icon: data.icon,
-        badge: data.icon, // Android small icon usually needs to be white/transparent, but using main icon as fallback
+        badge: '/icons/badge-96.png', // ícone pequeno da barra do Android: silhueta branca com fundo transparente
         vibrate: data.tel ? [300, 100, 300, 100, 300] : [100, 50, 100],
         tag: data.tag,
         requireInteraction: !!data.tag,

@@ -10,7 +10,7 @@ export function EsteiraEmAndamento({ onAbrir }: { onAbrir: () => void }) {
   const parando = deveParar();
   const tempo = ex.contagem > 0 ? `${Math.floor(ex.contagem / 60)}:${String(ex.contagem % 60).padStart(2, "0")}` : "";
   return (
-    <div className="fixed bottom-4 right-4 z-50 w-[min(92vw,360px)] rounded-xl border bg-white shadow-lg p-3 text-sm">
+    <div className="fixed bottom-[calc(var(--barra-mobile,0px)+1rem)] right-4 z-50 w-[min(92vw,360px)] rounded-xl border bg-white shadow-lg p-3 text-sm">
       <div className="flex items-center gap-2">
         {ex.emPausa ? <Workflow className="w-4 h-4 text-amber-600" /> : <Loader2 className="w-4 h-4 animate-spin text-green-700" />}
         <span className="font-semibold">Esteira {ex.emPausa ? "em pausa" : "enviando"}</span>

@@ -54,7 +54,7 @@ export function PilotoMini({ activeModule, onIr }: { activeModule: string; onIr:
   };
 
   return (
-    <div className="fixed z-40 bottom-3 left-3 right-3 sm:left-auto sm:right-4 sm:bottom-4 sm:w-[360px] print:hidden">
+    <div className="fixed z-40 bottom-[calc(var(--barra-mobile,0px)+0.75rem)] left-3 right-3 sm:left-auto sm:right-4 sm:bottom-4 sm:w-[360px] print:hidden">
       <div className="flex items-center gap-2 rounded-2xl border border-white/10 px-3 py-2.5 text-white shadow-2xl backdrop-blur-xl" style={{ background: "linear-gradient(135deg,rgba(1,52,89,.94),rgba(10,79,134,.94))" }}>
         <button onClick={() => onIr("piloto")} className="flex items-center gap-2.5 min-w-0 flex-1 text-left" aria-label="Abrir o Piloto do dia">
           <span className="relative grid place-items-center w-8 h-8 rounded-xl bg-white/10 shrink-0">

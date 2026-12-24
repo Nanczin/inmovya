@@ -147,7 +147,7 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
             registration.showNotification(newNotification.title, {
               body: newNotification.message,
               icon: '/icons/icon-192x192.png',
-              badge: '/icons/icon-192x192.png',
+              badge: '/icons/badge-96.png',
               tag: notificationData.tag || newNotification.id, // Prevent duplicates (push + app use the same tag)
               ...(notificationData.tel ? { actions: [{ action: 'ligar', title: '📞 Ligar agora' }, { action: 'abrir', title: 'Abrir lead' }], requireInteraction: true } : {}),
               data: { url: notificationData.taskId ? '/?taskId=' + notificationData.taskId : (notificationData.leadId ? '/?leadId=' + notificationData.leadId : '/'), tel: notificationData.tel, leadId: notificationData.leadId, nome: notificationData.title.replace(/^.*Lead novo:\s*/, '') } // Route to journey if available

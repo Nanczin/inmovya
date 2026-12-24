@@ -104,8 +104,8 @@ export function FimDaEsteira({ leads, aoMudar }: { leads: Lead[]; aoMudar: () =>
                 <Checkbox checked={marcados.has(l.id)} onCheckedChange={() => alternar(l.id)} aria-label={`Selecionar ${l.nome}`} />
                 <FotoLead leadId={l.id} nome={l.nome} tamanho={32} />
                 <span className="min-w-0 flex-1">
-                  <span className="flex items-center gap-1.5 min-w-0">
-                    <span className="font-medium truncate">{l.nome}</span>
+                  <span className="flex flex-wrap sm:flex-nowrap items-center gap-x-1.5 gap-y-0.5 min-w-0">
+                    <span className="font-medium truncate max-w-full">{l.nome}</span>
                     <span className={`shrink-0 rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${(l as any).__sit.cor}`}>{(l as any).__sit.rotulo.split(" · ")[0]}</span>
                   </span>
                   <span className="block text-[11px] text-muted-foreground truncate">

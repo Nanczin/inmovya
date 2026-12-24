@@ -937,7 +937,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
 
       {/* Barra de ação da seleção múltipla */}
       {selectMode && (
-        <div className="fixed inset-x-0 bottom-0 z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
+        <div className="fixed inset-x-0 bottom-[var(--barra-mobile,0px)] z-40 px-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pointer-events-none">
           <div className="pointer-events-auto mx-auto max-w-5xl rounded-2xl border bg-card shadow-elegant p-3 flex flex-col sm:flex-row sm:items-center gap-2">
             <div className="flex items-center justify-between sm:justify-start gap-3 sm:min-w-[150px]">
               <span className="text-sm font-semibold">

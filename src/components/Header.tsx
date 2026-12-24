@@ -171,23 +171,22 @@ export function Header({
 
     {/* Mobile-only Header */}
     <header className="md:hidden flex h-14 items-center justify-between border-b bg-card/85 backdrop-blur-xl supports-[backdrop-filter]:bg-card/70 px-3 sticky top-0 z-30">
-      <div className="flex items-center gap-3 flex-1 min-w-0">
-        <SidebarTrigger />
-        <h2 className="text-lg font-semibold text-foreground truncate">
+      <div className="flex items-center gap-2 flex-1 min-w-0">
+        <SidebarTrigger className="shrink-0" />
+        <h2 className="text-base font-bold text-foreground truncate">
           {moduleNames[activeModule] || "Inmovya"}
         </h2>
       </div>
 
-      <div className="flex items-center gap-1">
-        <Button variant="ghost" size="icon" className="text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} aria-label="Abrir o Copiloto Inmovya">
+      <div className="flex items-center gap-0.5 shrink-0">
+        <Button variant="ghost" size="icon" className="h-9 w-9 text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} aria-label="Abrir o Copiloto Inmovya">
           <Brain className="w-5 h-5" />
         </Button>
         <StatusWhatsApp />
-        <ThemeToggle />
-        <Button variant="ghost" size="icon" onClick={() => setIsSearchOpen(true)}>
+        <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => setIsSearchOpen(true)} aria-label="Buscar">
           <Search className="w-5 h-5" />
         </Button>
-        <Button variant="ghost" size="icon" className="relative" onClick={() => setIsNotificationsOpen(true)}>
+        <Button variant="ghost" size="icon" className="relative h-9 w-9" onClick={() => setIsNotificationsOpen(true)} aria-label="Notificações">
           <Bell className="w-5 h-5" />
           {unreadCount > 0 && (
             <span className="absolute top-2 right-2 w-2 h-2 bg-red-500 rounded-full animate-pulse" />

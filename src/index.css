@@ -215,3 +215,14 @@ All colors MUST be HSL.
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* altura da barra de navegação de baixo (só no celular); os avisos flutuantes sobem por cima dela */
+@media (max-width: 767px) {
+  :root {
+    --barra-mobile: calc(4rem + env(safe-area-inset-bottom));
+  }
+  /* toasts acima da barra */
+  [data-sonner-toaster][data-y-position="bottom"] {
+    bottom: calc(var(--barra-mobile) + 0.5rem) !important;
+  }
+}

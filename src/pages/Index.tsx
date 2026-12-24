@@ -13,6 +13,7 @@ import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
+import { BarraMobile } from "@/components/BarraMobile";
 import { IAAutomatica } from "@/components/InmovyaIAModule";
 import { Copiloto } from "@/components/Copiloto";
 import { ArenaModule } from "@/components/ArenaModule";
@@ -134,7 +135,7 @@ const Index = () => {
   // Links diretos: /leads?lead=ID · /negocios?coluna=p2 · /esteiras?esteira=ID · /ligacoes · /relatorios?registrar=1 · /agenda
   useEffect(() => {
     const seg = location.pathname.replace(/^\/+/, "").split("/")[0];
-    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda" };
+    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda", hoje: "arena", configuracoes: "settings", apresentacao: "apresentacao", historico: "historico", fluxo: "fluxo" };
     const mod = modulos[seg];
     if (!mod) return;
     const p = new URLSearchParams(location.search);
@@ -283,7 +284,7 @@ const Index = () => {
           <AvisoInstalarCelular />
 
           <main className="flex-1 overflow-auto">
-            <div className="h-full p-3 sm:p-4 md:p-6 pb-24 sm:pb-24">
+            <div className="h-full p-3 sm:p-4 md:p-6 pb-[calc(var(--barra-mobile,0px)+6rem)] md:pb-24">
               <Suspense
                 fallback={
                   <div className="flex h-40 items-center justify-center" aria-label="Abrindo">
@@ -299,6 +300,7 @@ const Index = () => {
             </div>
           </main>
           <PilotoMini activeModule={activeModule} onIr={handleNavigation} />
+          <BarraMobile ativo={activeModule} onIr={(m) => handleNavigation(m)} />
         </div>
       </div>
     <TaskViewDialog taskId={globalViewTaskId} onClose={() => setGlobalViewTaskId(null)} />

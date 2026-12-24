@@ -114,6 +114,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
   const [isDeleteDialogOpen, setIsDeleteDialogOpen] = useState(false);
   const [isImportHelpOpen, setIsImportHelpOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<any>(null);
+  const [limiteCelular, setLimiteCelular] = useState(60);
   const [selectedLeadsIds, setSelectedLeadsIds] = useState<string[]>([]);
   const [naEsteira, setNaEsteira] = useState<string[] | null>(null); // "Colocar na esteira"
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
@@ -1452,10 +1453,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
           </Dialog>
 
           <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 sm:gap-4 w-full sm:w-auto">
-            <div className="flex items-center gap-1 col-span-2 sm:col-span-1 w-full sm:w-auto">
+            <div className="flex items-center gap-1 col-span-1 w-full sm:w-auto">
               <Button variant="success" onClick={handleImportCSV} className="flex-1 sm:flex-initial sm:w-auto">
                 <Upload className="w-4 h-4 mr-2" />
-                <span className="inline">Importar CSV</span>
+                <span className="inline">Importar<span className="hidden sm:inline"> CSV</span></span>
               </Button>
               <Button variant="ghost" size="icon" onClick={() => setIsImportHelpOpen(true)} title="Ajuda sobre Importação">
                 <HelpCircle className="w-4 h-4 text-muted-foreground" />
@@ -1624,109 +1625,88 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 Nenhum lead encontrado
               </div>
             ) : (
-              <div className="space-y-2 p-2">
-                {filteredLeads.map((lead) => (
-                  <Card key={lead.id} className="shadow-sm">
-                    <CardContent className="p-3 space-y-2">
-                      <div className="flex items-start justify-between">
-                        <div className="flex items-start gap-3 flex-1 min-w-0">
-                          <Checkbox
-                            checked={selectedLeadsIds.includes(lead.id)}
-                            onCheckedChange={() => handleToggleSelectLead(lead.id)}
-                            className="mt-1 h-4 w-4 min-w-[16px] min-h-[16px] shrink-0 rounded-sm"
-                          />
-                          <FotoLead leadId={lead.id} nome={lead.nome} tamanho={36} />
-                          <div className="min-w-0 flex-1">
-                            <h4 className="font-medium text-foreground truncate" title={lead.nome}>{lead.displayNome}</h4>
-                            <Badge className={`${getStatusColor(lead.status)} text-xs mt-1`}>
-                              {lead.status}
-                            </Badge>
+              <div className="divide-y divide-border/60">
+                {filteredLeads.slice(0, limiteCelular).map((lead) => {
+                  const interesses = Array.from(new Set((lead.tags || []).filter((t: string) => t.startsWith("Interesse: ")).map((t: string) => t.replace("Interesse: ", "")).filter(Boolean)));
+                  const outrasTags = (lead.tags || []).filter((t: string) => !t.startsWith("Interesse: "));
+                  return (
+                    <div key={lead.id} className="flex items-center gap-2.5 px-3 py-2.5 active:bg-muted/50">
+                      <Checkbox
+                        checked={selectedLeadsIds.includes(lead.id)}
+                        onCheckedChange={() => handleToggleSelectLead(lead.id)}
+                        className="h-4 w-4 min-w-[16px] min-h-[16px] shrink-0 rounded-sm"
+                        aria-label={`Selecionar ${lead.nome}`}
+                      />
+                      <button type="button" className="flex items-center gap-2.5 flex-1 min-w-0 text-left" onClick={() => handleEditLead(lead)}>
+                        <FotoLead leadId={lead.id} nome={lead.nome} tamanho={40} />
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <span className="font-semibold text-[15px] text-foreground truncate" title={lead.nome}>{lead.displayNome}</span>
+                            {lead.status && <Badge className={`${getStatusColor(lead.status)} text-[10px] px-1.5 py-0 shrink-0`}>{lead.status}</Badge>}
                           </div>
-                        </div>
-                        <div className="flex gap-1 ml-2">
-                          
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleViewTimeline(lead)}
-                            title="Ver Timeline"
-                            className="bg-primary/5 hover:bg-primary/10 text-primary"
-                          >
-                            <Clock className="w-3 h-3" />
-                          </Button>
-                          <DropdownMenu>
-                            <DropdownMenuTrigger asChild>
-                              <Button variant="ghost" size="sm">
-                                <MoreHorizontal className="w-4 h-4" />
-                              </Button>
-                            </DropdownMenuTrigger>
-                            <DropdownMenuContent align="end" className="z-50">
-                              <DropdownMenuItem onClick={() => handleWhatsApp(lead)}>
-                                <MessageCircle className="w-4 h-4 mr-2" />
-                                WhatsApp
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleEmail(lead)}>
-                                <Mail className="w-4 h-4 mr-2" />
-                                Email
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => setNaEsteira([lead.id])}>
-                                <Workflow className="w-4 h-4 mr-2" />
-                                Colocar na esteira
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleEditLead(lead)}>
-                                <Edit className="w-4 h-4 mr-2" />
-                                Editar
-                              </DropdownMenuItem>
-                              <DropdownMenuItem onClick={() => handleDeleteLead(lead)} className="text-destructive">
-                                <Trash2 className="w-4 h-4 mr-2" />
-                                Excluir
-                              </DropdownMenuItem>
-                            </DropdownMenuContent>
-                          </DropdownMenu>
-                        </div>
-                      </div>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs text-muted-foreground">
-                        <div>
-                          <span className="font-medium">Tel:</span> {lead.telefone || 'N/A'}
-                        </div>
-                        <div className="truncate">
-                          <span className="font-medium">Email:</span> {lead.email || 'N/A'}
-                        </div>
-                        <div>
-                          <span className="font-medium">Origem:</span> {lead.origem || 'N/A'}
-                        </div>
-                        {(lead as any).projeto_origem && (
-                          <div className="sm:col-span-2 flex flex-wrap items-center gap-1.5" title={(lead as any).projeto_origem}>
-                            <span className="font-medium">Projeto:</span> <span className="truncate">{(lead as any).projeto_origem}</span>
+                          <div className="text-xs text-muted-foreground truncate tabular-nums">
+                            {lead.telefone || "sem telefone"}
+                            {lead.origem ? ` · ${lead.origem}` : ""}
+                            {lead.created_at ? ` · ${new Date(lead.created_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : ""}
                           </div>
-                        )}
-                        <div>
-                          <span className="font-medium">Cadastro:</span> {new Date(lead.created_at).toLocaleDateString('pt-BR')}
+                          {((lead as any).projeto_origem || interesses.length > 0 || outrasTags.length > 0) && (
+                            <div className="flex items-center gap-1 mt-1 min-w-0 overflow-hidden">
+                              {(lead as any).projeto_origem && <span className="text-[10px] rounded bg-primary/10 text-primary px-1.5 py-0.5 truncate max-w-[60%]">{(lead as any).projeto_origem}</span>}
+                              {interesses.slice(0, 1).map((t) => (
+                                <span key={t} className="text-[10px] rounded bg-amber-400/15 px-1.5 py-0.5 truncate max-w-[45%]">{t}</span>
+                              ))}
+                              {outrasTags.slice(0, 2).map((t: string) => (
+                                <span key={t} className="text-[10px] rounded bg-muted px-1.5 py-0.5 truncate max-w-[30%]">{t}</span>
+                              ))}
+                              {outrasTags.length > 2 && <span className="text-[10px] text-muted-foreground shrink-0">+{outrasTags.length - 2}</span>}
+                            </div>
+                          )}
                         </div>
-                        <div className="col-span-1 sm:col-span-2">
-                          <span className="font-medium">Interesse:</span>{' '}
-                          {(() => {
-                            const tagInterests = (lead.tags || [])
-                              .filter((t: string) => t.startsWith("Interesse: "))
-                              .map((t: string) => t.replace("Interesse: ", ""));
-                            const allInterests = Array.from(new Set(tagInterests.filter(Boolean)));
-
-                            return allInterests.length > 0 ? allInterests.join(', ') : 'N/A';
-                          })()}
-                        </div>
-                      </div>
-                      {lead.tags && lead.tags.length > 0 && (
-                        <div className="flex flex-wrap gap-1">
-                          {lead.tags.map((tag: string, index: number) => (
-                            <Badge key={index} variant="secondary" className="text-xs">
-                              {tag}
-                            </Badge>
-                          ))}
-                        </div>
+                      </button>
+                      {lead.telefone && (
+                        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-emerald-600" onClick={() => handleWhatsApp(lead)} aria-label={`WhatsApp de ${lead.nome}`}>
+                          <MessageCircle className="w-5 h-5" />
+                        </Button>
                       )}
-                    </CardContent>
-                  </Card>
-                ))}
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Mais ações">
+                            <MoreHorizontal className="w-4 h-4" />
+                          </Button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end" className="z-50">
+                          <DropdownMenuItem onClick={() => handleViewTimeline(lead)}>
+                            <Clock className="w-4 h-4 mr-2" />
+                            Histórico
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEmail(lead)}>
+                            <Mail className="w-4 h-4 mr-2" />
+                            Email
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => setNaEsteira([lead.id])}>
+                            <Workflow className="w-4 h-4 mr-2" />
+                            Colocar na esteira
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleEditLead(lead)}>
+                            <Edit className="w-4 h-4 mr-2" />
+                            Editar
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => handleDeleteLead(lead)} className="text-destructive">
+                            <Trash2 className="w-4 h-4 mr-2" />
+                            Excluir
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  );
+                })}
+                {filteredLeads.length > limiteCelular && (
+                  <div className="p-3">
+                    <Button variant="outline" className="w-full" onClick={() => setLimiteCelular((n) => n + 60)}>
+                      Mostrar mais ({filteredLeads.length - limiteCelular} restantes)
+                    </Button>
+                  </div>
+                )}
               </div>
             )}
           </div>
