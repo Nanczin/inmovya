@@ -277,6 +277,25 @@ export async function enviarTexto(destino: string, texto: string): Promise<{ id?
 }
 
 /** Envia foto (url pública) ou arquivo (PDF etc., url pública) pelo OpenWA, com legenda. Mesma trava de 2 minutos. */
+
+/** Pergunta ao WhatsApp o id certo do número (resolve o 9º dígito e contas antigas). */
+const cacheWid = new Map<string, string>();
+async function chatCerto(id: string, chat: string): Promise<string> {
+  if (!/@c\.us$/.test(chat)) return chat;
+  const dig = chat.replace(/\D/g, "");
+  if (cacheWid.has(dig)) return cacheWid.get(dig)!;
+  try {
+    const r = await chamar(`/sessions/${id}/contacts/check/${dig}`, {}, 15000);
+    if (r?.exists === false) throw new Error("Esse número não tem WhatsApp.");
+    const wid = String(r?.whatsappId || r?.chatId || r?.id || "");
+    const certo = /@/.test(wid) ? wid : wid ? `${wid.replace(/\D/g, "")}@c.us` : chat;
+    cacheWid.set(dig, certo);
+    return certo;
+  } catch (e: any) {
+    if (/não tem WhatsApp/.test(e?.message || "")) throw e;
+    return chat;
+  }
+}
 const blobParaBase64 = (b: Blob) => new Promise<string>((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => erro(r.error); r.readAsDataURL(b); });
 export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "arquivo"; url: string; legenda?: string; nomeArquivo?: string; blob?: Blob | null }): Promise<{ id?: string }> {
   const falta = esperaParaEnviar();
@@ -287,8 +306,9 @@ export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "
   if (!st.ligado) throw new Error("O OpenWA não está ligado neste computador.");
   if (st.status !== "ready") throw new Error("O WhatsApp do OpenWA não está conectado (Configurações → Conectar WhatsApp).");
   const id = await sessao();
+  const chatOk = await chatCerto(id, chat);
   const rota = `/sessions/${id}/messages/${m.tipo === "imagem" ? "send-image" : "send-document"}`;
-  const base = m.tipo === "imagem" ? { chatId: chat, caption: m.legenda || undefined } : { chatId: chat, mimetype: "application/pdf", filename: m.nomeArquivo || "arquivo.pdf", caption: m.legenda || undefined };
+  const base = m.tipo === "imagem" ? { chatId: chatOk, caption: m.legenda || undefined } : { chatId: chatOk, mimetype: "application/pdf", filename: m.nomeArquivo || "arquivo.pdf", caption: m.legenda || undefined };
   let r: any;
   // 1º: o arquivo vai junto (base64) — o OpenWA não precisa baixar nada; se ele recusar, tenta pelo link
   if (m.blob) {
