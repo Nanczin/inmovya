@@ -172,6 +172,40 @@ async function hmacOk(segredo: string, corpo: string, assinatura: string | null)
 const diaSP = (d: Date) => d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 const horaSP = (d: Date) => d.toLocaleTimeString("pt-BR", { timeZone: "America/Sao_Paulo", hour: "2-digit", minute: "2-digit" });
 
+const b64ParaBytes = (b64: string) => {
+  const bin = atob(String(b64).replace(/^data:[^,]*,/, ""));
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+};
+async function transcreverAudio(chave: string, b64: string, mime: string): Promise<string> {
+  const tipo = String(mime).split(";")[0].trim() || "audio/ogg";
+  const fd = new FormData();
+  fd.append("file", new Blob([b64ParaBytes(b64)], { type: tipo }), tipo.startsWith("video") ? "midia.mp4" : tipo.includes("mpeg") ? "midia.mp3" : tipo.includes("mp4") ? "midia.m4a" : "midia.ogg");
+  fd.append("model", "whisper-large-v3-turbo");
+  fd.append("language", "pt");
+  fd.append("response_format", "json");
+  fd.append("prompt", "Conversa de WhatsApp com corretor de imóveis em São Paulo: apartamento, studio, dormitórios, vaga, entrada, financiamento, investimento, aluguel.");
+  const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${chave}` }, body: fd });
+  if (!r.ok) return "";
+  const j = await r.json().catch(() => null);
+  return String(j?.text || "").trim();
+}
+async function descreverImagem(chave: string, b64: string, mime: string, legenda: string): Promise<string> {
+  const url = String(b64).startsWith("data:") ? b64 : `data:${String(mime).split(";")[0] || "image/jpeg"};base64,${b64}`;
+  const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ model: "meta-llama/llama-4-scout-17b-16e-instruct", temperature: 0.2, max_tokens: 300, messages: [{ role: "user", content: [
+      { type: "text", text: `Um cliente mandou esta imagem no WhatsApp para um corretor de imóveis${legenda ? ` (legenda: "${legenda}")` : ""}. Em português, em no máximo 3 frases curtas, diga o que ela mostra e o que importa para a venda. Se for print, documento, planta, tabela ou anúncio, copie os dados principais (valores, metragem, bairro, empreendimento, datas). Não invente nada.` },
+      { type: "image_url", image_url: { url } },
+    ] }] }),
+  });
+  if (!r.ok) return "";
+  const j = await r.json().catch(() => null);
+  return String(j?.choices?.[0]?.message?.content || "").trim();
+}
+
 async function guardarMensagem(sb: any, uid: string, m: any) {
   const chat = String(m.chatId || (m.fromMe ? m.to : m.from) || "");
   if (m.isGroup || m.isStatusBroadcast || /@g\.us$|@broadcast$|@newsletter$/.test(chat)) return null;
@@ -181,7 +215,7 @@ async function guardarMensagem(sb: any, uid: string, m: any) {
     const { data: ant } = await sb.from("mensagens_whatsapp").select("telefone").eq("user_id", uid).eq("chat_id", chat).not("telefone", "is", null).limit(1).maybeSingle();
     telefone = ant?.telefone || "";
   }
-  const texto = String(m.body || "").trim() || ROTULO[m.type] || (m.type ? `[${m.type}]` : "");
+  let texto = String(m.body || "").trim() || ROTULO[m.type] || (m.type ? `[${m.type}]` : "");
   if (!texto) return null;
   const quando = new Date((Number(m.timestamp) || Date.now() / 1000) * (Number(m.timestamp) > 1e12 ? 1 : 1000));
 
@@ -190,11 +224,29 @@ async function guardarMensagem(sb: any, uid: string, m: any) {
     const { data: ls } = await sb.from("leads").select("id, nome, telefone, status, tags, origem, observacoes").eq("user_id", uid).like("telefone", `%${ult8(telefone).slice(0, 4)}%${ult8(telefone).slice(4)}`).limit(5);
     lead = (ls || []).find((l: any) => ult8(l.telefone) === ult8(telefone)) || null;
   }
+  // áudio/foto/vídeo do cliente que chega junto (até ~1 MB) de um LEAD: vira texto para a IA e para o Estevão ler
+  let textoMidia = "";
+  const md = m.media && typeof m.media === "object" ? m.media : null;
+  if (lead && !fromMe && md?.data && ["ptt", "audio", "image", "video"].includes(String(m.type))) {
+    try {
+      const { data: cfgIA } = await sb.from("ia_config").select("groq_key").eq("user_id", uid).maybeSingle();
+      if (cfgIA?.groq_key) {
+        const r = m.type === "image" ? await descreverImagem(cfgIA.groq_key, md.data, md.mimetype || "image/jpeg", String(m.body || "")) : await transcreverAudio(cfgIA.groq_key, md.data, md.mimetype || "audio/ogg");
+        if (r) {
+          textoMidia = r;
+          texto = `${ROTULO[m.type] || "[mídia]"} ${r}${m.body && m.type !== "ptt" && m.type !== "audio" ? ` (legenda: ${String(m.body).trim()})` : ""}`;
+        }
+      }
+    } catch (e) {
+      console.error("midia:", (e as Error).message);
+    }
+  }
   const { error } = await sb.from("mensagens_whatsapp").insert({
     user_id: uid, lead_id: lead?.id || null, msg_id: String(m.id || crypto.randomUUID()), chat_id: chat || null, telefone: telefone || null,
     nome: fromMe ? null : m.contact?.pushName || m.contact?.name || null, from_me: fromMe, tipo: m.type || null, texto, enviada_em: quando.toISOString(),
   });
   if (error) return error.code === "23505" ? null : (console.error("guardar:", error.message), null); // repetida: ignora
+  if (textoMidia) await sb.from("midia_texto").upsert({ user_id: uid, msg_id: String(m.id), chat_id: chat || null, lead_id: lead?.id || null, tipo: m.type, texto: textoMidia }, { onConflict: "user_id,msg_id" });
 
   if (lead) {
     // histórico do lead: uma linha por dia com a conversa

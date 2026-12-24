@@ -11,6 +11,7 @@ import { FotoLead } from "@/components/FotoLead";
 import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { CaixaEnvio } from "@/components/CaixaEnvio";
+import { comTextos, transcreverAudiosDoLead } from "@/lib/midiaIA";
 import { conversaDoChat, conversaGuardada, listarChats, statusOpenWA, telefonesDosChats, type ChatWA, type MsgConversa } from "@/lib/openwa";
 
 const db = supabase as any;
@@ -111,7 +112,11 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
     if (!antigas) setMsgs(null);
     setLendo(true);
     try {
-      if (fonte === "whatsapp" && i.chat) setMsgs(await conversaDoChat(i.chat, antigas ? 300 : 80, antigas));
+      if (fonte === "whatsapp" && i.chat) {
+        const m = await comTextos(await conversaDoChat(i.chat, antigas ? 300 : 80, antigas));
+        setMsgs(m);
+        transcreverAudiosDoLead(m, i.lead?.id, (id, t) => setMsgs((a) => (a || []).map((x) => (x.id === id ? { ...x, transcricao: t } : x)))).catch(() => 0);
+      }
       else if (i.lead) setMsgs(await conversaGuardada(i.lead.id));
       else setMsgs([]);
     } catch (e: any) {
@@ -127,7 +132,7 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
     if (!aberto || fonte !== "whatsapp") return;
     const t = setInterval(async () => {
       try {
-        const m = await conversaDoChat(aberto.chat, Math.max(80, msgs?.length || 0));
+        const m = await comTextos(await conversaDoChat(aberto.chat, Math.max(80, msgs?.length || 0)));
         setMsgs((antes) => (antes && antes.length && m.length && antes[antes.length - 1].id === m[m.length - 1].id ? antes : m));
       } catch {
         /* tenta de novo */
@@ -272,7 +277,7 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
                       <div className={`max-w-[80%] rounded-2xl px-3 py-1.5 shadow-sm whitespace-pre-wrap break-words ${m.deMim ? "bg-emerald-600 text-white rounded-br-sm" : "bg-background border rounded-bl-sm"}`}>
                         {temMidia(m) ? (
                           <div className="space-y-1 min-w-[200px]">
-                            <MidiaMensagem m={m} posicaoDoFim={todas.length - 1 - idx} deMim={m.deMim} />
+                            <MidiaMensagem m={m} posicaoDoFim={todas.length - 1 - idx} deMim={m.deMim} leadId={aberto.lead?.id} />
                             {m.legenda ? <div>{m.legenda}</div> : null}
                           </div>
                         ) : (

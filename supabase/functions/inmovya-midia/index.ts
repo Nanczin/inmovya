@@ -1,0 +1,90 @@
+// inmovya-midia: transcreve áudios/vídeos (Whisper no Groq) e descreve fotos (modelo de visão no Groq)
+// das conversas do WhatsApp, com a chave grátis do Groq do próprio Estevão. Guarda em midia_texto.
+import { createClient } from "jsr:@supabase/supabase-js@2";
+
+const CORS = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+const responder = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
+
+const b64ParaBytes = (b64: string) => {
+  const bin = atob(b64.replace(/^data:[^,]*,/, ""));
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return u;
+};
+const EXT: Record<string, string> = { "audio/ogg": "ogg", "audio/mpeg": "mp3", "audio/mp4": "m4a", "audio/aac": "m4a", "audio/wav": "wav", "audio/webm": "webm", "video/mp4": "mp4", "video/webm": "webm", "video/quicktime": "mov" };
+
+async function transcrever(chave: string, b64: string, mime: string) {
+  const tipo = (mime || "audio/ogg").split(";")[0].trim();
+  const fd = new FormData();
+  fd.append("file", new Blob([b64ParaBytes(b64)], { type: tipo }), `midia.${EXT[tipo] || (tipo.startsWith("video") ? "mp4" : "ogg")}`);
+  fd.append("model", "whisper-large-v3-turbo");
+  fd.append("language", "pt");
+  fd.append("response_format", "json");
+  fd.append("prompt", "Conversa de WhatsApp com corretor de imóveis em São Paulo: apartamento, studio, dormitórios, vaga, entrada, financiamento, investimento, aluguel.");
+  const r = await fetch("https://api.groq.com/openai/v1/audio/transcriptions", { method: "POST", headers: { Authorization: `Bearer ${chave}` }, body: fd });
+  const j = await r.json().catch(() => null);
+  if (r.status === 429) return { erro: "O limite grátis do Groq para áudios encheu agora. Tente em alguns minutos." };
+  if (!r.ok) return { erro: j?.error?.message || `Groq respondeu ${r.status}` };
+  const t = String(j?.text || "").trim();
+  return { texto: t || "(áudio sem fala)" };
+}
+
+const VISAO = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"];
+async function descrever(chave: string, b64: string, mime: string, legenda = "") {
+  const url = b64.startsWith("data:") ? b64 : `data:${(mime || "image/jpeg").split(";")[0]};base64,${b64}`;
+  let erro = "";
+  for (const modelo of VISAO) {
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        model: modelo,
+        temperature: 0.2,
+        max_tokens: 300,
+        messages: [{ role: "user", content: [
+          { type: "text", text: `Um cliente mandou esta imagem no WhatsApp para um corretor de imóveis${legenda ? ` (legenda: "${legenda}")` : ""}. Em português, em no máximo 3 frases curtas, diga o que ela mostra e o que importa para a venda. Se for print, documento, planta, tabela ou anúncio, copie os dados principais (valores, metragem, bairro, nomes de empreendimento, datas). Não invente nada.` },
+          { type: "image_url", image_url: { url } },
+        ] }],
+      }),
+    });
+    const j = await r.json().catch(() => null);
+    if (r.status === 429) return { erro: "O limite grátis do Groq encheu agora. Tente em alguns minutos." };
+    if (r.ok) return { texto: String(j?.choices?.[0]?.message?.content || "").trim() || "(não consegui descrever)" };
+    erro = j?.error?.message || `Groq respondeu ${r.status}`;
+  }
+  return { erro };
+}
+
+Deno.serve(async (req) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
+  try {
+    const auth = req.headers.get("Authorization") || "";
+    const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+    const { data: u } = await sb.auth.getUser();
+    if (!u?.user) return responder({ ok: false, erro: "Faça login no Inmovya." }, 401);
+    const c = await req.json().catch(() => ({}));
+    const msgId = String(c.msg_id || "");
+    if (msgId) {
+      const { data: ja } = await sb.from("midia_texto").select("texto").eq("msg_id", msgId).maybeSingle();
+      if (ja?.texto) return responder({ ok: true, texto: ja.texto, cache: true });
+    }
+    const b64 = String(c.b64 || "");
+    if (!b64) return responder({ ok: false, erro: "Sem a mídia." });
+    if (b64.length > 26 * 1024 * 1024) return responder({ ok: false, erro: "Arquivo grande demais (máximo ~19 MB)." });
+    const { data: cfg } = await sb.from("ia_config").select("groq_key").maybeSingle();
+    const chave = String(cfg?.groq_key || "").trim();
+    if (!chave) return responder({ ok: false, erro: "Ligue a Inmovya IA com a chave do Groq (Copiloto → Leads analisados)." });
+    const mime = String(c.mime || "");
+    const ehImagem = c.acao === "descrever" || mime.startsWith("image/");
+    const r = ehImagem ? await descrever(chave, b64, mime, String(c.legenda || "")) : await transcrever(chave, b64, mime);
+    if (!r.texto) return responder({ ok: false, erro: r.erro || "Não consegui." });
+    if (msgId) await sb.from("midia_texto").upsert({ user_id: u.user.id, msg_id: msgId, chat_id: c.chat || null, lead_id: c.lead_id || null, tipo: c.tipo || (ehImagem ? "image" : "ptt"), texto: r.texto }, { onConflict: "user_id,msg_id" });
+    return responder({ ok: true, texto: r.texto });
+  } catch (e) {
+    return responder({ ok: false, erro: (e as Error).message });
+  }
+});

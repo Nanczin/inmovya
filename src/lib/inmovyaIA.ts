@@ -7,6 +7,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { supabaseComOrigem, registrarAcao } from "@/lib/historicoAcoes";
 import { lerConversasAgora, etapaPelasEtiquetas, type ConversaWA } from "@/lib/oPlano";
 import { checarExtensao, extensaoAtualizada } from "@/lib/esteiras";
+import { conversaParaIA } from "@/lib/midiaIA";
 
 const db = supabase as any;
 const dbIA = supabaseComOrigem("ia") as any;
@@ -144,9 +145,11 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
       if (!conversa.mensagens?.length) continue;
       try {
         const etapaWA = etapaPelasEtiquetas(conversa.etiquetas || []) || "";
+        // com o OpenWA ligado, a IA lê também os áudios (transcritos) e as fotos (descritas)
+        const comMidias = /áudio|audio|ptt|foto|imagem|image|vídeo|video|\[/i.test(conversa.mensagens.map((x) => x.texto).join(" ")) && conversa.telefone ? await conversaParaIA(conversa.telefone, lead.id) : null;
         const a = await analisarComEspera(
           { nome: lead.nome, etapa: etapaWA || lead.status, etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
-          conversa.mensagens,
+          comMidias?.length ? comMidias : conversa.mensagens,
         );
         const etapaIA = String(a?.etapa || "").replace("75%", "70%");
         const confianca = Number(a?.confianca) || 0;

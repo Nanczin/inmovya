@@ -90,7 +90,7 @@ export function chatDoTelefone(tel?: string | null) {
   return `${d}@c.us`;
 }
 
-export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string; chat?: string; legenda?: string };
+export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string; chat?: string; legenda?: string; transcricao?: string };
 export const TIPOS_MIDIA = new Set(["image", "video", "ptt", "audio", "document", "sticker"]);
 
 const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação", call: "📞 Ligação", revoked: "🚫 Mensagem apagada", poll_creation: "📊 Enquete" };

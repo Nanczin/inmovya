@@ -7,6 +7,7 @@ import { conversaDoWhatsApp, conversaGuardada, statusOpenWA, type MsgConversa } 
 import { fotoPeloOpenWA } from "@/lib/fotosLeads";
 import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 import { CaixaEnvio } from "@/components/CaixaEnvio";
+import { comTextos, transcreverAudiosDoLead } from "@/lib/midiaIA";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { toast } from "sonner";
 
@@ -39,8 +40,10 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
     try {
       const st = await statusOpenWA();
       if (st.ligado && st.status === "ready" && telefone) {
-        const m = await conversaDoWhatsApp(telefone, mais ? 300 : 80);
+        const m = await comTextos(await conversaDoWhatsApp(telefone, mais ? 300 : 80));
         setMsgs(m);
+        // transcreve sozinho os últimos áudios do lead (para ler sem ouvir)
+        transcreverAudiosDoLead(m, leadId, (id, t) => setMsgs((a) => (a || []).map((x) => (x.id === id ? { ...x, transcricao: t } : x)))).catch(() => 0);
         setFonte("whatsapp");
         if (!m.length) setAviso("Não há conversa com esse número no WhatsApp.");
         // aproveita e atualiza a foto de perfil
@@ -115,7 +118,7 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
                   <div className={`max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm whitespace-pre-wrap break-words ${m.deMim ? "bg-emerald-600 text-white rounded-br-sm" : "bg-background border rounded-bl-sm"}`}>
                     {temMidia(m) ? (
                       <div className="space-y-1 min-w-[200px]">
-                        <MidiaMensagem m={m} posicaoDoFim={todas.length - 1 - idx} deMim={m.deMim} />
+                        <MidiaMensagem m={m} posicaoDoFim={todas.length - 1 - idx} deMim={m.deMim} leadId={leadId} />
                         {m.legenda ? <div>{m.legenda}</div> : null}
                       </div>
                     ) : (
