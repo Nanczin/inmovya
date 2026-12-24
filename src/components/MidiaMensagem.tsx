@@ -4,7 +4,7 @@ import { Download, FileText, Image as ImageIcon, Loader2, Mic, Play, Sparkles, X
 import { midiaDaMensagem, TIPOS_MIDIA, type Midia, type MsgConversa } from "@/lib/openwa";
 import { textoDaMidia, temTextoPossivel } from "@/lib/midiaIA";
 
-const ROTULO: Record<string, string> = { image: "Ver foto", sticker: "Ver figurinha", video: "Ver vídeo", ptt: "Ouvir áudio", audio: "Ouvir áudio", document: "Abrir documento" };
+const ROTULO: Record<string, string> = { image: "Ver foto", sticker: "Ver figurinha", video: "Ver vídeo", ptt: "Ouvir áudio", voice: "Ouvir áudio", audio: "Ouvir áudio", document: "Abrir documento" };
 
 export const temMidia = (m: MsgConversa) => TIPOS_MIDIA.has(m.tipo) && !!m.chat;
 
@@ -26,7 +26,7 @@ export function MidiaMensagem({ m, posicaoDoFim, deMim, leadId }: { m: MsgConver
       setLendo(false);
     }
   };
-  const audio = m.tipo === "ptt" || m.tipo === "audio" || m.tipo === "video";
+  const audio = m.tipo === "ptt" || m.tipo === "voice" || m.tipo === "audio" || m.tipo === "video";
   const caixa = deMim ? "bg-white/15 text-white" : "bg-sky-500/10 text-foreground";
   return (
     <div className="space-y-1">
@@ -66,7 +66,7 @@ function MidiaArquivo({ m, posicaoDoFim, deMim }: { m: MsgConversa; posicaoDoFim
     }
   };
 
-  const Icone = m.tipo === "ptt" || m.tipo === "audio" ? Mic : m.tipo === "document" ? FileText : m.tipo === "video" ? Play : ImageIcon;
+  const Icone = m.tipo === "ptt" || m.tipo === "voice" || m.tipo === "audio" ? Mic : m.tipo === "document" ? FileText : m.tipo === "video" ? Play : ImageIcon;
   const cor = deMim ? "bg-white/15 hover:bg-white/25" : "bg-muted hover:bg-muted/70";
 
   if (!md)
@@ -99,7 +99,7 @@ function MidiaArquivo({ m, posicaoDoFim, deMim }: { m: MsgConversa; posicaoDoFim
         )}
       </>
     );
-  if (tipo.startsWith("audio/") || m.tipo === "ptt" || m.tipo === "audio") return <audio controls src={md.url} className="w-60 max-w-full h-10" />;
+  if (tipo.startsWith("audio/") || m.tipo === "ptt" || m.tipo === "voice" || m.tipo === "audio") return <audio controls src={md.url} className="w-60 max-w-full h-10" />;
   if (tipo.startsWith("video/") || m.tipo === "video") return <video controls src={md.url} className="rounded-xl max-h-72 w-full" />;
   return (
     <a href={md.url} download={md.nome || `documento-${m.id.slice(-6)}`} target="_blank" rel="noreferrer" className={`flex items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold ${cor}`}>

@@ -33,28 +33,46 @@ async function transcrever(chave: string, b64: string, mime: string) {
   return { texto: t || "(áudio sem fala)" };
 }
 
-const VISAO = ["meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"];
+const VISAO_PREF = ["qwen/qwen3.8-27b", "meta-llama/llama-4-scout-17b-16e-instruct", "meta-llama/llama-4-maverick-17b-128e-instruct"];
+let visaoCache: { lista: string[]; em: number } | null = null;
+async function modelosVisao(chave: string): Promise<string[]> {
+  if (visaoCache && Date.now() - visaoCache.em < 30 * 60000) return visaoCache.lista;
+  const r = await fetch("https://api.groq.com/openai/v1/models", { headers: { Authorization: `Bearer ${chave}` } });
+  const j = await r.json().catch(() => null);
+  const ids: string[] = (j?.data || []).map((m: any) => String(m.id));
+  const extra = ids.filter((id) => !VISAO_PREF.includes(id) && /vision|-vl|llama-4|qwen3\.[5-9]|qwen3\.\d+-|gemma-3|pixtral|llava/i.test(id));
+  const lista = [...VISAO_PREF.filter((m) => ids.includes(m)), ...extra];
+  visaoCache = { lista, em: Date.now() };
+  return lista;
+}
 async function descrever(chave: string, b64: string, mime: string, legenda = "") {
   const url = b64.startsWith("data:") ? b64 : `data:${(mime || "image/jpeg").split(";")[0]};base64,${b64}`;
+  const lista = await modelosVisao(chave);
+  if (!lista.length) return { erro: "A sua conta do Groq não tem nenhum modelo que lê imagens agora." };
   let erro = "";
-  for (const modelo of VISAO) {
-    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
-      method: "POST",
-      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
-      body: JSON.stringify({
+  for (const modelo of lista.slice(0, 3)) {
+    for (const oculto of [true, false]) {
+      const corpo: any = {
         model: modelo,
         temperature: 0.2,
-        max_tokens: 300,
+        max_tokens: 700,
         messages: [{ role: "user", content: [
           { type: "text", text: `Um cliente mandou esta imagem no WhatsApp para um corretor de imóveis${legenda ? ` (legenda: "${legenda}")` : ""}. Em português, em no máximo 3 frases curtas, diga o que ela mostra e o que importa para a venda. Se for print, documento, planta, tabela ou anúncio, copie os dados principais (valores, metragem, bairro, nomes de empreendimento, datas). Não invente nada.` },
           { type: "image_url", image_url: { url } },
         ] }],
-      }),
-    });
-    const j = await r.json().catch(() => null);
-    if (r.status === 429) return { erro: "O limite grátis do Groq encheu agora. Tente em alguns minutos." };
-    if (r.ok) return { texto: String(j?.choices?.[0]?.message?.content || "").trim() || "(não consegui descrever)" };
-    erro = j?.error?.message || `Groq respondeu ${r.status}`;
+      };
+      if (oculto) corpo.reasoning_format = "hidden";
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => null);
+      if (r.status === 429) return { erro: "O limite grátis do Groq encheu agora. Tente em alguns minutos." };
+      if (r.ok) {
+        const t = String(j?.choices?.[0]?.message?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+        return { texto: t || "(não consegui descrever)" };
+      }
+      erro = j?.error?.message || `Groq respondeu ${r.status}`;
+      if (oculto && /reasoning/i.test(erro)) continue; // modelo sem esse ajuste: tenta sem
+      break;
+    }
   }
   return { erro };
 }

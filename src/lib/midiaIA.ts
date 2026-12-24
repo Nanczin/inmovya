@@ -5,7 +5,7 @@ import { midiaDaMensagem, statusOpenWA, conversaDoWhatsApp, type MsgConversa } f
 
 const db = supabase as any;
 const cache = new Map<string, string>();
-export const ehAudio = (t: string) => t === "ptt" || t === "audio";
+export const ehAudio = (t: string) => t === "ptt" || t === "voice" || t === "audio";
 export const temTextoPossivel = (t: string) => ehAudio(t) || t === "video" || t === "image";
 
 /** Textos já guardados (transcrições/descrições) para estes ids de mensagem. */
@@ -70,7 +70,7 @@ export async function transcreverAudiosDoLead(msgs: MsgConversa[], leadId: strin
   }
 }
 
-const ROT: Record<string, string> = { ptt: "áudio", audio: "áudio", video: "vídeo", image: "foto" };
+const ROT: Record<string, string> = { voice: "áudio", ptt: "áudio", audio: "áudio", video: "vídeo", image: "foto" };
 /**
  * Para a Inmovya IA: a conversa do lead com os áudios transcritos e fotos descritas (pelo OpenWA).
  * Devolve null se o OpenWA não estiver pronto — aí a análise usa a leitura normal.

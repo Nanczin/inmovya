@@ -27,7 +27,7 @@ const quandoCurto = (iso: string | null) => {
   if (d.toDateString() === ontem.toDateString()) return "ontem";
   return d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" });
 };
-const ROT: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização" };
+const ROT: Record<string, string> = { image: "📷 Foto", voice: "🎤 Áudio", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização" };
 
 type Item = { chat: string; nome: string; telefone: string; lead: any | null; ultima: string; quando: string | null; naoLidas: number };
 

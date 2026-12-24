@@ -91,9 +91,9 @@ export function chatDoTelefone(tel?: string | null) {
 }
 
 export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string; chat?: string; legenda?: string; transcricao?: string };
-export const TIPOS_MIDIA = new Set(["image", "video", "ptt", "audio", "document", "sticker"]);
+export const TIPOS_MIDIA = new Set(["image", "video", "ptt", "voice", "audio", "document", "sticker"]);
 
-const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação", call: "📞 Ligação", revoked: "🚫 Mensagem apagada", poll_creation: "📊 Enquete" };
+const ROTULO: Record<string, string> = { image: "📷 Foto", voice: "🎤 Áudio", contact: "👤 Contato", poll: "📊 Enquete", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação", call: "📞 Ligação", revoked: "🚫 Mensagem apagada", poll_creation: "📊 Enquete" };
 
 /** Conversa direto do WhatsApp (pelo OpenWA). */
 export async function conversaDoWhatsApp(tel: string, limite = 80): Promise<MsgConversa[]> {
@@ -171,11 +171,12 @@ export async function conversaDoChat(chat: string, limite = 80, antigas = false)
   const id = await sessao();
   const r = await chamar(`/sessions/${id}/messages/${encodeURIComponent(chat)}/history?limit=${limite}${antigas || limite > 100 ? "&deep=true" : ""}`, {}, 45000);
   const lista = Array.isArray(r) ? r : r?.messages || r?.data || [];
+  const corpo = (m: any) => { const b = String(m.body || m.text || m.caption || "").trim(); return /^\[[a-z_ ]+\]$/i.test(b) ? "" : b; }; // "[voice]" etc. não é texto
   return lista.map((m: any) => ({
     id: String(m.id),
     deMim: !!m.fromMe,
-    texto: String(m.body || "").trim() || ROTULO[m.type] || `[${m.type || "mensagem"}]`,
-    legenda: TIPOS_MIDIA.has(m.type) ? String(m.body || "").trim() : undefined,
+    texto: corpo(m) || ROTULO[m.type] || `[${m.type || "mensagem"}]`,
+    legenda: TIPOS_MIDIA.has(m.type) ? corpo(m) : undefined,
     chat: String(m.chatId || chat),
     tipo: m.type || "chat",
     quando: new Date((Number(m.timestamp) || 0) * (Number(m.timestamp) > 1e12 ? 1 : 1000)).toISOString(),
