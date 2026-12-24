@@ -8,8 +8,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
-import { Dialog, DialogContent } from "@/components/ui/dialog";
-import { Undo2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ChevronLeft, ChevronRight, MessageSquareText, Undo2 } from "lucide-react";
+import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
@@ -67,7 +68,8 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
-  const [aberto, setAberto] = useState<string | null>(null);
+  const [idx, setIdx] = useState(0);
+  const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string } | null>(null);
 
   const carregar = useCallback(async () => {
     const c = await lerConfig().catch(() => null);
@@ -127,7 +129,6 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     }
   };
 
-  const abertoIt = useMemo(() => itens.find((x) => x.lead_id === aberto) || null, [itens, aberto]);
   const visiveis = useMemo(
     () =>
       itens.filter((x) =>
@@ -136,6 +137,42 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     [itens, filtro],
   );
   const insights = cfg?.ultima_rodada_resumo?.insights;
+  useEffect(() => setIdx(0), [filtro]);
+  const atual = visiveis.length ? visiveis[Math.min(idx, visiveis.length - 1)] : null;
+  const ir = (n: number) => visiveis.length && setIdx((i) => (Math.min(i, visiveis.length - 1) + n + visiveis.length) % visiveis.length);
+  const irPara = (leadId: string) => {
+    let i = visiveis.findIndex((x) => x.lead_id === leadId);
+    if (i < 0 && filtro !== "todos") { setFiltro("todos"); i = itens.findIndex((x) => x.lead_id === leadId); setTimeout(() => setIdx(Math.max(0, i)), 0); }
+    else if (i >= 0) setIdx(i);
+    document.getElementById("carrossel-ia")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+  // acha o lead citado por nome nos insights (a IA escreve o nome, não o id)
+  const acharPorNome = useCallback((nome: string) => {
+    const n = normal(nome);
+    if (!n) return null;
+    return itens.find((x) => normal(x.nome) === n) || itens.find((x) => normal(x.nome).includes(n) || n.includes(normal(x.nome))) || itens.find((x) => { const a = normal(x.nome).split(" "); const b = n.split(" "); return a[0] === b[0] && (!b[1] || a.includes(b[1])); }) || null;
+  }, [itens]);
+  const citados = useCallback((texto: string) => {
+    const t = normal(texto);
+    return itens.filter((x) => { const nm = normal(x.nome).split(" ").filter((w) => w.length > 2).slice(0, 2).join(" "); return nm.length > 3 && t.includes(nm); }).slice(0, 3);
+  }, [itens]);
+  // setas do teclado passam os cards (fora de campos de texto)
+  useEffect(() => {
+    const k = (e: KeyboardEvent) => {
+      const alvo = e.target as HTMLElement;
+      if (conversa || /INPUT|TEXTAREA|SELECT/.test(alvo?.tagName) || alvo?.isContentEditable) return;
+      if (e.key === "ArrowRight") ir(1);
+      if (e.key === "ArrowLeft") ir(-1);
+    };
+    window.addEventListener("keydown", k);
+    return () => window.removeEventListener("keydown", k);
+  });
+  const toque = useRef<number | null>(null);
+  const fila = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const f = fila.current, el = f?.querySelector(`[data-ia-i="${idx}"]`) as HTMLElement | null;
+    if (f && el) f.scrollTo({ left: el.offsetLeft - f.clientWidth / 2 + el.clientWidth / 2, behavior: "smooth" });
+  }, [idx, visiveis.length]);
 
   if (!carregado) return <div className="p-6 flex items-center gap-2 text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Carregando…</div>;
 
@@ -197,18 +234,25 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
               <div className="flex items-center gap-2"><TrendingUp className="w-5 h-5 text-amber-500" /><h2 className="font-semibold">{insights.manchete || "Insights do dia"}</h2></div>
               {Array.isArray(insights.foco_hoje) && insights.foco_hoje.length > 0 && (
                 <div className={compacto ? "grid gap-2" : "grid md:grid-cols-2 gap-2"}>
-                  {insights.foco_hoje.map((f: any, i: number) => (
-                    <div key={i} className="rounded-lg border bg-background/60 p-3 text-sm">
-                      <b>{i + 1}. {f.lead}</b>
-                      <p className="text-muted-foreground">{f.porque}</p>
-                      <p className="mt-1">👉 {f.acao}</p>
-                    </div>
-                  ))}
+                  {insights.foco_hoje.map((f: any, i: number) => {
+                    const l = acharPorNome(String(f.lead || ""));
+                    return (
+                      <div key={i} className="rounded-lg border bg-background/60 p-3 text-sm space-y-1">
+                        <div className="flex items-center gap-2">
+                          {l ? <FotoLead leadId={l.lead_id} nome={l.nome} tamanho={34} /> : <span className="w-[34px] h-[34px] rounded-full bg-muted grid place-items-center text-xs font-bold shrink-0">{i + 1}</span>}
+                          <button type="button" className="font-semibold text-left hover:underline flex-1 min-w-0 truncate" onClick={() => l && irPara(l.lead_id)} disabled={!l}>{f.lead}</button>
+                          {l && <Button size="sm" variant="ghost" className="h-7 px-2 gap-1 text-xs" onClick={() => setConversa({ id: l.lead_id, telefone: l.telefone, nome: l.nome })}><MessageSquareText className="w-3.5 h-3.5" /> Conversa</Button>}
+                        </div>
+                        <p className="text-muted-foreground">{f.porque}</p>
+                        <p>👉 {f.acao}</p>
+                      </div>
+                    );
+                  })}
                 </div>
               )}
               <div className="grid md:grid-cols-2 gap-3 text-sm">
-                {Array.isArray(insights.alertas) && insights.alertas.length > 0 && <div><b className="text-red-600 dark:text-red-300">Alertas</b><ul className="list-disc pl-5">{insights.alertas.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
-                {Array.isArray(insights.oportunidades) && insights.oportunidades.length > 0 && <div><b className="text-emerald-600 dark:text-emerald-300">Oportunidades</b><ul className="list-disc pl-5">{insights.oportunidades.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>}
+                {Array.isArray(insights.alertas) && insights.alertas.length > 0 && <div><b className="text-red-600 dark:text-red-300">Alertas</b><ul className="list-disc pl-5">{insights.alertas.map((x: string, i: number) => <li key={i}><Citados leads={citados(x)} onAbrir={irPara} />{x}</li>)}</ul></div>}
+                {Array.isArray(insights.oportunidades) && insights.oportunidades.length > 0 && <div><b className="text-emerald-600 dark:text-emerald-300">Oportunidades</b><ul className="list-disc pl-5">{insights.oportunidades.map((x: string, i: number) => <li key={i}><Citados leads={citados(x)} onAbrir={irPara} />{x}</li>)}</ul></div>}
               </div>
               {insights.dica && <p className="text-sm">💡 <b>Dica de hoje:</b> {insights.dica}</p>}
             </div>
@@ -225,62 +269,65 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
               {itens.length ? "Nenhum lead com esse filtro." : "Ainda não analisei nenhuma conversa. Com o WhatsApp Web aberto, clique em “Analisar agora”."}
             </div>
           ) : (
-            <>
-              <div className={compacto ? "grid sm:grid-cols-2 gap-2.5" : "grid sm:grid-cols-2 xl:grid-cols-3 gap-3"}>
-                {visiveis.map((it) => (
-                  <CartaoResumo key={it.lead_id} it={it} onAbrir={() => setAberto(it.lead_id)} />
-                ))}
+            <div id="carrossel-ia" className="space-y-3 scroll-mt-4">
+              {/* fila de fotos: toque numa para pular direto para o lead */}
+              <div className="flex items-center gap-2">
+                <Button size="icon" variant="outline" className="h-9 w-9 shrink-0 rounded-full" onClick={() => ir(-1)} aria-label="Lead anterior"><ChevronLeft className="w-5 h-5" /></Button>
+                <div ref={fila} className="relative flex-1 min-w-0 flex gap-1.5 overflow-x-auto py-1 px-0.5 [scrollbar-width:thin]">
+                  {visiveis.map((it, i) => (
+                    <button key={it.lead_id} type="button" title={it.nome} onClick={() => setIdx(i)} data-ia-i={i}
+                      className={`shrink-0 rounded-full transition ${it === atual ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-background scale-110" : "opacity-60 hover:opacity-100"}`}>
+                      <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={34} />
+                    </button>
+                  ))}
+                </div>
+                <Button size="icon" variant="outline" className="h-9 w-9 shrink-0 rounded-full" onClick={() => ir(1)} aria-label="Próximo lead"><ChevronRight className="w-5 h-5" /></Button>
               </div>
-              <Dialog open={!!abertoIt} onOpenChange={(v) => !v && setAberto(null)}>
-                <DialogContent className="w-[96vw] max-w-[620px] max-h-[90vh] overflow-y-auto p-0">
-                  {abertoIt && <CartaoLead it={abertoIt} buscando={buscando === abertoIt.lead_id} onBuscar={() => buscarPara(abertoIt)} onIr={(m, p) => { setAberto(null); onIr?.(m, p); }} onDesfeito={() => { setAberto(null); carregar(); }} />}
-                </DialogContent>
-              </Dialog>
-            </>
+              <div className="text-center text-xs text-muted-foreground">{Math.min(idx, visiveis.length - 1) + 1} de {visiveis.length} · use as setas, o teclado (← →) ou arraste para o lado</div>
+              {atual && (
+                <div className="rounded-2xl border bg-card shadow-sm max-w-[680px] mx-auto touch-pan-y"
+                  onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}
+                  onTouchEnd={(e) => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 60) ir(d < 0 ? 1 : -1); }}>
+                  <div key={atual.lead_id} className="animate-in fade-in slide-in-from-right-4 duration-300">
+                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={() => buscarPara(atual)} onIr={onIr} onDesfeito={carregar} onConversa={() => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome })} />
+                  </div>
+                </div>
+              )}
+            </div>
           )}
         </>
       )}
+      <Dialog open={!!conversa} onOpenChange={(v) => !v && setConversa(null)}>
+        <DialogContent className="w-[96vw] max-w-[620px] max-h-[92vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {conversa && <FotoLead leadId={conversa.id} nome={conversa.nome} tamanho={32} />} Conversa com {conversa?.nome}
+            </DialogTitle>
+          </DialogHeader>
+          {conversa && <ConversaWhatsApp leadId={conversa.id} telefone={conversa.telefone} nome={conversa.nome} autoLer alto />}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
 
-/** Card compacto da lista: o essencial; o resto abre no detalhe. */
-function CartaoResumo({ it, onAbrir }: { it: LeadIA & { nome: string; status: string | null }; onAbrir: () => void }) {
-  const t = TEMP[String(it.temperatura || "")] || null;
-  const pr = Number(it.prioridade) || 0;
+const normal = (t: string) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/\s+/g, " ").trim();
+
+/** Fotos dos leads citados num texto (alertas/oportunidades). */
+function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[]; onAbrir: (id: string) => void }) {
+  if (!leads.length) return null;
   return (
-    <button type="button" onClick={onAbrir} className="text-left rounded-xl border bg-card hover:border-primary/50 hover:shadow-md transition p-3 flex flex-col gap-2 min-w-0">
-      <div className="flex items-center gap-2.5 min-w-0">
-        <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={40} />
-        <div className="min-w-0 flex-1">
-          <div className="font-semibold text-sm truncate">{it.nome}</div>
-          <div className="flex items-center gap-1 flex-wrap mt-0.5">
-            <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
-            {it.mudou_etapa ? (
-              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">IA mudou {it.etapa_antes || "?"}→{it.etapa}</span>
-            ) : it.etapa && it.etapa_antes && it.etapa !== it.etapa_antes ? (
-              <span className="text-[10px] rounded-full px-1.5 py-0.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">sugere {it.etapa}</span>
-            ) : null}
-          </div>
-        </div>
-        <div className="flex flex-col items-end gap-1 shrink-0">
-          {t && <span className="text-base leading-none" title={String(it.temperatura)}>{t.e}</span>}
-          {pr > 0 && (
-            <span className="flex gap-0.5" title={`prioridade ${pr}/5`}>
-              {[1, 2, 3, 4, 5].map((n) => (
-                <span key={n} className={`w-1.5 h-1.5 rounded-full ${n <= pr ? (pr >= 4 ? "bg-orange-500" : "bg-sky-500") : "bg-muted"}`} />
-              ))}
-            </span>
-          )}
-        </div>
-      </div>
-      {it.proximo_passo && <p className="text-xs line-clamp-2"><b>👉</b> {it.proximo_passo}</p>}
-      <span className="text-[10px] text-muted-foreground mt-auto">toque para ver tudo · {quando(it.analisado_em)}</span>
-    </button>
+    <span className="inline-flex -space-x-1.5 align-middle mr-1.5">
+      {leads.map((l) => (
+        <button key={l.lead_id} type="button" title={l.nome} onClick={() => onAbrir(l.lead_id)} className="rounded-full ring-2 ring-background">
+          <FotoLead leadId={l.lead_id} nome={l.nome} tamanho={22} />
+        </button>
+      ))}
+    </span>
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: () => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
@@ -312,11 +359,15 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito }: { it: LeadIA &
   const telefone = it.telefone || "";
   return (
     <div className="p-5 space-y-3">
-      <div className="flex flex-wrap items-center gap-2 pr-6">
-        <button type="button" className="flex items-center gap-2 font-semibold hover:underline text-left" onClick={() => onIr?.("leads", { id: it.lead_id })}>
-          <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={32} />
-          {it.nome}
-        </button>
+      <div className="flex items-center gap-3">
+        <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={56} />
+        <div className="min-w-0 flex-1">
+          <button type="button" className="font-bold text-lg leading-tight hover:underline text-left block truncate max-w-full" onClick={() => onIr?.("leads", { id: it.lead_id })}>{it.nome}</button>
+          {it.telefone && <span className="text-xs text-muted-foreground">{it.telefone}</span>}
+        </div>
+        {onConversa && <Button size="sm" className="gap-1.5 shrink-0 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={onConversa}><MessageSquareText className="w-4 h-4" /> Ler a conversa</Button>}
+      </div>
+      <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs rounded-full px-2 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
         {it.mudou_etapa && <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">↗ {it.etapa_antes || "?"} → {it.etapa}</span>}
         {!it.mudou_etapa && it.etapa && it.etapa_antes && it.etapa !== it.etapa_antes && <span className="text-xs rounded-full px-2 py-0.5 bg-violet-500/15 text-violet-700 dark:text-violet-300" title={it.motivo || ""}>IA sugere {it.etapa}</span>}
