@@ -25,7 +25,7 @@ async function chamar(caminho: string, init: RequestInit = {}, ms = 8000): Promi
     const r = await fetch(BASE + caminho, { ...init, signal: ctl.signal, headers: { "X-API-Key": k, ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers || {}) } });
     const txt = await r.text();
     const j = txt ? JSON.parse(txt) : null;
-    if (!r.ok) throw Object.assign(new Error(j?.message || `OpenWA respondeu ${r.status}`), { status: r.status });
+    if (!r.ok) throw Object.assign(new Error(`OpenWA respondeu ${r.status}: ${j?.message || "sem detalhe"}${j?.error && j.error !== j.message ? ` (${j.error})` : ""}`), { status: r.status });
     return j;
   } finally {
     clearTimeout(t);

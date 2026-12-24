@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { CheckCircle2, Loader2, LogOut, MonitorSmartphone, Power, QrCode, RefreshCw, Smartphone } from "lucide-react";
 import { desconectar, iniciarSessao, qrCode, statusOpenWA, type StatusOpenWA } from "@/lib/openwa";
 import { confirmar } from "@/lib/confirmar";
+import { TesteEnvioWhatsApp } from "@/components/TesteEnvioWhatsApp";
 
 const db = supabase as any;
 
@@ -120,6 +121,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
             </Button>
           </div>
         )}
+        {conectado && <TesteEnvioWhatsApp />}
 
         {st?.ligado && !conectado && (
           <div className="grid sm:grid-cols-[240px_1fr] gap-5 items-center">
