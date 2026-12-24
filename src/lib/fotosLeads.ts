@@ -144,3 +144,36 @@ export function atualizarFotoDoLead(leadId?: string | null) {
   jaPedidos.add(leadId);
   window.setTimeout(() => sincronizarFotos({ forcar: true, leadIds: [leadId] }).catch(() => undefined), 800);
 }
+
+// ---------- foto pelo OpenWA (no PC, mesmo sem o WhatsApp Web aberto) ----------
+async function paraMiniatura(url: string): Promise<string> {
+  // tenta guardar a miniatura (96px); se o WhatsApp não deixar copiar a imagem, guarda o próprio link
+  try {
+    const r = await fetch(url, { mode: "cors" });
+    if (!r.ok) throw new Error("x");
+    const bmp = await createImageBitmap(await r.blob());
+    const c = document.createElement("canvas");
+    c.width = c.height = 96;
+    const lado = Math.min(bmp.width, bmp.height);
+    c.getContext("2d")!.drawImage(bmp, (bmp.width - lado) / 2, (bmp.height - lado) / 2, lado, lado, 0, 0, 96, 96);
+    return c.toDataURL("image/jpeg", 0.82);
+  } catch {
+    return url;
+  }
+}
+
+/** Busca a foto atual do lead pelo OpenWA e guarda. Devolve true se achou. */
+export async function fotoPeloOpenWA(leadId: string, telefone: string): Promise<boolean> {
+  const { fotoDePerfil } = await import("@/lib/openwa");
+  const url = await fotoDePerfil(telefone).catch(() => null);
+  if (!url) return false;
+  const foto = await paraMiniatura(url);
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return false;
+  const { error } = await db.from("lead_fotos").upsert({ lead_id: leadId, user_id: user.id, foto, atualizada_em: new Date().toISOString() }, { onConflict: "lead_id" });
+  cache.set(leadId, foto);
+  avisar(leadId);
+  return !error;
+}

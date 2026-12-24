@@ -1,0 +1,130 @@
+// Fala com o OpenWA que roda no PC do Estevão (http://127.0.0.1:2785). Só funciona no próprio PC,
+// com o OpenWA ligado. A chave da API fica em openwa_config (só ele lê) e nunca sai do computador:
+// as chamadas vão direto do navegador para o PC.
+import { supabase } from "@/integrations/supabase/client";
+
+const db = supabase as any;
+const BASE = "http://127.0.0.1:2785/api";
+
+let chave: string | null = null;
+let sessaoId: string | null = null;
+
+async function lerChave() {
+  if (chave) return chave;
+  const { data } = await db.from("openwa_config").select("api_key").maybeSingle();
+  chave = data?.api_key || null;
+  return chave;
+}
+
+async function chamar(caminho: string, init: RequestInit = {}, ms = 8000): Promise<any> {
+  const k = await lerChave();
+  if (!k) throw new Error("O OpenWA ainda não foi instalado.");
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(BASE + caminho, { ...init, signal: ctl.signal, headers: { "X-API-Key": k, ...(init.body ? { "Content-Type": "application/json" } : {}), ...(init.headers || {}) } });
+    const txt = await r.text();
+    const j = txt ? JSON.parse(txt) : null;
+    if (!r.ok) throw Object.assign(new Error(j?.message || `OpenWA respondeu ${r.status}`), { status: r.status });
+    return j;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+export type StatusOpenWA = { ligado: false; motivo: "desligado" | "sem_chave" } | { ligado: true; status: string; numero?: string | null; nome?: string | null };
+
+/** O OpenWA está ligado neste PC? E a sessão do WhatsApp, em que pé está? */
+export async function statusOpenWA(): Promise<StatusOpenWA> {
+  if (!(await lerChave())) return { ligado: false, motivo: "sem_chave" };
+  try {
+    const lista = await chamar("/sessions?name=inmovya", {}, 2500);
+    const s = (Array.isArray(lista) ? lista : []).find((x: any) => x.name === "inmovya");
+    if (!s) return { ligado: true, status: "sem_sessao" };
+    sessaoId = s.id;
+    return { ligado: true, status: s.status, numero: s.phone, nome: s.pushName };
+  } catch {
+    return { ligado: false, motivo: "desligado" };
+  }
+}
+
+async function sessao() {
+  if (sessaoId) return sessaoId;
+  const st = await statusOpenWA();
+  if (!st.ligado) throw new Error("O OpenWA está desligado neste PC.");
+  if (!sessaoId) {
+    const s = await chamar("/sessions", { method: "POST", body: JSON.stringify({ name: "inmovya" }) });
+    sessaoId = s.id;
+  }
+  return sessaoId!;
+}
+
+export async function iniciarSessao() {
+  const id = await sessao();
+  await chamar(`/sessions/${id}/start`, { method: "POST" }).catch((e) => {
+    if (e?.status !== 409 && e?.status !== 400) throw e;
+  });
+}
+
+/** QR Code (imagem data:) para conectar, ou null se ainda não está pronto. */
+export async function qrCode(): Promise<string | null> {
+  const id = await sessao();
+  try {
+    const r = await chamar(`/sessions/${id}/qr`);
+    return r?.qrCode || null;
+  } catch {
+    return null;
+  }
+}
+
+export async function desconectar() {
+  const id = await sessao();
+  await chamar(`/sessions/${id}/logout`, { method: "POST" });
+}
+
+/** Telefone do lead → id do chat no WhatsApp (55 + DDD + número). */
+export function chatDoTelefone(tel?: string | null) {
+  let d = String(tel || "").replace(/\D/g, "");
+  if (!d) return null;
+  if (!d.startsWith("55") || d.length <= 11) d = `55${d}`;
+  return `${d}@c.us`;
+}
+
+export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string };
+
+const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação" };
+
+/** Conversa direto do WhatsApp (pelo OpenWA). */
+export async function conversaDoWhatsApp(tel: string, limite = 80): Promise<MsgConversa[]> {
+  const chat = chatDoTelefone(tel);
+  if (!chat) return [];
+  const id = await sessao();
+  const r = await chamar(`/sessions/${id}/messages/${encodeURIComponent(chat)}/history?limit=${limite}${limite > 100 ? "&deep=true" : ""}`, {}, 30000);
+  const lista = Array.isArray(r) ? r : r?.messages || r?.data || [];
+  return lista.map((m: any) => ({
+    id: String(m.id),
+    deMim: !!m.fromMe,
+    texto: String(m.body || "").trim() || ROTULO[m.type] || `[${m.type || "mensagem"}]`,
+    tipo: m.type || "chat",
+    quando: new Date((Number(m.timestamp) || 0) * (Number(m.timestamp) > 1e12 ? 1 : 1000)).toISOString(),
+  }));
+}
+
+/** Conversa guardada no Inmovya (mensagens que o OpenWA mandou desde a instalação). Funciona em qualquer aparelho. */
+export async function conversaGuardada(leadId: string, limite = 200): Promise<MsgConversa[]> {
+  const { data } = await db.from("mensagens_whatsapp").select("msg_id, from_me, texto, tipo, enviada_em").eq("lead_id", leadId).order("enviada_em", { ascending: false }).limit(limite);
+  return ((data as any[]) || []).reverse().map((m) => ({ id: m.msg_id, deMim: m.from_me, texto: m.texto, tipo: m.tipo || "chat", quando: m.enviada_em }));
+}
+
+/** Link da foto de perfil atual do contato (ou null se não tem / é privada). */
+export async function fotoDePerfil(tel: string): Promise<string | null> {
+  const chat = chatDoTelefone(tel);
+  if (!chat) return null;
+  const id = await sessao();
+  try {
+    const r = await chamar(`/sessions/${id}/contacts/${encodeURIComponent(chat)}/profile-picture`, {}, 15000);
+    return r?.url || null;
+  } catch {
+    return null;
+  }
+}

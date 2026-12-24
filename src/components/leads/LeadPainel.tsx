@@ -18,6 +18,7 @@ import { LeadTimeline } from "@/components/LeadTimeline";
 import { FotoLead } from "@/components/FotoLead";
 import { RastroEsteira } from "@/components/esteiras/RastroEsteira";
 import { atualizarFotoDoLead } from "@/lib/fotosLeads";
+import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 interface Props {
   leadId: string | null;
   onClose: () => void;
@@ -213,6 +214,8 @@ export function LeadPainel({ leadId, onClose, onAbrirFicha }: Props) {
                 </ul>
               )}
             </section>
+
+            <ConversaWhatsApp leadId={lead.id} telefone={lead.telefone} nome={lead.nome} />
 
             <section>
               <h3 className="text-sm font-bold mb-2">Observações</h3>

@@ -63,6 +63,7 @@ QUEUE_ENABLED=false
 CACHE_ENABLED=false
 API_MASTER_KEY=$($cfg.apiKey)
 UPDATE_CHECK_ENABLED=false
+CORS_ORIGINS=https://inmovya-main.vercel.app
 "@
 [IO.File]::WriteAllText((Join-Path $app '.env'), $envTxt)
 
@@ -70,7 +71,9 @@ Passo '4/5 Instalando as peças (a parte mais demorada)'
 $env:OPENWA_SKIP_DASHBOARD_POSTINSTALL = '1'
 $env:PUPPETEER_SKIP_DOWNLOAD = 'true'
 Push-Location $app
-npm ci --no-audit --no-fund
+# --ignore-scripts: o banco (better-sqlite3) já vem pronto para Windows; sem isso o npm tenta compilar e pede o Visual Studio
+npm ci --no-audit --no-fund --ignore-scripts
+if ($LASTEXITCODE -eq 0) { node scripts/postinstall.js }
 if ($LASTEXITCODE -ne 0) { Pop-Location; Erro 'A instalação das peças falhou. Tire um print desta janela e mande para o Claude.' }
 npm run build
 if ($LASTEXITCODE -ne 0) { Pop-Location; Erro 'A montagem do OpenWA falhou. Tire um print desta janela e mande para o Claude.' }

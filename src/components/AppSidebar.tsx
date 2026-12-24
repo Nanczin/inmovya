@@ -32,6 +32,7 @@ import {
   Trophy,
   History,
   Presentation,
+  MonitorSmartphone,
 } from "lucide-react";
 
 interface AppSidebarProps {
@@ -129,7 +130,8 @@ export function AppSidebar({ activeModule, onModuleChange }: AppSidebarProps) {
       </SidebarContent>
 
       <SidebarFooter className={`pb-3 pt-2 border-t border-sidebar-border ${recolhido ? "px-0" : "px-1"}`}>
-        <SidebarMenu className={recolhido ? "items-center" : ""}>{botao({ id: "settings", label: "Configurações", icon: Settings })}</SidebarMenu>
+        <SidebarMenu className={recolhido ? "items-center" : ""}>{botao({ id: "openwa", label: "Conectar WhatsApp", icon: MonitorSmartphone })}
+          {botao({ id: "settings", label: "Configurações", icon: Settings })}</SidebarMenu>
       </SidebarFooter>
     </Sidebar>
   );

@@ -56,6 +56,7 @@ import {
   Workflow,
 } from "lucide-react";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
+import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 
 import { FotoLead } from "@/components/FotoLead";
 import { RastroEsteira } from "@/components/esteiras/RastroEsteira";
@@ -2138,6 +2139,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                 </Button>
               </div>
               <RastroEsteira lead={selectedLead} />
+              {selectedLead?.id && <ConversaWhatsApp leadId={selectedLead.id} telefone={selectedLead.telefone} nome={selectedLead.nome} />}
             </div>
           </div>
         </DialogContent>
