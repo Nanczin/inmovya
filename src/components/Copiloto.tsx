@@ -174,7 +174,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
       )}
 
       <Sheet open={aberto} onOpenChange={setAberto}>
-        <SheetContent side="right" className={`w-full p-0 flex flex-col gap-0 ${cheia ? "sm:max-w-none" : "sm:max-w-[460px]"}`}>
+        <SheetContent side="right" className={`w-full p-0 flex flex-col gap-0 ${cheia ? "sm:w-full sm:max-w-none" : "sm:max-w-[460px]"}`}>
           <SheetHeader className="px-4 pt-4 pb-2 border-b space-y-2">
             <SheetTitle className="flex items-center gap-2 pr-8"><Brain className="w-5 h-5 text-amber-500" /> Copiloto Inmovya
               <button type="button" onClick={alternarCheia} className="ml-auto hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-normal hover:bg-muted" title={cheia ? "Voltar ao painel lateral" : "Abrir em tela cheia"} aria-label={cheia ? "Sair da tela cheia" : "Tela cheia"}>
