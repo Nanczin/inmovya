@@ -155,10 +155,13 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
             <div className="rounded-xl border p-3 space-y-2">
               <p className="text-xs font-semibold">Para quem</p>
               {lead ? (
-                <div className="flex items-center gap-2"><FotoLead leadId={lead.id} nome={lead.nome} tamanho={28} /><b>{lead.nome}</b><span className="text-xs text-muted-foreground">{lead.telefone || "sem telefone"}</span><button className="ml-auto text-xs underline" onClick={() => setLead(null)}>trocar</button></div>
+                <div className="flex items-center gap-2">{lead.id && <FotoLead leadId={lead.id} nome={lead.nome} tamanho={28} />}<b>{lead.nome || "Número avulso"}</b><span className="text-xs text-muted-foreground">{lead.telefone || "sem telefone"}</span><button className="ml-auto text-xs underline" onClick={() => setLead(null)}>trocar</button></div>
               ) : (
                 <div className="relative">
                   <Input placeholder="Digite o nome ou telefone do lead" value={busca} onChange={(e) => setBusca(e.target.value)} className="h-8 text-xs" />
+                  {busca.replace(/\D/g, "").length >= 10 && (
+                    <button className="mt-1 text-xs underline" onClick={() => { const d = busca.replace(/\D/g, ""); setLead({ id: "", nome: "", telefone: d }); setBusca(""); }}>Enviar para o número {busca} (sem lead)</button>
+                  )}
                   {!!sugestoes.length && (
                     <div className="absolute z-10 mt-1 w-full rounded-lg border bg-background shadow">
                       {sugestoes.map((l) => <button key={l.id} className="flex w-full items-center gap-2 px-2 py-1.5 text-xs hover:bg-muted" onClick={() => escolherLead(l)}><FotoLead leadId={l.id} nome={l.nome} tamanho={20} />{l.nome} <span className="text-muted-foreground">{l.telefone}</span></button>)}
