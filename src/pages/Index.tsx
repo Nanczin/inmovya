@@ -14,6 +14,7 @@ import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
 import { BarraMobile } from "@/components/BarraMobile";
+import { ConversasModule } from "@/components/ConversasModule";
 import { IAAutomatica } from "@/components/InmovyaIAModule";
 import { Copiloto } from "@/components/Copiloto";
 import { ArenaModule } from "@/components/ArenaModule";
@@ -135,7 +136,7 @@ const Index = () => {
   // Links diretos: /leads?lead=ID · /negocios?coluna=p2 · /esteiras?esteira=ID · /ligacoes · /relatorios?registrar=1 · /agenda
   useEffect(() => {
     const seg = location.pathname.replace(/^\/+/, "").split("/")[0];
-    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda", hoje: "arena", configuracoes: "settings", apresentacao: "apresentacao", historico: "historico", fluxo: "fluxo" };
+    const modulos: Record<string, string> = { leads: "leads", negocios: "negocios", esteiras: "esteiras", piloto: "piloto", ligacoes: "ligacoes", relatorios: "relatorios", agenda: "agenda", hoje: "arena", conversas: "conversas", configuracoes: "settings", apresentacao: "apresentacao", historico: "historico", fluxo: "fluxo" };
     const mod = modulos[seg];
     if (!mod) return;
     const p = new URLSearchParams(location.search);
@@ -249,6 +250,8 @@ const Index = () => {
         return <InmovyaIAModule onIr={handleNavigation} />;
       case "historico":
         return <HistoricoAcoesModule onIr={handleNavigation} />;
+      case "conversas":
+        return <ConversasModule onIr={handleNavigation} />;
       case "openwa":
       case "settings":
         return <ConfiguracoesModule />;

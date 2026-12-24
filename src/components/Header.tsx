@@ -24,6 +24,9 @@ interface HeaderProps {
 const moduleNames: Record<string, string> = {
   dashboard: "Hoje",
   agenda: "Agenda",
+  conversas: "Conversas",
+  apresentacao: "Apresentação de imóvel",
+  historico: "Histórico de ações",
   leads: "Leads",
   negocios: "Negócios",
   esteiras: "Esteiras",

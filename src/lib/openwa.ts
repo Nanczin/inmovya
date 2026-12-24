@@ -98,8 +98,77 @@ const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio",
 export async function conversaDoWhatsApp(tel: string, limite = 80): Promise<MsgConversa[]> {
   const chat = chatDoTelefone(tel);
   if (!chat) return [];
+  return conversaDoChat(chat, limite);
+}
+
+export type ChatWA = { id: string; nome: string; naoLidas: number; quando: string | null; ultima: string; tipoUltima?: string; arquivada: boolean; fixada: boolean };
+
+/** Todas as conversas individuais do WhatsApp (sem grupos), mais recentes primeiro. */
+export async function listarChats(): Promise<ChatWA[]> {
   const id = await sessao();
-  const r = await chamar(`/sessions/${id}/messages/${encodeURIComponent(chat)}/history?limit=${limite}${limite > 100 ? "&deep=true" : ""}`, {}, 30000);
+  const r = await chamar(`/sessions/${id}/chats`, {}, 30000);
+  const lista = Array.isArray(r) ? r : r?.data || [];
+  return lista
+    .filter((c: any) => !c.isGroup && c.kind !== "group" && !/@g\.us$|@broadcast$|@newsletter$/.test(String(c.id)))
+    .map((c: any) => ({
+      id: String(c.id),
+      nome: String(c.name || "").trim(),
+      naoLidas: Number(c.unreadCount) || 0,
+      quando: c.timestamp ? new Date(Number(c.timestamp) * (Number(c.timestamp) > 1e12 ? 1 : 1000)).toISOString() : null,
+      ultima: typeof c.lastMessage === "string" ? c.lastMessage : String(c.lastMessage?.body || ""),
+      tipoUltima: c.lastMessageType,
+      arquivada: !!c.archived,
+      fixada: !!c.pinned,
+    }))
+    .sort((a: ChatWA, b: ChatWA) => (b.quando || "").localeCompare(a.quando || ""));
+}
+
+// número de telefone de cada conversa (o WhatsApp esconde o número em "@lid"): guarda no navegador
+const CHAVE_TEL = "inmovya.openwa.telefones";
+let mapaTel: Record<string, string> | null = null;
+function lerMapa() {
+  if (!mapaTel) {
+    try {
+      mapaTel = JSON.parse(localStorage.getItem(CHAVE_TEL) || "{}");
+    } catch {
+      mapaTel = {};
+    }
+  }
+  return mapaTel!;
+}
+export async function telefonesDosChats(ids: string[], aoAndar?: (parcial: Record<string, string>) => void): Promise<Record<string, string>> {
+  const mapa = lerMapa();
+  const sessaoAtual = await sessao();
+  const falta = ids.filter((i) => !(i in mapa));
+  for (const i of ids) if (/@c\.us$/.test(i) && !(i in mapa)) mapa[i] = i.split("@")[0];
+  let feitos = 0;
+  const fila = falta.filter((i) => !(i in mapa));
+  const trabalhar = async () => {
+    while (fila.length) {
+      const c = fila.shift()!;
+      try {
+        const r = await chamar(`/sessions/${sessaoAtual}/contacts/${encodeURIComponent(c)}/phone`, {}, 8000);
+        mapa[c] = String(r?.phone || r?.number || "").replace(/\D/g, "");
+      } catch {
+        /* tenta outro dia */
+      }
+      feitos++;
+      if (feitos % 25 === 0) aoAndar?.({ ...mapa });
+    }
+  };
+  await Promise.all(Array.from({ length: 6 }, trabalhar));
+  try {
+    localStorage.setItem(CHAVE_TEL, JSON.stringify(mapa));
+  } catch {
+    /* cheio: segue sem guardar */
+  }
+  return mapa;
+}
+
+/** Mensagens de uma conversa pelo id do chat (…@c.us ou …@lid). `antigas` busca mais para trás. */
+export async function conversaDoChat(chat: string, limite = 80, antigas = false): Promise<MsgConversa[]> {
+  const id = await sessao();
+  const r = await chamar(`/sessions/${id}/messages/${encodeURIComponent(chat)}/history?limit=${limite}${antigas || limite > 100 ? "&deep=true" : ""}`, {}, 45000);
   const lista = Array.isArray(r) ? r : r?.messages || r?.data || [];
   return lista.map((m: any) => ({
     id: String(m.id),
