@@ -131,7 +131,11 @@ export async function lerAnuncio(link: string): Promise<Anuncio> {
   const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { url: link } });
   if (error) throw new Error("O servidor não respondeu. Tente de novo em alguns segundos.");
   if (!data?.ok) throw new Error(data?.erro || "Não consegui ler o anúncio.");
-  return data.dados as Anuncio;
+  const d = data.dados as Anuncio;
+  // o QuintoAndar manda o tipo em código ("StudioOuKitchenette", "CasaCondominio"): vira nome normal
+  const TIPOS: Record<string, string> = { StudioOuKitchenette: "Studio", CasaCondominio: "Casa em condomínio", Apartamento: "Apartamento", Casa: "Casa", Cobertura: "Cobertura" };
+  if (d?.tipo) d.tipo = TIPOS[d.tipo] || d.tipo.replace(/([a-z])([A-Z])/g, "$1 $2");
+  return d;
 }
 
 // ---------- contas ----------

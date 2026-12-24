@@ -12,9 +12,9 @@ const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um :
 export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   const c = calcular(a, o);
   const nome = pn(cliente);
-  const tipo = a.tipo || "Imóvel";
+  const tipo = /studio|kitnet|kitchenette/i.test(a.tipo || "") ? "Studio" : (a.tipo || "Imóvel").replace(/([a-z])([A-Z])/g, "$1 $2");
   const linhas: string[] = [];
-  linhas.push(`${nome ? `${nome}, ` : ""}separei esta opção pra você 👇`);
+  linhas.push(`${nome ? `${nome}, separei` : "Separei"} esta opção pra você 👇`);
   linhas.push("");
   linhas.push(`🏢 *${tipo}${a.bairro ? ` · ${a.bairro}` : ""}*`);
   const tam: string[] = [];

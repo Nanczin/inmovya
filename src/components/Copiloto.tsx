@@ -466,7 +466,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                                       {im.rentabilidade ? <span className="block text-emerald-700 dark:text-emerald-300">≈ {(im.rentabilidade * 100).toFixed(2).replace(".", ",")}% a.m. de aluguel</span> : null}
                                       {im.vizinho && <span className="inline-block text-[10px] rounded-full px-1.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">bairro vizinho</span>}
                                       <div className="flex items-center gap-2 pt-1">
-                                        <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setEnviarImovel({ link: im.link, lead: u.lead_id ? { id: u.lead_id, nome: u.nome, telefone: u.telefone } : null })}><SendHorizonal className="w-3.5 h-3.5" /> Criar e enviar apresentação</Button>
+                                        <Button size="sm" title="Criar e enviar a apresentação (PDF + especificações) pelo WhatsApp" className="h-7 gap-1 px-2 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setEnviarImovel({ link: im.link, lead: u.lead_id ? { id: u.lead_id, nome: u.nome, telefone: u.telefone } : null })}><SendHorizonal className="w-3.5 h-3.5 shrink-0" /> Apresentação</Button>
                                         <a href={im.link} target="_blank" rel="noreferrer" className="underline text-muted-foreground" title="Só para você (não mande ao cliente)">anúncio</a>
                                       </div>
                                     </div>

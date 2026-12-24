@@ -451,7 +451,7 @@ const inicioDoDiaUTC = (diasAtras = 0) => { const d = hojeSP(); d.setDate(d.getD
 const inicioDoMesUTC = () => { const d = hojeSP(); return new Date(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01T00:00:00-03:00`).toISOString(); };
 const contar = (arr: any[], chave: (x: any) => string) => arr.reduce((m: Record<string, number>, x) => { const k = chave(x) || "—"; m[k] = (m[k] || 0) + 1; return m; }, {});
 
-const FERRAMENTAS = [
+const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "resumo_negocio", description: "Visão geral do negócio agora: leads por etapa, leads novos (hoje/7 dias/mês), leads em esteiras, tarefas pendentes, ligações da Oferta Ativa (hoje e no mês), metas do mês e os leads mais quentes segundo a Inmovya IA.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "buscar_leads", description: "Procura leads por nome, telefone, texto das observações, etapa ou tag.", parameters: { type: "object", properties: { texto: { type: "string", description: "nome, parte do telefone ou palavra" }, etapa: { type: "string", description: "20%, 50%, 70%, Fechado, Perdido, Nenhuma, P1…P10" }, tag: { type: "string" }, limite: { type: "integer" } } } } },
   { type: "function", function: { name: "detalhes_lead", description: "Tudo sobre um lead: dados, etapa, esteira, análise da IA (resumo, perfil, próximo passo, imóveis), histórico recente e tarefas.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
@@ -475,6 +475,8 @@ const FERRAMENTAS = [
   { type: "function", function: { name: "executar_com_permissao", description: "EXECUTA no computador do corretor uma ação que mexe no WhatsApp, depois que ele DEU PERMISSÃO: enviar_mensagem (manda o texto para o lead pelo WhatsApp), rodar_esteiras (envia o passo de hoje das esteiras; 'esteiras' = nomes, vazio = todas), analisar_leads, conferir_etiquetas. Para enviar_mensagem, o texto EXATO precisa ter sido mostrado a ele na sua resposta anterior e ele ter dito que pode.", parameters: { type: "object", properties: { acao: { type: "string", description: "enviar_mensagem, rodar_esteiras, analisar_leads ou conferir_etiquetas" }, lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" }, esteiras: { type: "array", items: { type: "string" } } }, required: ["acao"] } } },
   { type: "function", function: { name: "abrir_tela", description: "Mostra um botão para abrir uma tela do Inmovya: hoje, agenda, conversas, leads, negocios, esteiras, oferta_ativa, relatorios, fluxo, apresentacao, historico, configuracoes. Com lead_id abre o lead.", parameters: { type: "object", properties: { tela: { type: "string" }, lead_id: { type: "string" }, rotulo: { type: "string" } }, required: ["tela"] } } },
 ];
+// a Groq confere o formato à risca e os modelos mandam null no que não usam: todo campo aceita null
+const FERRAMENTAS = FERRAMENTAS_BASE.map((t) => ({ ...t, function: { ...t.function, parameters: { ...t.function.parameters, properties: Object.fromEntries(Object.entries(t.function.parameters.properties || {}).map(([k, v]: any) => [k, { ...v, type: [v.type, "null"] }])) } } }));
 
 type Ctx = { uid: string; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[]; ultimaUser?: string; ultimaAssistente?: string };
 const PERMISSAO = /\b(sim|pode|podes|manda|mande|envia|envie|enviar|dispara|dispare|roda|rode|rodar|executa|execute|executar|autorizo|autorizado|confirmo|confirmado|ok|okay|vai|bora|fechou|beleza|claro|faz|fa[çc]a|liberado)\b/i;
@@ -749,7 +751,7 @@ Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
   let ultimoErro = "";
-  for (const modelo of lista.slice(0, 3)) {
+  for (const modelo of lista.filter((m) => !/allam|orpheus/i.test(m)).slice(0, 3)) {
     const conversa = [...msgs];
     try {
       for (let rodada = 0; rodada < 6; rodada++) {
@@ -762,7 +764,7 @@ Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem
         }
         const j = await r.json().catch(() => null);
         if (r.ok) anotarUso(modelo, j, r.headers);
-        if (!r.ok) { ultimoErro = `${modelo}: ${j?.error?.message || r.status}`; console.error("copiloto:", ultimoErro); break; }
+        if (!r.ok) { ultimoErro = ultimoErro || `${modelo}: ${j?.error?.message || r.status}`; console.error("copiloto:", ultimoErro); break; }
         const m = j?.choices?.[0]?.message;
         const chamadas = m?.tool_calls || [];
         if (!chamadas.length) {
