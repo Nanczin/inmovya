@@ -13,6 +13,7 @@ import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
+import { IAAutomatica } from "@/components/InmovyaIAModule";
 import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
@@ -35,6 +36,7 @@ const FilaWhatsAppModule = lazy(() => import("@/components/FilaWhatsAppModule").
 const PilotoModule = lazy(() => import("@/components/PilotoModule").then((x) => ({ default: x.PilotoModule })));
 const OPlanoModule = lazy(() => import("@/components/OPlanoModule").then((x) => ({ default: x.OPlanoModule })));
 const HistoricoAcoesModule = lazy(() => import("@/components/HistoricoAcoesModule").then((x) => ({ default: x.HistoricoAcoesModule })));
+const InmovyaIAModule = lazy(() => import("@/components/InmovyaIAModule").then((x) => ({ default: x.InmovyaIAModule })));
 const ApresentacaoImovelModule = lazy(() => import("@/components/ApresentacaoImovelModule").then((x) => ({ default: x.ApresentacaoImovelModule })));
 const FluxoObraModule = lazy(() => import("@/components/FluxoObraModule").then((x) => ({ default: x.FluxoObraModule })));
 const EsteirasModule = lazy(() => import("@/components/EsteirasModule").then((x) => ({ default: x.EsteirasModule })));
@@ -240,7 +242,9 @@ const Index = () => {
       case "fluxo":
         return <FluxoObraModule />;
       case "apresentacao":
-        return <ApresentacaoImovelModule />;
+        return <ApresentacaoImovelModule key={navKey} linkInicial={navigationParams?.link} leadIdInicial={navigationParams?.leadId} />;
+      case "ia":
+        return <InmovyaIAModule onIr={handleNavigation} />;
       case "historico":
         return <HistoricoAcoesModule onIr={handleNavigation} />;
       case "settings":
@@ -303,6 +307,7 @@ const Index = () => {
     <MetasDoDia onAbrirArena={() => setActiveModule("arena")} />
     <RespostasWhatsApp />
     <SincronizacaoWhatsApp />
+    <IAAutomatica />
     {activeModule !== "historico" && <AcaoAoVivo onAbrir={() => setActiveModule("historico")} />}
     <SincronizarFotos />
     <DecisaoWhatsApp />

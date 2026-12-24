@@ -148,7 +148,7 @@ async function lerConversasServidor(args: ArgsConversas): Promise<ConversaWA[] |
   }
   return conversas;
 }
-const lerConversasAgora = (args: ArgsConversas & { chatIds?: string[]; carregar?: boolean; modo?: "lista"; diagnostico?: boolean }, timeoutMs: number) =>
+export const lerConversasAgora = (args: ArgsConversas & { chatIds?: string[]; carregar?: boolean; modo?: "lista"; diagnostico?: boolean }, timeoutMs: number) =>
   new Promise<{ conversas: ConversaWA[]; diag?: any } | { erro: string }>((resolve) => {
     const token = crypto.randomUUID();
     const fim = window.setTimeout(() => {

@@ -1,6 +1,6 @@
 // Apresentação de imóvel: cola o link do anúncio (QuintoAndar ou outro portal), o Inmovya lê os dados,
 // você ajusta e escolhe as fotos, e sai um PDF personalizado para o cliente (sem link do anúncio e sem rua).
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useLeads } from "@/context/LeadsContext";
 import { Button } from "@/components/ui/button";
@@ -45,13 +45,13 @@ function CampoNum({ rotulo, valor, onChange, sufixo }: { rotulo: string; valor: 
   );
 }
 
-export function ApresentacaoImovelModule() {
+export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkInicial?: string; leadIdInicial?: string } = {}) {
   const { leads } = useLeads();
-  const [link, setLink] = useState("");
+  const [link, setLink] = useState(linkInicial || "");
   const [lendo, setLendo] = useState(false);
   const [a, setA] = useState<Anuncio | null>(null);
   const [o, setO] = useState<Opcoes | null>(null);
-  const [leadId, setLeadId] = useState<string | null>(null);
+  const [leadId, setLeadId] = useState<string | null>(leadIdInicial || null);
   const [buscaLead, setBuscaLead] = useState("");
   const [salvaId, setSalvaId] = useState<string | null>(null);
   const [salvas, setSalvas] = useState<Salva[]>([]);
@@ -65,6 +65,14 @@ export function ApresentacaoImovelModule() {
   }, []);
 
   const lead = useMemo(() => leads.find((l) => l.id === leadId) || null, [leads, leadId]);
+  const jaLeuInicial = useRef(false);
+  useEffect(() => {
+    if (linkInicial && !jaLeuInicial.current && (!leadIdInicial || leads.length)) {
+      jaLeuInicial.current = true;
+      ler();
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkInicial, leads.length]);
   const sugestoesLead = useMemo(() => {
     const b = buscaLead.trim().toLowerCase();
     if (b.length < 2) return [];

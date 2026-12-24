@@ -32,6 +32,7 @@ import {
   Trophy,
   History,
   Presentation,
+  Brain,
 } from "lucide-react";
 
 interface AppSidebarProps {
@@ -51,6 +52,7 @@ const grupos: { titulo: string; itens: Item[] }[] = [
       { id: "agenda", label: "Agenda", icon: CalendarIcon },
       { id: "leads", label: "Leads", icon: Users },
       { id: "negocios", label: "Negócios", icon: Briefcase },
+      { id: "ia", label: "Inmovya IA", icon: Brain },
       { id: "esteiras", label: "Esteiras", icon: Workflow },
     ],
   },
