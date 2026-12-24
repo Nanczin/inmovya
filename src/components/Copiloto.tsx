@@ -1,5 +1,5 @@
 // Copiloto Inmovya: a Inmovya IA numa conversa que abre em qualquer tela (botão no topo, aba no canto
-// direito ou Ctrl+J). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
+// direito ou Alt+C). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
 // esteiras, histórico e as análises das conversas, e procura imóveis. Nunca envia mensagem nem muda dados.
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -77,7 +77,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
     fim.current?.scrollIntoView({ behavior: "smooth" });
   }, [msgs, pensando]);
 
-  // abrir: botão do topo, a aba do canto ou Ctrl+J
+  // abrir: botão do topo, a aba do canto ou Alt+C
   useEffect(() => {
     const abrir = (ev: Event) => {
       setAberto(true);
@@ -85,7 +85,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
       if (p) setTimeout(() => enviar(p), 50);
     };
     const tecla = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
+      if (e.altKey && !e.ctrlKey && e.key.toLowerCase() === "c") {
         e.preventDefault();
         setAberto((v) => !v);
       }
@@ -149,7 +149,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
           type="button"
           onClick={() => setAberto(true)}
           className="hidden md:flex fixed z-40 right-0 top-1/2 -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-xl bg-gradient-to-b from-[#013459] to-[#0b4a7a] text-white px-1.5 py-3 shadow-lg hover:px-2.5 transition-all print:hidden"
-          title="Copiloto Inmovya (Ctrl+J)"
+          title="Copiloto Inmovya (Alt+C)"
           aria-label="Abrir o Copiloto Inmovya"
         >
           <Brain className="w-5 h-5 text-amber-300" />

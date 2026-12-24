@@ -114,7 +114,7 @@ export function Header({
 
 
 
-        <Button variant="ghost" size="sm" className="gap-1.5 text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} title="Copiloto Inmovya (Ctrl+J)">
+        <Button variant="ghost" size="sm" className="gap-1.5 text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} title="Copiloto Inmovya (Alt+C)">
           <Brain className="w-4 h-4" /> <span className="hidden sm:inline">Copiloto</span>
         </Button>
         <StatusWhatsApp />
