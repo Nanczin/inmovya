@@ -15,7 +15,7 @@ import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
 
-type AcaoUI = { tipo: "mensagem" | "tela" | "acao"; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
+type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar"; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
 const ACOES: Record<string, string> = { analisar_leads: "🧠 Analisar os leads agora", conferir_etiquetas: "🏷️ Conferir etiquetas agora", abrir_esteiras: "🛤️ Abrir Esteiras para enviar" };
 
 /** Lê no computador (OpenWA, com áudios e fotos) as conversas que o Copiloto pediu. */
@@ -142,6 +142,44 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   const [revisar, setRevisar] = useState<AcaoUI | null>(null);
   const [status, setStatus] = useState("");
   const [rodandoAcao, setRodandoAcao] = useState("");
+  // ações que o Estevão autorizou na conversa: executa de verdade
+  const executarPermitidas = async (lista: AcaoUI[]) => {
+    const log = (content: string, erro = false, feitas: string[] = []) => setMsgs((m) => [...m, { role: "assistant", content, erro, feitas }]);
+    const msgs = lista.filter((u) => u.acao === "enviar_mensagem");
+    for (const u of lista) {
+      if (u.acao === "analisar_leads" || u.acao === "conferir_etiquetas") await executarAcao(u.acao);
+      if (u.acao === "rodar_esteiras") {
+        try { localStorage.setItem("inmovya.copiloto.rodarEsteiras", JSON.stringify({ esteiras: u.esteiras || [], em: Date.now() })); } catch { /* ok */ }
+        setAberto(false);
+        onIr?.("esteiras");
+        setTimeout(() => window.dispatchEvent(new CustomEvent("inmovya:copiloto-esteiras")), 1200);
+        log("Abri a tela de Esteiras e mandei rodar o envio de hoje.", false, ["Esteiras: envio iniciado (acompanhe na tela Esteiras)"]);
+      }
+    }
+    if (!msgs.length) return;
+    const { enviarTexto, esperaParaEnviar } = await import("@/lib/openwa");
+    for (let i = 0; i < msgs.length; i++) {
+      const u = msgs[i];
+      if (!u.telefone) { log(`Não enviei para ${u.nome}: o lead não tem telefone.`, true); continue; }
+      const falta = esperaParaEnviar();
+      if (falta > 0) {
+        setRodandoAcao("enviar");
+        log(`Aguardando ${Math.ceil(falta / 1000)} s para enviar para ${u.nome} (mínimo de 2 min entre envios)…`);
+        await new Promise((ok) => setTimeout(ok, falta + 500));
+      }
+      try {
+        setRodandoAcao("enviar");
+        await enviarTexto(u.telefone, u.texto || "");
+        if (u.lead_id) await (supabase as any).from("leads").update({ ultimo_contato: new Date().toISOString() }).eq("id", u.lead_id);
+        log("", false, [`Mensagem enviada para ${u.nome}`]);
+      } catch (e: any) {
+        log(`Não consegui enviar para ${u.nome}: ${e?.message || "erro no OpenWA"}. Deixei pronta para você enviar.`, true);
+        setMsgs((m) => [...m, { role: "assistant", content: "", ui: [{ tipo: "mensagem", lead_id: u.lead_id, nome: u.nome, telefone: u.telefone, texto: u.texto }] }]);
+      } finally {
+        setRodandoAcao("");
+      }
+    }
+  };
   const executarAcao = async (acao: string) => {
     if (acao === "abrir_esteiras") { setAberto(false); onIr?.("esteiras"); return; }
     setRodandoAcao(acao);
@@ -285,7 +323,9 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
             return _m;
           }
         }).trim();
-        setMsgs((m) => [...m, { role: "assistant", content: texto || "Pronto.", feitas: r.feitas || [], ui }]);
+        const executar = ui.filter((u) => u.tipo === "executar");
+        setMsgs((m) => [...m, { role: "assistant", content: texto || "Pronto.", feitas: r.feitas || [], ui: ui.filter((u) => u.tipo !== "executar") }]);
+        if (executar.length) setTimeout(() => executarPermitidas(executar), 50);
         if (r.feitas?.length) window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));
       }
       else throw new Error(r?.limite ? "O limite grátis do Groq encheu agora. Espere um minuto e pergunte de novo." : r?.erro || "Não consegui responder.");
@@ -329,7 +369,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                 {cheia ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {cheia ? "Painel" : "Tela cheia"}
               </button>
             </SheetTitle>
-            <SheetDescription className="text-xs">Pergunte ou peça: ele consulta seus dados e faz tarefas no Inmovya (etapa, agenda, notas, tags). Mensagens ele só prepara — quem envia é você.</SheetDescription>
+            <SheetDescription className="text-xs">Pergunte ou peça: ele consulta seus dados e faz tarefas no Inmovya. Mensagens e esteiras ele só envia depois que você disser que pode.</SheetDescription>
             <div className="flex gap-1">
               {(["conversa", "treinar", "leads"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setAba(k)} className={`px-3 py-1 rounded-full text-xs border ${aba === k ? "bg-[#013459] text-white border-[#013459]" : ""}`}>

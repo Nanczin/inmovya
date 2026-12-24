@@ -445,10 +445,12 @@ const FERRAMENTAS = [
   { type: "function", function: { name: "preparar_mensagem", description: "Deixa pronta uma mensagem de WhatsApp para um lead. NÃO envia: aparece um botão para o corretor revisar e enviar ele mesmo.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
   { type: "function", function: { name: "ler_conversa", description: "Lê a conversa do WhatsApp com um lead (últimas mensagens), já com os ÁUDIOS TRANSCRITOS e as FOTOS DESCRITAS. Use sempre que precisar saber o que o lead falou/pediu.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
   { type: "function", function: { name: "botao_acao", description: "Mostra um botão para o corretor rodar algo que só funciona no computador dele: analisar_leads (a Inmovya IA lê as conversas e atualiza etapas), conferir_etiquetas (confere etiquetas do WhatsApp x Inmovya), abrir_esteiras (abre a tela de Esteiras para ele apertar Enviar — esteiras e disparos mandam mensagem, então quem aperta é ele).", parameters: { type: "object", properties: { acao: { type: "string", description: "analisar_leads, conferir_etiquetas ou abrir_esteiras" }, rotulo: { type: "string" } }, required: ["acao"] } } },
+  { type: "function", function: { name: "executar_com_permissao", description: "EXECUTA no computador do corretor uma ação que mexe no WhatsApp, depois que ele DEU PERMISSÃO: enviar_mensagem (manda o texto para o lead pelo WhatsApp), rodar_esteiras (envia o passo de hoje das esteiras; 'esteiras' = nomes, vazio = todas), analisar_leads, conferir_etiquetas. Para enviar_mensagem, o texto EXATO precisa ter sido mostrado a ele na sua resposta anterior e ele ter dito que pode.", parameters: { type: "object", properties: { acao: { type: "string", description: "enviar_mensagem, rodar_esteiras, analisar_leads ou conferir_etiquetas" }, lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" }, esteiras: { type: "array", items: { type: "string" } } }, required: ["acao"] } } },
   { type: "function", function: { name: "abrir_tela", description: "Mostra um botão para abrir uma tela do Inmovya: hoje, agenda, conversas, leads, negocios, esteiras, oferta_ativa, relatorios, fluxo, apresentacao, historico, configuracoes. Com lead_id abre o lead.", parameters: { type: "object", properties: { tela: { type: "string" }, lead_id: { type: "string" }, rotulo: { type: "string" } }, required: ["tela"] } } },
 ];
 
-type Ctx = { uid: string; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[] };
+type Ctx = { uid: string; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[]; ultimaUser?: string; ultimaAssistente?: string };
+const PERMISSAO = /\b(sim|pode|podes|manda|mande|envia|envie|enviar|dispara|dispare|roda|rode|rodar|executa|execute|executar|autorizo|autorizado|confirmo|confirmado|ok|okay|vai|bora|fechou|beleza|claro|faz|fa[çc]a|liberado)\b/i;
 const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido"];
 async function acharLead(sb: any, a: any) {
   if (a?.lead_id) {
@@ -662,6 +664,30 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       ctx?.ui.push({ tipo: "acao", acao, rotulo: a?.rotulo || null });
       return { ok: true, aviso: "Botão mostrado para o corretor." };
     }
+    case "executar_com_permissao": {
+      const acao = String(a?.acao || "");
+      const pediu = PERMISSAO.test(ctx?.ultimaUser || "");
+      if (acao === "analisar_leads" || acao === "conferir_etiquetas") {
+        ctx?.ui.push({ tipo: "executar", acao });
+        return { ok: true, aviso: "Vai rodar agora no computador do corretor." };
+      }
+      if (acao === "rodar_esteiras") {
+        if (!pediu) return { erro: "Antes, diga quantos leads vão receber e pergunte se pode rodar. Só execute depois que ele disser que sim." };
+        ctx?.ui.push({ tipo: "executar", acao, esteiras: Array.isArray(a?.esteiras) ? a.esteiras.map(String) : [] });
+        return { ok: true, aviso: "As esteiras vão começar a enviar na tela Esteiras (com o intervalo entre mensagens)." };
+      }
+      if (acao === "enviar_mensagem") {
+        const r = await acharLead(sb, a);
+        if (!r.lead) return r;
+        const texto = String(a?.texto || "").trim();
+        if (!texto) return { erro: "Falta o texto." };
+        const mostrou = normal(ctx?.ultimaAssistente || "").includes(normal(texto).slice(0, 40));
+        if (!pediu || !mostrou) return { erro: "Antes de enviar, mostre o texto exato para o corretor e pergunte se pode enviar. Envie só depois que ele disser que sim." };
+        ctx?.ui.push({ tipo: "executar", acao, lead_id: r.lead.id, nome: r.lead.nome, telefone: r.lead.telefone, texto });
+        return { ok: true, aviso: `Mensagem para ${r.lead.nome} vai sair agora pelo WhatsApp (respeitando 2 minutos entre envios).` };
+      }
+      return { erro: "Ação desconhecida." };
+    }
     case "abrir_tela": {
       ctx?.ui.push({ tipo: "tela", tela: String(a?.tela || ""), lead_id: a?.lead_id || null, rotulo: a?.rotulo || null });
       return { ok: true };
@@ -687,9 +713,9 @@ Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome
 Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente.
 VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, criar tarefa/lembrete, concluir tarefa, anotar, mexer em tags ou observações), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
 Para saber o que um lead falou ou pediu (inclusive em áudio ou foto), use ler_conversa — não adivinhe pela análise antiga.
-Esteiras, disparos e envio de mensagens mandam mensagem no WhatsApp: isso você NÃO faz, quem aperta é o Estevão. Se pedirem ("roda as esteiras", "dispara"), diga em 1 linha que o envio é com ele, mostre quantos leads estão na fila (ferramenta esteiras) e use botao_acao com abrir_esteiras. Para "analisa os leads" use botao_acao analisar_leads; para conferir etiquetas, botao_acao conferir_etiquetas.
+Ações que MANDAM MENSAGEM no WhatsApp (enviar mensagem a um lead, rodar esteiras) só com permissão do Estevão: 1) diga exatamente o que vai fazer (para quem, quantos leads, e o TEXTO exato da mensagem) e pergunte "Posso?"; 2) quando ele responder que sim/pode/manda, chame executar_com_permissao — e aí a ação acontece de verdade. Se ele já pediu de forma direta ("roda as esteiras", "pode rodar"), isso já é a permissão para rodar_esteiras. "Analisa os leads" e "confere as etiquetas" não mandam mensagem: execute direto com executar_com_permissao.
 Nunca use tabelas com | nas respostas: use listas curtas.
-Mensagens: você NUNCA envia. Use preparar_mensagem para deixar o texto pronto (espelhando o jeito do lead e terminando com uma pergunta) — o corretor revisa e envia pelo botão. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
+Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem permissão, use preparar_mensagem (ele revisa e envia pelo botão); com permissão, executar_com_permissao. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
   let ultimoErro = "";
@@ -787,7 +813,11 @@ Deno.serve(async (req) => {
 
     if (acao === "conversar") {
       const sbW = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth, "x-inmovya-origem": "copiloto" } } });
-      const ctx: Ctx = { uid: u.user.id, feitas: [], ui: [], pedir: [], conversas: corpo.conversas && typeof corpo.conversas === "object" ? corpo.conversas : {}, tentadas: Array.isArray(corpo.conversas_tentadas) ? corpo.conversas_tentadas : [] };
+      const hist = Array.isArray(corpo.mensagens) ? corpo.mensagens : [];
+      const ultimaUser = String([...hist].reverse().find((m: any) => m.role === "user")?.content || "").replace(/\(agora:[^)]*\)/, "");
+      const idxU = hist.map((m: any) => m.role).lastIndexOf("user");
+      const ultimaAssistente = String([...hist.slice(0, Math.max(0, idxU))].reverse().find((m: any) => m.role === "assistant")?.content || "");
+      const ctx: Ctx = { uid: u.user.id, feitas: [], ui: [], pedir: [], ultimaUser, ultimaAssistente, conversas: corpo.conversas && typeof corpo.conversas === "object" ? corpo.conversas : {}, tentadas: Array.isArray(corpo.conversas_tentadas) ? corpo.conversas_tentadas : [] };
       const r: any = await conversar(sbW, chave, Array.isArray(corpo.mensagens) ? corpo.mensagens : [], ctx);
       if (r.precisa) return responder({ ok: true, precisa: r.precisa });
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera, feitas: ctx.feitas });

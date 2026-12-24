@@ -1334,6 +1334,34 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
   }, [carregando]);
   const ocupadoRef = useRef(false);
   ocupadoRef.current = rodando || colando || carregando;
+  // ---- pedido do Copiloto (com permissão do Estevão): roda as esteiras de hoje ----
+  const esteirasRef = useRef(esteiras);
+  esteirasRef.current = esteiras;
+  useEffect(() => {
+    const atender = async () => {
+      let p: any = null;
+      try { p = JSON.parse(localStorage.getItem("inmovya.copiloto.rodarEsteiras") || "null"); } catch { p = null; }
+      if (!p || Date.now() - Number(p.em || 0) > 3 * 60000) return;
+      if (ocupadoRef.current) return void setTimeout(atender, 3000);
+      localStorage.removeItem("inmovya.copiloto.rodarEsteiras");
+      const ok = await checarExtensao();
+      setExtensaoOk(ok);
+      if (!ok) {
+        toast({ title: "Não deu para rodar as esteiras", description: "O Inmovya Scale não respondeu. Abra o WhatsApp Web neste computador e peça de novo.", variant: "destructive" });
+        return;
+      }
+      await refreshLeads();
+      setFiltroEsteiraRef.current("todas");
+      const nomes: string[] = (p.esteiras || []).map((x: string) => x.toLowerCase());
+      const ids = nomes.length ? esteirasRef.current.filter((e: any) => nomes.some((n) => String(e.nome || "").toLowerCase().includes(n) || e.id === n)).map((e: any) => e.id) : [];
+      toast({ title: "Copiloto: rodando as esteiras", description: nomes.length ? `Só: ${p.esteiras.join(", ")}` : "Todas as esteiras de hoje." });
+      setTimeout(() => rodarRef.current({ auto: true, esteiras: ids }), 1500);
+    };
+    window.addEventListener("inmovya:copiloto-esteiras", atender);
+    const t = setTimeout(atender, 2500); // a tela acabou de abrir por causa do pedido
+    return () => { window.removeEventListener("inmovya:copiloto-esteiras", atender); clearTimeout(t); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [, setTick] = useState(0);
   useEffect(() => {
     const checar = async () => {
