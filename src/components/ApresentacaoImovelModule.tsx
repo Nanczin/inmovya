@@ -504,6 +504,8 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
 
   const LARG_PAG = 860; // 210 mm + margens, em px
   const escala = Math.min(1, largura / LARG_PAG);
+  // cada página A4 = 297 mm (1123 px) + 8 mm de espaço entre elas
+  const alturaDoc = Math.ceil(((html.match(/<section class="pagina/g) || []).length || 1) * (1122.5 + 30.3) + 24);
   const alturaVisivel = grande ? window.innerHeight - 150 : 640;
 
   return (
@@ -563,15 +565,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
             title="Prévia da apresentação"
             srcDoc={html}
             sandbox="allow-same-origin"
-            style={{ width: LARG_PAG, height: 30000, border: 0, transform: `scale(${escala})`, transformOrigin: "top left", display: "block", marginBottom: -30000 * (1 - escala) }}
-            onLoad={(e) => {
-              const f = e.currentTarget;
-              const h = f.contentDocument?.documentElement.scrollHeight;
-              if (h) {
-                f.style.height = `${h}px`;
-                f.style.marginBottom = `${-h * (1 - escala)}px`;
-              }
-            }}
+            style={{ width: LARG_PAG, height: alturaDoc, border: 0, transform: `scale(${escala})`, transformOrigin: "top left", display: "block", marginBottom: -alturaDoc * (1 - escala), marginLeft: Math.max(0, (largura - LARG_PAG * escala) / 2) }}
           />
         ) : (
           <div className="h-full flex items-center justify-center text-sm text-muted-foreground gap-2">
