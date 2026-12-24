@@ -233,13 +233,13 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
             <div className="rounded-xl border p-4 space-y-3 bg-gradient-to-br from-amber-400/10 to-transparent">
               <div className="flex items-center gap-2"><TrendingUp className="w-5 h-5 text-amber-500" /><h2 className="font-semibold">{insights.manchete || "Insights do dia"}</h2></div>
               {Array.isArray(insights.foco_hoje) && insights.foco_hoje.length > 0 && (
-                <div className={compacto ? "grid gap-2" : "grid md:grid-cols-2 gap-2"}>
+                <div className="flex gap-2 overflow-x-auto snap-x snap-mandatory pb-1 [scrollbar-width:thin]">
                   {insights.foco_hoje.map((f: any, i: number) => {
                     const l = acharPorNome(String(f.lead || ""));
                     return (
-                      <div key={i} className="rounded-lg border bg-background/60 p-3 text-sm space-y-1">
+                      <div key={i} className="snap-start shrink-0 w-[85%] sm:w-[320px] rounded-lg border bg-background/60 p-3 text-sm space-y-1">
                         <div className="flex items-center gap-2">
-                          {l ? <FotoLead leadId={l.lead_id} nome={l.nome} tamanho={34} /> : <span className="w-[34px] h-[34px] rounded-full bg-muted grid place-items-center text-xs font-bold shrink-0">{i + 1}</span>}
+                          {l ? <FotoLead leadId={l.lead_id} nome={l.nome} tamanho={40} /> : <span className="w-[40px] h-[40px] rounded-full bg-muted grid place-items-center text-xs font-bold shrink-0">{i + 1}</span>}
                           <button type="button" className="font-semibold text-left hover:underline flex-1 min-w-0 truncate" onClick={() => l && irPara(l.lead_id)} disabled={!l}>{f.lead}</button>
                           {l && <Button size="sm" variant="ghost" className="h-7 px-2 gap-1 text-xs" onClick={() => setConversa({ id: l.lead_id, telefone: l.telefone, nome: l.nome })}><MessageSquareText className="w-3.5 h-3.5" /> Conversa</Button>}
                         </div>

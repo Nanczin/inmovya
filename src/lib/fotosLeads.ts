@@ -31,7 +31,43 @@ async function carregarLote() {
       cache.set(id, achou.get(id) ?? null);
       avisar(id);
     });
+    buscarFaltantesOpenWA(parte.filter((id) => !achou.get(id)));
   }
+}
+
+// sem foto guardada: tenta pegar na hora pelo OpenWA (no PC), uma vez por sessão por lead
+const tentouOpenWA = new Set<string>();
+let filaOpenWA: { id: string; tel: string }[] = [];
+let rodandoOpenWA = 0;
+async function buscarFaltantesOpenWA(ids: string[]) {
+  const novos = ids.filter((id) => !tentouOpenWA.has(id));
+  if (!novos.length) return;
+  novos.forEach((id) => tentouOpenWA.add(id));
+  const { data } = await db.from("leads").select("id, telefone").in("id", novos);
+  ((data as any[]) || []).forEach((l) => l.telefone && filaOpenWA.push({ id: l.id, tel: l.telefone }));
+  while (rodandoOpenWA < 3 && filaOpenWA.length) {
+    rodandoOpenWA++;
+    (async () => {
+      try {
+        while (filaOpenWA.length) {
+          const x = filaOpenWA.shift()!;
+          const ok = await fotoPeloOpenWA(x.id, x.tel).catch(() => false);
+          if (!ok && filaOpenWA.length && !(await openwaVivo())) { filaOpenWA = []; break; }
+        }
+      } finally {
+        rodandoOpenWA--;
+      }
+    })();
+  }
+}
+let vivoCache: { ok: boolean; em: number } | null = null;
+async function openwaVivo() {
+  if (vivoCache && Date.now() - vivoCache.em < 60000) return vivoCache.ok;
+  const { statusOpenWA } = await import("@/lib/openwa");
+  const st: any = await (statusOpenWA as any)().catch(() => null);
+  const ok = !!st && st.ligado !== false && st.ok !== false;
+  vivoCache = { ok, em: Date.now() };
+  return ok;
 }
 
 function pedir(id: string) {
