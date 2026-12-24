@@ -13,7 +13,7 @@ const dbIA = supabaseComOrigem("ia") as any;
 
 export type IAConfig = { groq_key: string | null; modelo: string; ligada: boolean; intervalo_min: number; ultima_rodada: string | null; ultima_rodada_resumo: any };
 export type Perfil = { objetivo?: string; dorms?: number | null; vagas?: number | null; regioes?: string[]; ticket_max?: number | null; entrada?: number | null; planta_ou_pronto?: string; prazo?: string };
-export type Imovel = { fonte: string; id: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; condominio_iptu: number | null; aluguel: number | null; rentabilidade: number | null; foto: string | null; link: string };
+export type Imovel = { fonte: string; id: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; condominio_iptu: number | null; aluguel: number | null; rentabilidade: number | null; foto: string | null; link: string; vizinho?: boolean; porque?: string };
 export type LeadIA = {
   lead_id: string;
   telefone: string | null;
@@ -57,10 +57,15 @@ async function chamar(acao: string, corpo: any = {}) {
   return data;
 }
 export const testarChave = (chave?: string) => chamar("testar", chave ? { chave } : {});
-export async function buscarImoveis(perfil: Perfil): Promise<Imovel[]> {
-  const r = await chamar("buscar", { perfil });
+export type ResultadoBusca = { imoveis: Imovel[]; avisos: string[]; resumo: string };
+/** Busca no QuintoAndar pelo perfil; `pedido` (texto livre) refina: "studio até 450 mil perto do metrô". */
+export async function buscarImoveisDetalhado(perfil: Perfil, pedido = ""): Promise<ResultadoBusca> {
+  const r = await chamar("buscar", { perfil, pedido });
   if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
-  return r.imoveis || [];
+  return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "" };
+}
+export async function buscarImoveis(perfil: Perfil): Promise<Imovel[]> {
+  return (await buscarImoveisDetalhado(perfil)).imoveis;
 }
 
 async function analisarComEspera(lead: any, mensagens: any[]) {

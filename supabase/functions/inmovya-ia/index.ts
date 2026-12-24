@@ -184,50 +184,211 @@ function buscarConhecimento(conhec: any[], busca: string) {
   return { achou: true, trechos: pont.map(({ x }) => ({ titulo: x.titulo, conteudo: corta(x.conteudo, 2600) })) };
 }
 
-// ---------- QuintoAndar ----------
+// ---------- QuintoAndar: busca com filtros de verdade e ranking pelo perfil ----------
 const slug = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-async function buscarQuintoAndar(perfil: any) {
-  const regioes: string[] = (Array.isArray(perfil?.regioes) ? perfil.regioes : []).map(String).filter(Boolean).slice(0, 3);
-  const max = Number(perfil?.ticket_max) || 0;
-  const dorms = Number(perfil?.dorms) || 0;
-  const faixa = max ? `/de-${Math.round(max * 0.55 / 1000) * 1000}-a-${Math.round(max * 1.05 / 1000) * 1000}-venda` : "";
-  const quartos = dorms ? `/${dorms}-quartos` : "";
-  const lugares = regioes.length ? regioes.map((r) => `${slug(r)}-sao-paulo-sp-brasil`) : ["sao-paulo-sp-brasil"];
-  const achados = new Map<string, any>();
-  for (const lugar of lugares) {
-    const url = `https://www.quintoandar.com.br/comprar/imovel/${lugar}${faixa}${quartos}`;
-    try {
-      const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "pt-BR" } });
-      if (!r.ok) continue;
-      const html = await r.text();
-      const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
-      if (!m) continue;
-      const casas = JSON.parse(m[1])?.props?.pageProps?.initialState?.houses || {};
-      for (const h of Object.values<any>(casas)) {
-        if (!h?.id || !h.forSale || !h.salePrice) continue;
-        if (max && h.salePrice > max * 1.08) continue;
-        achados.set(String(h.id), {
-          fonte: "QuintoAndar",
-          id: String(h.id),
-          titulo: `${h.type || "Imóvel"} ${h.bedrooms ? `${h.bedrooms} quartos` : ""} · ${h.neighbourhood || h.regionName || ""}`.replace(/\s+/g, " ").trim(),
-          bairro: h.neighbourhood || h.regionName || "",
-          preco: h.salePrice,
-          area: h.area || null,
-          quartos: h.bedrooms ?? null,
-          vagas: h.parkingSpots ?? null,
-          condominio_iptu: h.condoIptu || null,
-          aluguel: h.forRent ? h.rentPrice || null : null,
-          rentabilidade: typeof h.yield === "number" ? h.yield : null, // ao mês (ex.: 0.0052 = 0,52%)
-          foto: h.banner ? `https://www.quintoandar.com.br/img/med/${h.banner}` : null,
-          link: `https://www.quintoandar.com.br/imovel/${h.id}/comprar`,
-        });
-      }
-    } catch { /* tenta o próximo lugar */ }
+const norm = (s: string) => slug(String(s || "")).replace(/-/g, " ");
+// bairros vizinhos (usados só quando o bairro pedido tem poucas opções)
+const VIZINHOS: Record<string, string[]> = {
+  brooklin: ["Campo Belo", "Vila Olímpia", "Itaim Bibi", "Moema", "Chácara Santo Antônio"],
+  "campo belo": ["Brooklin", "Moema", "Vila Olímpia", "Aeroporto"],
+  moema: ["Vila Nova Conceição", "Campo Belo", "Indianópolis", "Ibirapuera"],
+  "vila olimpia": ["Itaim Bibi", "Brooklin", "Vila Nova Conceição"],
+  "itaim bibi": ["Vila Olímpia", "Jardim Paulistano", "Pinheiros", "Vila Nova Conceição"],
+  pinheiros: ["Vila Madalena", "Jardim Paulistano", "Butantã", "Itaim Bibi"],
+  "vila madalena": ["Pinheiros", "Sumarezinho", "Vila Beatriz"],
+  perdizes: ["Pompeia", "Sumaré", "Água Branca", "Vila Romana"],
+  pompeia: ["Perdizes", "Vila Romana", "Água Branca", "Lapa"],
+  paraiso: ["Vila Mariana", "Bela Vista", "Jardim Paulista", "Aclimação"],
+  "vila mariana": ["Paraíso", "Chácara Klabin", "Saúde", "Aclimação"],
+  "bela vista": ["Consolação", "Paraíso", "Jardim Paulista", "Liberdade"],
+  consolacao: ["Bela Vista", "Higienópolis", "Jardim Paulista", "Cerqueira César"],
+  "jardim paulista": ["Cerqueira César", "Jardim América", "Bela Vista", "Paraíso"],
+  "santo amaro": ["Jardim Marajoara", "Chácara Santo Antônio", "Alto da Boa Vista", "Socorro"],
+  "jardim da hipica": ["Santo Amaro", "Jardim Marajoara", "Interlagos", "Socorro"],
+  "vila clementino": ["Vila Mariana", "Saúde", "Moema", "Indianópolis"],
+  saude: ["Vila Mariana", "Vila Clementino", "Jabaquara", "Mirandópolis"],
+  tatuape: ["Anália Franco", "Vila Gomes Cardim", "Carrão", "Mooca"],
+  mooca: ["Tatuapé", "Cambuci", "Belém", "Ipiranga"],
+  butanta: ["Pinheiros", "Jardim Bonfiglioli", "Rio Pequeno"],
+  "vila leopoldina": ["Lapa", "Alto de Pinheiros", "Jaguaré"],
+  lapa: ["Vila Leopoldina", "Pompeia", "Água Branca"],
+  "republica": ["Centro", "Santa Cecília", "Consolação", "Bela Vista"],
+  "santa cecilia": ["Higienópolis", "Barra Funda", "República", "Campos Elíseos"],
+};
+const TIPO_NOME: Record<string, string> = { StudioOuKitchenette: "Studio", Apartamento: "Apartamento", Casa: "Casa", CasaCondominio: "Casa em condomínio", Cobertura: "Cobertura" };
+const brl = (n: number) => "R$ " + Math.round(n).toLocaleString("pt-BR");
+const mil = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(".", ",").replace(/,?0+$/, "")} mi` : `${Math.round(n / 1000)} mil`);
+
+type Filtros = { regioes: string[]; ticket_min: number | null; ticket_max: number | null; dorms: number | null; vagas: number | null; area_min: number | null; area_max: number | null; tipo: string; objetivo: string; planta_ou_pronto: string; perto_de: string };
+
+function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: string[] } {
+  const avisos: string[] = [];
+  const num = (v: any) => (v === null || v === undefined || v === "" || isNaN(Number(v)) ? null : Number(v));
+  const regioes = (Array.isArray(extra.regioes) && extra.regioes.length ? extra.regioes : Array.isArray(perfil?.regioes) ? perfil.regioes : []).map(String).map((x: string) => x.trim()).filter(Boolean).slice(0, 4);
+  let ticket_max = num(extra.ticket_max) ?? num(perfil?.ticket_max);
+  const entrada = num(extra.entrada) ?? num(perfil?.entrada);
+  if (!ticket_max && entrada) {
+    ticket_max = Math.round(entrada / 0.2 / 10000) * 10000; // entrada de ~20% no financiamento
+    avisos.push(`Sem valor máximo: usei ${brl(ticket_max)} (entrada de ${brl(entrada)} como 20%).`);
   }
-  const lista = [...achados.values()];
-  const invest = String(perfil?.objetivo || "").startsWith("invest");
-  lista.sort((a, b) => (invest ? (b.rentabilidade || 0) - (a.rentabilidade || 0) : Math.abs((max || a.preco) - a.preco) - Math.abs((max || b.preco) - b.preco)));
-  return { imoveis: lista.slice(0, 8), buscou: lugares.length, filtros: { regioes, ticket_max: max || null, dorms: dorms || null } };
+  let ticket_min = num(extra.ticket_min);
+  if (!ticket_min && ticket_max) ticket_min = Math.round(ticket_max * 0.45 / 10000) * 10000;
+  const tipo = String(extra.tipo || "").toLowerCase();
+  const dorms = num(extra.dorms) ?? num(perfil?.dorms);
+  const f: Filtros = {
+    regioes,
+    ticket_min,
+    ticket_max,
+    dorms: tipo.startsWith("studio") ? 1 : dorms,
+    vagas: num(extra.vagas) ?? num(perfil?.vagas),
+    area_min: num(extra.area_min),
+    area_max: num(extra.area_max),
+    tipo: /studio|kitnet|kitchenette/.test(tipo) ? "studio" : /casa/.test(tipo) ? "casa" : /apart/.test(tipo) ? "apartamento" : "",
+    objetivo: String(extra.objetivo || perfil?.objetivo || ""),
+    planta_ou_pronto: String(perfil?.planta_ou_pronto || ""),
+    perto_de: String(extra.perto_de || ""),
+  };
+  if (f.planta_ou_pronto === "planta") avisos.push("O lead prefere na planta: o QuintoAndar só tem imóveis prontos (usados ou novos). Use como comparação de preço do bairro.");
+  if (!f.ticket_max) avisos.push("Sem valor máximo nem entrada: a busca ficou ampla. Pergunte o ticket ao lead para acertar.");
+  return { f, avisos };
+}
+
+async function lerPagina(url: string): Promise<any[]> {
+  try {
+    const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "pt-BR" } });
+    if (!r.ok) return [];
+    const html = await r.text();
+    const m = html.match(/<script id="__NEXT_DATA__" type="application\/json">([\s\S]*?)<\/script>/);
+    if (!m) return [];
+    const casas = JSON.parse(m[1])?.props?.pageProps?.initialState?.houses || {};
+    return Object.values<any>(casas);
+  } catch {
+    return [];
+  }
+}
+
+function urlsDe(lugar: string, f: Filtros, comQuartos: boolean) {
+  const faixa = f.ticket_max ? `/de-${Math.max(50000, f.ticket_min || 0)}-a-${Math.round(f.ticket_max * 1.03 / 1000) * 1000}-venda` : "";
+  const q = comQuartos && f.dorms && f.tipo !== "studio" ? `/${f.dorms}-quartos` : "";
+  const tipo = f.tipo === "studio" ? "/kitnet" : f.tipo === "casa" ? "/casa" : f.tipo === "apartamento" ? "/apartamento" : "";
+  const base = `https://www.quintoandar.com.br/comprar/imovel/${lugar}`;
+  const lista = [`${base}${faixa}${q}`];
+  if (tipo) lista.unshift(`${base}${faixa}${q}${tipo}`);
+  return lista;
+}
+
+function passa(h: any, f: Filtros) {
+  if (!h?.id || !h.forSale || !h.salePrice) return false;
+  const p = Number(h.salePrice);
+  if (f.ticket_max && p > f.ticket_max * 1.03) return false;
+  if (f.ticket_min && p < f.ticket_min * 0.85) return false;
+  const q = Number(h.bedrooms ?? -1);
+  const studio = h.type === "StudioOuKitchenette";
+  if (f.tipo === "studio" && !(studio || q <= 1)) return false;
+  if (f.tipo === "casa" && !/Casa/.test(String(h.type))) return false;
+  if (f.tipo === "apartamento" && /Casa/.test(String(h.type))) return false;
+  if (f.dorms && f.tipo !== "studio" && q >= 0 && q !== f.dorms) return false;
+  if (f.vagas && Number(h.parkingSpots ?? 0) < f.vagas) return false;
+  if (f.area_min && Number(h.area || 0) < f.area_min) return false;
+  if (f.area_max && Number(h.area || 0) > f.area_max) return false;
+  return true;
+}
+
+function pontuar(h: any, f: Filtros, pedidos: string[]) {
+  let s = 0;
+  const motivos: string[] = [];
+  const bairro = norm(h.neighbourhood || h.regionName || "");
+  const naRegiao = !pedidos.length || pedidos.some((r) => bairro && (bairro.includes(r) || r.includes(bairro)));
+  if (naRegiao) s += 30;
+  if (f.ticket_max) {
+    const alvo = f.ticket_max * 0.88; // o ideal é sobrar margem para negociar e custos
+    s += Math.max(0, 25 - (Math.abs(h.salePrice - alvo) / f.ticket_max) * 60);
+  }
+  if (f.dorms && Number(h.bedrooms) === f.dorms) s += 10;
+  if (f.vagas && Number(h.parkingSpots || 0) >= f.vagas) s += 6;
+  const invest = f.objetivo.startsWith("invest");
+  const y = typeof h.yield === "number" ? h.yield : null;
+  if (invest && y) {
+    s += Math.min(25, y * 100 * 30); // 0,6% a.m. ≈ 18 pontos
+  }
+  if (h.area && h.salePrice) {
+    const m2 = h.salePrice / h.area;
+    motivos.push(`${brl(m2)}/m²`);
+  }
+  if (!invest && h.area) s += Math.min(8, h.area / 15);
+  const cond = Number(h.condoIptu || 0);
+  if (cond && h.salePrice && cond / h.salePrice > 0.004) s -= 6; // condomínio pesado para o valor
+  return { s, naRegiao, motivos };
+}
+
+async function buscarQuintoAndar(perfil: any, extra: any = {}) {
+  const { f, avisos } = montarFiltros(perfil, extra);
+  const pedidos = f.regioes.map(norm);
+  const lugares = f.regioes.length ? f.regioes.map((r) => `${slug(r)}-sao-paulo-sp-brasil`) : ["sao-paulo-sp-brasil"];
+  const achados = new Map<string, any>();
+  const juntar = (lista: any[]) => lista.forEach((h) => h?.id && !achados.has(String(h.id)) && achados.set(String(h.id), h));
+  // 1) bairros pedidos, com e sem o filtro de quartos na URL (o site às vezes ignora um deles)
+  for (const lugar of lugares) {
+    const urls = [...urlsDe(lugar, f, true), ...(f.dorms ? urlsDe(lugar, f, false).slice(-1) : [])];
+    const res = await Promise.all([...new Set(urls)].map(lerPagina));
+    res.forEach(juntar);
+  }
+  let bons = [...achados.values()].filter((h) => passa(h, f));
+  // 2) poucos? inclui bairros vizinhos
+  const naRegiaoQtd = bons.filter((h) => pontuar(h, f, pedidos).naRegiao).length;
+  let usouVizinhos = false;
+  if (naRegiaoQtd < 4 && f.regioes.length) {
+    const viz = [...new Set(f.regioes.flatMap((r) => VIZINHOS[norm(r)] || []))].filter((v) => !pedidos.includes(norm(v))).slice(0, 4);
+    if (viz.length) {
+      usouVizinhos = true;
+      const res = await Promise.all(viz.map((v) => lerPagina(urlsDe(`${slug(v)}-sao-paulo-sp-brasil`, f, true).slice(-1)[0])));
+      res.forEach(juntar);
+      bons = [...achados.values()].filter((h) => passa(h, f));
+    }
+  }
+  // 3) tira repetidos (mesmo prédio/planta anunciada várias vezes)
+  const vistos = new Set<string>();
+  const unicos = bons.filter((h) => {
+    const k = `${norm(h.neighbourhood || "")}|${Math.round(Number(h.area || 0))}|${h.bedrooms}|${h.parkingSpots}|${Math.round(h.salePrice / 10000)}`;
+    if (vistos.has(k)) return false;
+    vistos.add(k);
+    return true;
+  });
+  const ranqueados = unicos
+    .map((h) => ({ h, ...pontuar(h, f, pedidos) }))
+    .sort((a, b) => Number(b.naRegiao) - Number(a.naRegiao) || b.s - a.s)
+    .slice(0, 8)
+    .map(({ h, naRegiao, motivos }) => ({
+      fonte: "QuintoAndar",
+      id: String(h.id),
+      titulo: `${TIPO_NOME[h.type] || h.type || "Imóvel"}${h.type === "StudioOuKitchenette" ? "" : h.bedrooms ? ` ${h.bedrooms} ${h.bedrooms === 1 ? "dorm." : "dorms."}` : ""} · ${h.neighbourhood || h.regionName || ""}`.trim(),
+      bairro: h.neighbourhood || h.regionName || "",
+      preco: h.salePrice,
+      area: h.area || null,
+      quartos: h.bedrooms ?? null,
+      vagas: h.parkingSpots ?? null,
+      condominio_iptu: h.condoIptu || null,
+      aluguel: h.forRent ? h.rentPrice || null : null,
+      rentabilidade: typeof h.yield === "number" ? h.yield : null,
+      foto: h.banner ? `https://www.quintoandar.com.br/img/med/${h.banner}` : null,
+      link: `https://www.quintoandar.com.br/imovel/${h.id}/comprar`,
+      vizinho: !naRegiao,
+      porque: motivos.join(" · "),
+    }));
+  if (usouVizinhos && ranqueados.some((x) => x.vizinho)) avisos.push("Poucas opções no bairro pedido: incluí bairros vizinhos (marcados).");
+  if (!ranqueados.length) avisos.push("Nada passou nos filtros. Tente subir o valor máximo, tirar a vaga ou outro bairro.");
+  const resumo = [f.regioes.join(", ") || "São Paulo", f.tipo || "", f.dorms ? `${f.dorms} dorm.` : "", f.vagas ? `${f.vagas}+ vaga` : "", f.ticket_max ? `${f.ticket_min ? mil(f.ticket_min) + " a " : "até "}${mil(f.ticket_max)}` : "", f.area_min ? `${f.area_min}+ m²` : ""].filter(Boolean).join(" · ");
+  return { imoveis: ranqueados, avisos, filtros: { ...f, resumo }, analisados: achados.size };
+}
+
+// entende um pedido em texto livre ("studio até 450 mil perto do metrô em Pinheiros") e vira filtros
+async function filtrosDoPedido(chave: string, modelo: string, pedido: string, perfil: any) {
+  if (!pedido.trim() || !chave) return {};
+  const r = await chamarGroq(chave, modelo, [
+    { role: "system", content: "Você transforma pedidos de busca de imóveis em São Paulo em filtros. Responda só JSON." },
+    { role: "user", content: `Perfil atual do lead: ${JSON.stringify(perfil || {})}\nPedido do corretor: "${pedido}"\nResponda: {"regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","perto_de":""}. Valores em reais inteiros (\"450 mil\" = 450000, \"1,2 mi\" = 1200000). Use o perfil só para o que o pedido não disser. Se o pedido citar um lugar (metrô, avenida, shopping), coloque em perto_de e escolha os bairros onde ele fica.` },
+  ], 600);
+  return r?.json && typeof r.json === "object" ? r.json : {};
 }
 
 // ---------- Copiloto: conversa com acesso (só leitura) aos dados do negócio ----------
@@ -247,7 +408,7 @@ const FERRAMENTAS = [
   { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
   { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
-  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar por bairro(s), valor máximo e quartos. Devolve preço, área, rentabilidade estimada de aluguel e link (o link é só para o corretor).", parameters: { type: "object", properties: { regioes: { type: "array", items: { type: "string" } }, ticket_max: { type: "integer" }, dorms: { type: "integer" }, objetivo: { type: "string", description: "investimento ou moradia" } } } } },
+  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis prontos à venda no QuintoAndar com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" } } } } },
 ];
 
 async function executarFerramenta(sb: any, nome: string, a: any) {
@@ -353,8 +514,12 @@ async function executarFerramenta(sb: any, nome: string, a: any) {
       const { data } = await sb.from("acoes_historico").select("criado_em, origem, lead_id, lead_nome, resumo").gte("criado_em", new Date(Date.now() - horas * 3600e3).toISOString()).order("id", { ascending: false }).limit(60);
       return data || [];
     }
-    case "buscar_imoveis":
-      return await buscarQuintoAndar(a || {});
+    case "buscar_imoveis": {
+      let perfil: any = {};
+      if (a?.lead_id) { const { data } = await sb.from("lead_ia").select("perfil").eq("lead_id", String(a.lead_id)).maybeSingle(); perfil = data?.perfil || {}; }
+      const r = await buscarQuintoAndar(perfil, a || {});
+      return { ...r, imoveis: r.imoveis.map(({ foto, ...x }: any) => x) };
+    }
     case "consultar_conhecimento": {
       const t = await lerTreino(sb);
       return buscarConhecimento(t.conhec, String(a?.busca || ""));
@@ -425,11 +590,14 @@ Deno.serve(async (req) => {
     const acao = String(corpo?.acao || "");
     registrarUso = async (modelo, uso, limites) => await sb.rpc("somar_uso_ia", { p_modelo: modelo, p_onde: acao === "conversar" ? "copiloto" : acao, p_entrada: uso.prompt_tokens || 0, p_saida: uso.completion_tokens || 0, p_limites: limites });
 
-    if (acao === "buscar") return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {})) });
-
     const { data: cfg } = await sb.from("ia_config").select("groq_key, modelo").maybeSingle();
     const chave = String(corpo?.chave || cfg?.groq_key || "").trim();
     const modelo = String(cfg?.modelo || "llama-3.3-70b-versatile");
+
+    if (acao === "buscar") {
+      const extra = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil).catch(() => ({})) : {};
+      return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {}, extra)) });
+    }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 
     if (acao === "testar") {

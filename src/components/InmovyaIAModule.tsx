@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
-import { aplicarEtiquetasPendentes, buscarImoveis, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
+import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -68,6 +68,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
+  const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string }>>({});
   const [idx, setIdx] = useState(0);
   const [conversa, setConversa] = useState<{ id: string; telefone?: string | null; nome: string; texto?: string } | null>(null);
 
@@ -115,12 +116,14 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     }
   };
 
-  const buscarPara = async (it: LeadIA) => {
+  const buscarPara = async (it: LeadIA, pedido = "") => {
     setBuscando(it.lead_id);
     try {
-      const imoveis = await buscarImoveis(it.perfil || {});
+      const r = await buscarImoveisDetalhado(it.perfil || {}, pedido);
+      const imoveis = r.imoveis;
+      setInfoBusca((a) => ({ ...a, [it.lead_id]: { avisos: r.avisos, resumo: r.resumo } }));
       await db.from("lead_ia").update({ imoveis }).eq("lead_id", it.lead_id);
-      toast.success(imoveis.length ? `${imoveis.length} imóveis encontrados` : "Nada encontrado com esse perfil", { description: imoveis.length ? undefined : "Tente ajustar região ou valor no perfil." });
+      toast.success(imoveis.length ? `${imoveis.length} imóveis encontrados` : "Nada encontrado com esses filtros", { description: r.resumo || undefined });
       carregar();
     } catch (e: any) {
       toast.error(e?.message || "Não consegui buscar.");
@@ -260,7 +263,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
                   onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}
                   onTouchEnd={(e) => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 60) ir(d < 0 ? 1 : -1); }}>
                   <div key={atual.lead_id} className="animate-in fade-in slide-in-from-right-4 duration-300">
-                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={() => buscarPara(atual)} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
+                    <CartaoLead it={atual} buscando={buscando === atual.lead_id} onBuscar={(pedido?: string) => buscarPara(atual, pedido)} infoBusca={infoBusca[atual.lead_id]} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
                   </div>
                 </div>
               )}
@@ -329,7 +332,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
   );
 }
 
-function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: () => void; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca }: { it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string) => void; infoBusca?: { avisos: string[]; resumo: string }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
@@ -345,6 +348,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { 
     onDesfeito?.();
   };
   const [msg, setMsg] = useState(it.mensagem_sugerida || "");
+  const [pedido, setPedido] = useState("");
   useEffect(() => setMsg(it.mensagem_sugerida || ""), [it.mensagem_sugerida]);
   const t = TEMP[String(it.temperatura || "")] || null;
   const p = it.perfil || {};
@@ -400,20 +404,25 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { 
         </div>
       )}
       <div className="border-t pt-3 space-y-2">
-        <div className="flex items-center justify-between">
-          <span className="text-xs font-semibold flex items-center gap-1"><Home className="w-3.5 h-3.5" /> Imóveis para este perfil</span>
-          <Button size="sm" variant="ghost" className="gap-1 h-7" onClick={onBuscar} disabled={buscando || (!p.regioes?.length && !p.ticket_max)} title={!p.regioes?.length && !p.ticket_max ? "Falta região ou valor no perfil" : "Buscar no QuintoAndar"}>
+        <span className="text-xs font-semibold flex items-center gap-1"><Home className="w-3.5 h-3.5" /> Imóveis para este perfil</span>
+        <div className="flex gap-2">
+          <Input value={pedido} onChange={(e) => setPedido(e.target.value)} onKeyDown={(e) => e.key === "Enter" && onBuscar(pedido)} placeholder="Refinar (opcional): ex. studio até 450 mil com vaga em Pinheiros" className="h-8 text-xs" />
+          <Button size="sm" variant="outline" className="gap-1 h-8 shrink-0" onClick={() => onBuscar(pedido)} disabled={buscando || (!pedido.trim() && !p.regioes?.length && !p.ticket_max && !p.entrada)} title="Buscar no QuintoAndar">
             {buscando ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Search className="w-3.5 h-3.5" />} Buscar
           </Button>
         </div>
+        {infoBusca?.resumo && <p className="text-[11px] text-muted-foreground">Filtros usados: <b>{infoBusca.resumo}</b></p>}
+        {infoBusca?.avisos?.map((a, i) => <p key={i} className="text-[11px] text-amber-700 dark:text-amber-300">⚠ {a}</p>)}
         {(it.imoveis || []).length > 0 ? (
           <div className="grid grid-cols-2 gap-2">
-            {(it.imoveis || []).slice(0, 4).map((im: Imovel) => (
+            {(it.imoveis || []).slice(0, 6).map((im: Imovel) => (
               <div key={im.id} className="rounded-lg border overflow-hidden text-xs">
                 {im.foto && <img src={im.foto} alt="" loading="lazy" className="w-full h-20 object-cover" />}
                 <div className="p-2 space-y-0.5">
                   <b className="block truncate">{im.titulo}</b>
-                  <span className="block">{brl0(im.preco)}{im.area ? ` · ${im.area} m²` : ""}</span>
+                  {im.vizinho && <span className="inline-block text-[10px] rounded-full px-1.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">bairro vizinho</span>}
+                  <span className="block">{brl0(im.preco)}{im.area ? ` · ${im.area} m²` : ""}{im.vagas ? ` · ${im.vagas} vaga${im.vagas > 1 ? "s" : ""}` : ""}</span>
+                  {im.porque ? <span className="block text-muted-foreground">{im.porque}</span> : null}
                   {im.rentabilidade ? <span className="block text-emerald-700 dark:text-emerald-300">≈ {(im.rentabilidade * 100).toFixed(2).replace(".", ",")}% a.m. de aluguel</span> : null}
                   <div className="flex gap-2 pt-1">
                     <a href={im.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline"><ExternalLink className="w-3 h-3" /> anúncio</a>
@@ -424,7 +433,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa }: { 
             ))}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max ? "Clique em Buscar para procurar no QuintoAndar." : "A IA ainda não sabe região ou valor deste lead."}</p>
+          <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? "Clique em Buscar para procurar no QuintoAndar." : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
         )}
       </div>
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
