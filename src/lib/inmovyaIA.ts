@@ -82,7 +82,7 @@ async function analisarComEspera(lead: any, mensagens: any[]) {
   throw new Error("O limite grátis do Groq está cheio agora; continuo na próxima rodada.");
 }
 
-export type Progresso = { fase: "lista" | "lendo" | "analisando" | "imoveis" | "resumo" | "pronto"; feitos: number; total: number; atual?: string };
+export type Progresso = { fase: "lista" | "lendo" | "midias" | "analisando" | "imoveis" | "resumo" | "pronto"; feitos: number; total: number; atual?: string };
 export type ResultadoRodada = { analisados: number; mudancas: { nome: string; de: string; para: string }[]; erros: string[]; semNovidade: number; insights?: any };
 
 let rodando = false;
@@ -146,7 +146,9 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
       try {
         const etapaWA = etapaPelasEtiquetas(conversa.etiquetas || []) || "";
         // com o OpenWA ligado, a IA lê também os áudios (transcritos) e as fotos (descritas)
-        const comMidias = /áudio|audio|ptt|foto|imagem|image|vídeo|video|\[/i.test(conversa.mensagens.map((x) => x.texto).join(" ")) && conversa.telefone ? await conversaParaIA(conversa.telefone, lead.id) : null;
+        if (conversa.telefone) prog({ fase: "midias", feitos: i, total: alvo.length, atual: lead.nome });
+        const comMidias = conversa.telefone ? await conversaParaIA(conversa.telefone, lead.id) : null;
+        prog({ fase: "analisando", feitos: i, total: alvo.length, atual: lead.nome });
         const a = await analisarComEspera(
           { nome: lead.nome, etapa: etapaWA || lead.status, etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
           comMidias?.length ? comMidias : conversa.mensagens,

@@ -54,22 +54,25 @@ export async function textoDaMidia(m: MsgConversa, posicaoDoFim: number, leadId?
   return data.texto;
 }
 
-/** Transcreve sozinho os últimos áudios do LEAD que ainda não têm texto (um por vez). */
-export async function transcreverAudiosDoLead(msgs: MsgConversa[], leadId: string | null | undefined, aoTerminarUm: (id: string, texto: string) => void, max = 6) {
-  const alvo = msgs
-    .map((m, i) => ({ m, pos: msgs.length - 1 - i }))
-    .filter(({ m }) => !m.deMim && ehAudio(m.tipo) && !m.transcricao && !cache.has(m.id) && m.chat)
-    .slice(-max);
+/** Transcreve sozinho os últimos áudios do LEAD que ainda não têm texto (um por vez). Com `fotos`, descreve também as fotos dele. */
+export async function transcreverAudiosDoLead(msgs: MsgConversa[], leadId: string | null | undefined, aoTerminarUm: (id: string, texto: string) => void, max = 6, fotos = 0) {
+  const pend = (ok: (m: MsgConversa) => boolean, n: number) =>
+    msgs
+      .map((m, i) => ({ m, pos: msgs.length - 1 - i }))
+      .filter(({ m }) => !m.deMim && ok(m) && !m.transcricao && !cache.has(m.id) && m.chat)
+      .slice(-n);
+  const alvo = [...pend((m) => ehAudio(m.tipo) || m.tipo === "video", max), ...(fotos ? pend((m) => m.tipo === "image", fotos) : [])];
   for (const { m, pos } of alvo) {
     try {
       const t = await textoDaMidia(m, pos, leadId);
       aoTerminarUm(m.id, t);
-    } catch {
-      break; // limite/OpenWA fora: para aqui e tenta de novo depois
+    } catch (e: any) {
+      if (/limite|OpenWA|servidor/i.test(String(e?.message || ""))) break; // limite/OpenWA fora: para aqui e tenta depois
     }
   }
 }
 
+let pronto: { ok: boolean; em: number } | null = null; // OpenWA pronto? (guardado 1 min, para não perguntar a cada lead)
 const ROT: Record<string, string> = { voice: "áudio", ptt: "áudio", audio: "áudio", video: "vídeo", image: "foto" };
 /**
  * Para a Inmovya IA: a conversa do lead com os áudios transcritos e fotos descritas (pelo OpenWA).
@@ -77,11 +80,14 @@ const ROT: Record<string, string> = { voice: "áudio", ptt: "áudio", audio: "á
  */
 export async function conversaParaIA(telefone: string, leadId: string): Promise<{ quem: "lead" | "corretor"; texto: string; hora: string }[] | null> {
   try {
-    const st = await statusOpenWA();
-    if (!st.ligado || st.status !== "ready") return null;
+    if (!pronto || Date.now() - pronto.em > 60000) {
+      const st = await statusOpenWA();
+      pronto = { ok: st.ligado && (st as any).status === "ready", em: Date.now() };
+    }
+    if (!pronto.ok) return null;
     let msgs = await comTextos(await conversaDoWhatsApp(telefone, 30));
     if (!msgs.length) return null;
-    await transcreverAudiosDoLead(msgs, leadId, () => 0, 4);
+    await transcreverAudiosDoLead(msgs, leadId, () => 0, 6, 3); // áudios e fotos do lead, automático
     msgs = await comTextos(msgs);
     return msgs.map((m) => ({
       quem: m.deMim ? "corretor" : "lead",

@@ -25,7 +25,7 @@ const TEMP: Record<string, { e: string; cls: string }> = {
 };
 const quando = (iso?: string | null) => (iso ? new Date(iso).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }) : "—");
 const textoProgresso = (p: Progresso | null) =>
-  !p ? "" : p.fase === "lista" ? "Lendo a lista de conversas do WhatsApp…" : p.fase === "lendo" ? `Lendo conversas (${p.feitos}/${p.total})…` : p.fase === "analisando" ? `Analisando ${p.atual || ""} (${p.feitos + 1}/${p.total})…` : p.fase === "imoveis" ? `Buscando imóveis para ${p.atual}…` : p.fase === "resumo" ? "Montando os insights do dia…" : "Pronto";
+  !p ? "" : p.fase === "lista" ? "Lendo a lista de conversas do WhatsApp…" : p.fase === "lendo" ? `Lendo conversas (${p.feitos}/${p.total})…` : p.fase === "midias" ? `Ouvindo os áudios e vendo as fotos de ${p.atual || ""} (${p.feitos + 1}/${p.total})…` : p.fase === "analisando" ? `Analisando ${p.atual || ""} (${p.feitos + 1}/${p.total})…` : p.fase === "imoveis" ? `Buscando imóveis para ${p.atual}…` : p.fase === "resumo" ? "Montando os insights do dia…" : "Pronto";
 
 /** Roda a Inmovya IA sozinha no intervalo escolhido (enquanto o Inmovya estiver aberto). */
 export function IAAutomatica() {
