@@ -18,7 +18,7 @@ function Caixa({ p, fim }: { p: Pedido; fim: (v: boolean | string | null) => voi
   const perigo = p.perigo ?? /exclu|apag|remov|desconect|tirar|esquecer/i.test(p.mensagem + (p.ok || ""));
   const confirmarAgora = () => fim(p.tipo === "texto" ? texto : true);
   return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in" onMouseDown={(e) => { if (e.target === e.currentTarget) fim(p.tipo === "texto" ? null : false); }}>
+    <div style={{ pointerEvents: "auto" }} className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/40 backdrop-blur-sm p-4 animate-in fade-in" onMouseDown={(e) => { if (e.target === e.currentTarget) fim(p.tipo === "texto" ? null : false); }}>
       <div role="alertdialog" aria-modal="true" className="w-full max-w-sm rounded-2xl border bg-background text-foreground shadow-2xl p-5 animate-in zoom-in-95">
         <p className="font-semibold text-base mb-1.5">{p.titulo || (p.tipo === "avisar" ? "Aviso" : p.tipo === "texto" ? "Inmovya" : "Confirmar")}</p>
         <p className="text-sm text-muted-foreground whitespace-pre-line">{p.mensagem}</p>
@@ -43,6 +43,10 @@ function Caixa({ p, fim }: { p: Pedido; fim: (v: boolean | string | null) => voi
 function abrir(p: Pedido): Promise<any> {
   return new Promise((resolve) => {
     const el = document.createElement("div");
+    // por cima de uma janela (Dialog/Sheet) aberta: o Radix bloqueia cliques fora dela (pointer-events: none no body)
+    el.setAttribute("data-inmovya-confirmar", "");
+    el.style.pointerEvents = "auto";
+    ["pointerdown", "mousedown", "touchstart", "focusin"].forEach((ev) => el.addEventListener(ev, (e) => e.stopPropagation()));
     document.body.appendChild(el);
     const root = createRoot(el);
     const fim = (v: any) => { root.unmount(); el.remove(); resolve(v); };

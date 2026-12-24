@@ -40,6 +40,11 @@ const DialogContent = React.forwardRef<
         className
       )}
       {...props}
+      // caixa de confirmação do Inmovya aberta por cima: não fecha nem rouba o clique
+      onPointerDownOutside={(e) => { if (document.querySelector("[data-inmovya-confirmar]")) e.preventDefault(); props.onPointerDownOutside?.(e); }}
+      onInteractOutside={(e) => { if (document.querySelector("[data-inmovya-confirmar]")) e.preventDefault(); props.onInteractOutside?.(e); }}
+      onFocusOutside={(e) => { if (document.querySelector("[data-inmovya-confirmar]")) e.preventDefault(); props.onFocusOutside?.(e); }}
+      onEscapeKeyDown={(e) => { if (document.querySelector("[data-inmovya-confirmar]")) e.preventDefault(); props.onEscapeKeyDown?.(e); }}
     >
       {children}
       <DialogPrimitive.Close className="absolute right-4 top-4 rounded-sm opacity-70 ring-offset-background transition-opacity hover:opacity-100 focus:outline-none focus:ring-2 focus:ring-ring focus:ring-offset-2 disabled:pointer-events-none data-[state=open]:bg-accent data-[state=open]:text-muted-foreground">
