@@ -123,6 +123,38 @@ ${ult.join("\n") || "(sem mensagens)"}
 ${FORMATO}`;
 }
 
+
+// ---------- treino do Copiloto: orientações (sempre seguidas) e conhecimento (consultado quando precisa) ----------
+const normal = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+async function lerTreino(sb: any, uid?: string) {
+  let q = sb.from("copiloto_treino").select("id, tipo, titulo, conteudo").eq("ativo", true).order("updated_at", { ascending: false }).limit(300);
+  if (uid) q = q.eq("user_id", uid);
+  const { data } = await q;
+  const L = (data || []) as any[];
+  const orient = L.filter((x) => x.tipo === "orientacao");
+  const conhec = L.filter((x) => x.tipo === "conhecimento");
+  const textoOrient = corta(orient.map((x) => `- ${x.titulo}: ${x.conteudo.replace(/\s+/g, " ")}`).join("\n"), 3000);
+  const totalConhec = conhec.reduce((n, x) => n + x.conteudo.length, 0);
+  return { textoOrient, conhec, totalConhec };
+}
+function blocoOrientacoes(t: { textoOrient: string }) {
+  return t.textoOrient ? `\n\nORIENTAÇÕES DO ESTEVÃO (siga sempre, acima das regras gerais quando forem mais específicas):\n${t.textoOrient}` : "";
+}
+function buscarConhecimento(conhec: any[], busca: string) {
+  const termos = normal(busca).split(/[^a-z0-9]+/).filter((w) => w.length > 2);
+  const pont = conhec
+    .map((x) => {
+      const tt = normal(x.titulo), cc = normal(x.conteudo);
+      const p = termos.reduce((n, w) => n + (tt.includes(w) ? 5 : 0) + Math.min(5, cc.split(w).length - 1), 0);
+      return { x, p };
+    })
+    .filter((y) => y.p > 0 || !termos.length)
+    .sort((a, b) => b.p - a.p)
+    .slice(0, 3);
+  if (!pont.length) return { achou: false, dica: "Nada no conhecimento sobre isso. Diga que não tem essa informação guardada." };
+  return { achou: true, trechos: pont.map(({ x }) => ({ titulo: x.titulo, conteudo: corta(x.conteudo, 2600) })) };
+}
+
 // ---------- QuintoAndar ----------
 const slug = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 async function buscarQuintoAndar(perfil: any) {
@@ -185,6 +217,7 @@ const FERRAMENTAS = [
   { type: "function", function: { name: "metricas_e_metas", description: "Metas do mês (vendas, VGV, visitas, negociações, interações, ligações…) e os números registrados nos Relatórios (nine box) no mês.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
+  { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
   { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar por bairro(s), valor máximo e quartos. Devolve preço, área, rentabilidade estimada de aluguel e link (o link é só para o corretor).", parameters: { type: "object", properties: { regioes: { type: "array", items: { type: "string" } }, ticket_max: { type: "integer" }, dorms: { type: "integer" }, objetivo: { type: "string", description: "investimento ou moradia" } } } } },
 ];
 
@@ -293,12 +326,17 @@ async function executarFerramenta(sb: any, nome: string, a: any) {
     }
     case "buscar_imoveis":
       return await buscarQuintoAndar(a || {});
+    case "consultar_conhecimento": {
+      const t = await lerTreino(sb);
+      return buscarConhecimento(t.conhec, String(a?.busca || ""));
+    }
   }
   return { erro: "ferramenta desconhecida" };
 }
 
 async function conversar(sb: any, chave: string, historico: { role: string; content: string }[]) {
   const lista = await modelosDaConta(chave);
+  const treino = await lerTreino(sb);
   if (!Array.isArray(lista)) return { erro: lista.erro };
   const hoje = hojeSP().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
   const sistema = `${REGRAS.replace("Responda SEMPRE em português do Brasil e SOMENTE com JSON válido.", "Responda SEMPRE em português do Brasil.")}
@@ -306,7 +344,7 @@ Agora você é o COPILOTO do Inmovya (o CRM do corretor). Hoje é ${hoje}. Conve
 Para qualquer número ou fato do negócio, CONSULTE as ferramentas — nunca invente números, nomes ou valores. Se a ferramenta não trouxer, diga que não tem a informação.
 Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
-Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente. Você só lê os dados: não muda nada e não envia mensagens; se pedirem uma ação, explique onde fazer no Inmovya.`;
+Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente. Você só lê os dados: não muda nada e não envia mensagens; se pedirem uma ação, explique onde fazer no Inmovya.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
   let ultimoErro = "";
@@ -372,7 +410,8 @@ Deno.serve(async (req) => {
     }
 
     if (acao === "analisar") {
-      const r = await chamarGroq(chave, modelo, [{ role: "system", content: REGRAS }, { role: "user", content: promptConversa(corpo.lead, corpo.mensagens) }]);
+      const treino = await lerTreino(sb);
+      const r = await chamarGroq(chave, modelo, [{ role: "system", content: REGRAS + blocoOrientacoes(treino) }, { role: "user", content: promptConversa(corpo.lead, corpo.mensagens) }]);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       if (!r.json) return responder({ ok: false, erro: r.erro });
       return responder({ ok: true, analise: r.json, uso: r.uso });

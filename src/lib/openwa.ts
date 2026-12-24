@@ -90,7 +90,8 @@ export function chatDoTelefone(tel?: string | null) {
   return `${d}@c.us`;
 }
 
-export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string };
+export type MsgConversa = { id: string; deMim: boolean; texto: string; tipo: string; quando: string; chat?: string; legenda?: string };
+export const TIPOS_MIDIA = new Set(["image", "video", "ptt", "audio", "document", "sticker"]);
 
 const ROTULO: Record<string, string> = { image: "📷 Foto", ptt: "🎤 Áudio", audio: "🎤 Áudio", video: "🎬 Vídeo", document: "📄 Documento", sticker: "Figurinha", location: "📍 Localização", vcard: "👤 Contato", call_log: "📞 Ligação", call: "📞 Ligação", revoked: "🚫 Mensagem apagada", poll_creation: "📊 Enquete" };
 
@@ -174,6 +175,8 @@ export async function conversaDoChat(chat: string, limite = 80, antigas = false)
     id: String(m.id),
     deMim: !!m.fromMe,
     texto: String(m.body || "").trim() || ROTULO[m.type] || `[${m.type || "mensagem"}]`,
+    legenda: TIPOS_MIDIA.has(m.type) ? String(m.body || "").trim() : undefined,
+    chat: String(m.chatId || chat),
     tipo: m.type || "chat",
     quando: new Date((Number(m.timestamp) || 0) * (Number(m.timestamp) > 1e12 ? 1 : 1000)).toISOString(),
   }));
@@ -196,4 +199,45 @@ export async function fotoDePerfil(tel: string): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+export type Midia = { url: string; tipo: string; nome?: string };
+const cacheMidia = new Map<string, Midia>();
+const b64ParaBlob = (b64: string, tipo: string) => {
+  const bin = atob(b64.replace(/^data:[^,]*,/, ""));
+  const u = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i);
+  return new Blob([u], { type: tipo || "application/octet-stream" });
+};
+
+/** Baixa a mídia de uma mensagem (foto, áudio, vídeo, documento). `posicaoDoFim`: 0 = última mensagem da conversa. */
+export async function midiaDaMensagem(chat: string, msgId: string, posicaoDoFim = 0): Promise<Midia | null> {
+  const k = `${chat}|${msgId}`;
+  if (cacheMidia.has(k)) return cacheMidia.get(k)!;
+  const id = await sessao();
+  const chaveApi = await lerChave();
+  // 1) mídia guardada pelo OpenWA (mensagens desde que ele foi instalado)
+  try {
+    const r = await fetch(`${BASE}/sessions/${id}/messages/${encodeURIComponent(chat)}/${encodeURIComponent(msgId)}/media`, { headers: { "X-API-Key": chaveApi! } });
+    if (r.ok) {
+      const blob = await r.blob();
+      const nome = /filename\*?=(?:UTF-8'')?"?([^";]+)/i.exec(r.headers.get("content-disposition") || "")?.[1];
+      const m = { url: URL.createObjectURL(blob), tipo: blob.type || r.headers.get("content-type") || "", nome: nome ? decodeURIComponent(nome) : undefined };
+      cacheMidia.set(k, m);
+      return m;
+    }
+  } catch {
+    /* tenta pelo histórico */
+  }
+  // 2) baixa direto do WhatsApp pelo histórico da conversa
+  const limite = Math.min(100, Math.max(5, posicaoDoFim + 3));
+  const r = await chamar(`/sessions/${id}/messages/${encodeURIComponent(chat)}/history?limit=${limite}&includeMedia=true`, {}, 90000);
+  const lista = Array.isArray(r) ? r : r?.messages || [];
+  const msg = lista.find((x: any) => String(x.id) === msgId);
+  const md = msg?.media;
+  if (!md?.data) return null;
+  const tipo = md.mimetype || md.mimeType || "";
+  const m = { url: URL.createObjectURL(b64ParaBlob(md.data, tipo)), tipo, nome: md.filename || md.fileName };
+  cacheMidia.set(k, m);
+  return m;
 }

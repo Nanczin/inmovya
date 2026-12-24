@@ -1,6 +1,7 @@
 // Copiloto Inmovya: a Inmovya IA numa conversa que abre em qualquer tela (botão no topo, aba no canto
 // direito ou Alt+C). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
 // esteiras, histórico e as análises das conversas, e procura imóveis. Nunca envia mensagem nem muda dados.
+import { CopilotoTreino } from "@/components/CopilotoTreino";
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
@@ -61,7 +62,7 @@ function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
 
 export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   const [aberto, setAberto] = useState(false);
-  const [aba, setAba] = useState<"conversa" | "leads">("conversa");
+  const [aba, setAba] = useState<"conversa" | "treinar" | "leads">("conversa");
   const [cheia, setCheia] = useState(() => {
     try {
       return localStorage.getItem("inmovya.copiloto.cheia") === "1";
@@ -183,15 +184,19 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
             </SheetTitle>
             <SheetDescription className="text-xs">Pergunte sobre seus leads, agenda, metas, ligações e imóveis. Ele só consulta: não envia mensagens nem muda nada.</SheetDescription>
             <div className="flex gap-1">
-              {(["conversa", "leads"] as const).map((k) => (
+              {(["conversa", "treinar", "leads"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setAba(k)} className={`px-3 py-1 rounded-full text-xs border ${aba === k ? "bg-[#013459] text-white border-[#013459]" : ""}`}>
-                  {k === "conversa" ? "Conversa" : "Leads analisados e ajustes"}
+                  {k === "conversa" ? "Conversa" : k === "treinar" ? "Treinar" : "Leads analisados e ajustes"}
                 </button>
               ))}
             </div>
           </SheetHeader>
 
-          {aba === "leads" ? (
+          {aba === "treinar" ? (
+            <div className={`flex-1 overflow-y-auto ${cheia ? "max-w-3xl w-full mx-auto" : ""}`}>
+              <CopilotoTreino />
+            </div>
+          ) : aba === "leads" ? (
             <div className="flex-1 overflow-y-auto">
               <InmovyaIAModule onIr={(m, p) => { setAberto(false); onIr?.(m, p); }} compacto />
             </div>

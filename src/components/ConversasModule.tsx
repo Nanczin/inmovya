@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { useToast } from "@/hooks/use-toast";
 import { ArrowLeft, ExternalLink, Loader2, MessageCircle, RefreshCw, Search, UserRound } from "lucide-react";
 import { FotoLead } from "@/components/FotoLead";
+import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { conversaDoChat, conversaGuardada, listarChats, statusOpenWA, telefonesDosChats, type ChatWA, type MsgConversa } from "@/lib/openwa";
 
@@ -255,7 +256,7 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
                 </button>
               )}
               {msgs && !msgs.length && <p className="text-center text-xs text-muted-foreground py-6">Nenhuma mensagem.</p>}
-              {(msgs || []).map((m) => {
+              {(msgs || []).map((m, idx, todas) => {
                 const d = dia(m.quando);
                 const sep = d !== ultimoDia;
                 ultimoDia = d;
@@ -268,7 +269,14 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
                     )}
                     <div className={`flex ${m.deMim ? "justify-end" : "justify-start"}`}>
                       <div className={`max-w-[80%] rounded-2xl px-3 py-1.5 shadow-sm whitespace-pre-wrap break-words ${m.deMim ? "bg-emerald-600 text-white rounded-br-sm" : "bg-background border rounded-bl-sm"}`}>
-                        {m.texto}
+                        {temMidia(m) ? (
+                          <div className="space-y-1 min-w-[200px]">
+                            <MidiaMensagem m={m} posicaoDoFim={todas.length - 1 - idx} deMim={m.deMim} />
+                            {m.legenda ? <div>{m.legenda}</div> : null}
+                          </div>
+                        ) : (
+                          m.texto
+                        )}
                         <div className={`text-[10px] mt-0.5 text-right ${m.deMim ? "text-white/70" : "text-muted-foreground"}`}>{hora(m.quando)}</div>
                       </div>
                     </div>

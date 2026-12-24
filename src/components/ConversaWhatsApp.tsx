@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Loader2, MessageSquareText, RefreshCw, ImageDown } from "lucide-react";
 import { conversaDoWhatsApp, conversaGuardada, statusOpenWA, type MsgConversa } from "@/lib/openwa";
 import { fotoPeloOpenWA } from "@/lib/fotosLeads";
+import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -98,7 +99,7 @@ export function ConversaWhatsApp({ leadId, telefone, nome }: { leadId: string; t
             </button>
           )}
           {!msgs.length && <p className="text-xs text-muted-foreground text-center py-4">Nenhuma mensagem.</p>}
-          {msgs.map((m) => {
+          {msgs.map((m, idx, todas) => {
             const d = dia(m.quando);
             const sep = d !== ultimoDia;
             ultimoDia = d;
@@ -107,7 +108,14 @@ export function ConversaWhatsApp({ leadId, telefone, nome }: { leadId: string; t
                 {sep && <div className="text-center text-[10px] text-muted-foreground my-2">{d}</div>}
                 <div className={`flex ${m.deMim ? "justify-end" : "justify-start"}`}>
                   <div className={`max-w-[85%] rounded-2xl px-3 py-1.5 shadow-sm whitespace-pre-wrap break-words ${m.deMim ? "bg-emerald-600 text-white rounded-br-sm" : "bg-background border rounded-bl-sm"}`}>
-                    {m.texto}
+                    {temMidia(m) ? (
+                      <div className="space-y-1 min-w-[200px]">
+                        <MidiaMensagem m={m} posicaoDoFim={todas.length - 1 - idx} deMim={m.deMim} />
+                        {m.legenda ? <div>{m.legenda}</div> : null}
+                      </div>
+                    ) : (
+                      m.texto
+                    )}
                     <div className={`text-[10px] mt-0.5 text-right ${m.deMim ? "text-white/70" : "text-muted-foreground"}`}>{hora(m.quando)}</div>
                   </div>
                 </div>

@@ -196,10 +196,12 @@ async function analisar(sb: any, uid: string, lead: any, quando: Date) {
     sb.from("tasks").select("title, due_date").eq("lead_id", l.id).neq("status", "completed").limit(10),
   ]);
   const mensagens = (msgs || []).reverse().map((x: any) => ({ quem: x.from_me ? "corretor" : "lead", hora: x.enviada_em, texto: x.texto }));
+  const { data: orient } = await sb.from("copiloto_treino").select("titulo, conteudo").eq("user_id", uid).eq("tipo", "orientacao").eq("ativo", true).limit(60);
+  const extraOrient = (orient || []).length ? `\n\nORIENTAÇÕES DO ESTEVÃO (siga sempre):\n${corta((orient || []).map((x: any) => `- ${x.titulo}: ${String(x.conteudo).replace(/\s+/g, " ")}`).join("\n"), 3000)}` : "";
   const lembretes = (tarefas || []).map((t: any) => `${t.title} (${new Date(t.due_date).toLocaleDateString("pt-BR")})`).join("; ");
   let r: any = null;
   for (let t = 0; t < 3; t++) {
-    r = await chamarGroq(cfg.groq_key, cfg.modelo || "", [{ role: "system", content: REGRAS }, { role: "user", content: promptConversa({ nome: l.nome, etapa: l.status, etiquetas: [], tags: l.tags, origem: l.origem, observacoes: l.observacoes, lembretes }, mensagens) + FORMATO_TAREFA }]);
+    r = await chamarGroq(cfg.groq_key, cfg.modelo || "", [{ role: "system", content: REGRAS + extraOrient }, { role: "user", content: promptConversa({ nome: l.nome, etapa: l.status, etiquetas: [], tags: l.tags, origem: l.origem, observacoes: l.observacoes, lembretes }, mensagens) + FORMATO_TAREFA }]);
     if (r?.erro === "limite") { await dormir(Math.min(30, Math.max(5, Number(r.espera) || 15)) * 1000); continue; }
     break;
   }
