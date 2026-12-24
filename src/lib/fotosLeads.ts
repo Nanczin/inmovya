@@ -52,7 +52,7 @@ async function buscarFaltantesOpenWA(ids: string[]) {
         while (filaOpenWA.length) {
           const x = filaOpenWA.shift()!;
           const ok = await fotoPeloOpenWA(x.id, x.tel).catch(() => false);
-          if (!ok && filaOpenWA.length && !(await openwaVivo())) { filaOpenWA = []; break; }
+          if (!ok && !(await openwaVivo())) { tentouOpenWA.delete(x.id); filaOpenWA.forEach((y) => tentouOpenWA.delete(y.id)); filaOpenWA = []; break; } // OpenWA desligado: tenta de novo depois
         }
       } finally {
         rodandoOpenWA--;
