@@ -5,7 +5,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { brl0 } from "@/lib/fluxoObra";
 import { calcular, htmlApresentacao, pedirMinhaFoto, prepararFotos, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
-const pn = (n?: string | null) => String(n || "").trim().split(/\s+/)[0] || "";
+const pn = (n?: string | null) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ""; };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 /** Texto do WhatsApp com cada especificação do imóvel (cabe na legenda do WhatsApp: até ~1000 caracteres). */
