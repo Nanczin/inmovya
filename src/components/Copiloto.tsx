@@ -1,7 +1,7 @@
 // Copiloto Inmovya: a Inmovya IA numa conversa que abre em qualquer tela (botão no topo, aba no canto
 // direito ou Ctrl+J). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
 // esteiras, histórico e as análises das conversas, e procura imóveis. Nunca envia mensagem nem muda dados.
-import { Fragment, useEffect, useRef, useState } from "react";
+import React, { Fragment, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
@@ -33,14 +33,16 @@ const lerConversa = (): Msg[] => {
 
 // texto da IA → React: **negrito**, listas "- ", quebras de linha e [[lead:ID|Nome]] como botão
 function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
-  const linhas = t.split("\n");
-  const inline = (s: string, k: string) => {
+  // a IA às vezes põe o lead em negrito ou em `código`: tira isso para virar botão
+  const limpo = t.replace(/\*\*\s*(\[\[lead:[^\]]+\]\])\s*\*\*/g, "$1").replace(/`(\[\[lead:[^\]]+\]\])`/g, "$1");
+  const linhas = limpo.split("\n");
+  const inline = (s: string, k: string): React.ReactNode[] => {
     const partes = s.split(/(\[\[lead:[^\]|]+\|[^\]]+\]\]|\*\*[^*]+\*\*)/g);
     return partes.map((p, i) => {
       const m = p.match(/^\[\[lead:([^\]|]+)\|([^\]]+)\]\]$/);
       if (m) return <button key={`${k}${i}`} type="button" className="font-semibold text-sky-700 dark:text-sky-300 underline underline-offset-2" onClick={() => onLead(m[1])}>{m[2]}</button>;
       const b = p.match(/^\*\*([^*]+)\*\*$/);
-      if (b) return <b key={`${k}${i}`}>{b[1]}</b>;
+      if (b) return <b key={`${k}${i}`}>{inline(b[1], `${k}${i}b`)}</b>;
       return <Fragment key={`${k}${i}`}>{p}</Fragment>;
     });
   };
