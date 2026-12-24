@@ -71,7 +71,13 @@ export async function buscarIdealPelaConversa(leadId: string, telefone: string |
   const { conversaGuardada } = await import("@/lib/openwa");
   let conversa = telefone ? await conversaParaIA(telefone, leadId) : null;
   if (!conversa?.length) conversa = (await conversaGuardada(leadId, 60)).map((m) => ({ quem: m.deMim ? "corretor" : "lead", texto: m.texto, hora: m.quando })) as any;
-  if (!conversa?.length) throw new Error("Não achei a conversa desse lead (ligue o OpenWA no PC para ler direto do WhatsApp).");
+  if (!conversa?.length && telefone) {
+    // sem OpenWA: lê pelo WhatsApp Web aberto (Inmovya Scale)
+    const { lerConversas } = await import("@/lib/oPlano");
+    const r = await lerConversas({ telefones: [telefone], limite: 40 }, 30000).catch(() => null);
+    if (r && "conversas" in r) conversa = (r.conversas[0]?.mensagens || []) as any;
+  }
+  if (!conversa?.length) throw new Error("Não achei a conversa desse lead. Ligue o OpenWA ou abra o WhatsApp Web neste computador.");
   const r = await chamar("buscar", { perfil, pedido, conversa });
   if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
   return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "", entendi: r.entendi || "", falta_saber: r.falta_saber || [], perfil: r.perfil };
