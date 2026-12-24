@@ -21,7 +21,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
     const s = await statusOpenWA();
     if (!vivo.current) return;
     setSt(s);
-    if (s.ligado && (s.status === "qr_ready" || s.status === "initializing")) setQr(await qrCode());
+    if (s.ligado && !["ready", "authenticating"].includes(s.status)) setQr(await qrCode());
     else setQr(null);
     const { data } = await db.from("openwa_config").select("status, ultimo_evento, ultima_msg, msgs_hoje").maybeSingle();
     if (vivo.current) setCfg(data);
@@ -147,6 +147,8 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
               ) : (
                 <>
                   <p>O OpenWA está ligado, mas o WhatsApp não está conectado.</p>
+                  <p className="text-xs text-muted-foreground">Estado no OpenWA: <b>{({ created: "criada", initializing: "iniciando…", qr_ready: "esperando o QR", disconnected: "desconectado", action_required: "precisa de ação", failed: "falhou", sem_sessao: "sem sessão" } as Record<string, string>)[st.status] || st.status}</b>{st.detalhe ? ` · ${st.detalhe}` : ""}</p>
+                  {st.status === "initializing" && <p className="text-xs flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Abrindo o WhatsApp no OpenWA… o QR Code aparece aqui em alguns segundos.</p>}
                   <Button onClick={conectar} disabled={agindo} className="gap-2">
                     {agindo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />} Conectar (gerar QR Code)
                   </Button>

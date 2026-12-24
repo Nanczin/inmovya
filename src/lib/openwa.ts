@@ -32,7 +32,7 @@ async function chamar(caminho: string, init: RequestInit = {}, ms = 8000): Promi
   }
 }
 
-export type StatusOpenWA = { ligado: false; motivo: "desligado" | "sem_chave" } | { ligado: true; status: string; numero?: string | null; nome?: string | null };
+export type StatusOpenWA = { ligado: false; motivo: "desligado" | "sem_chave" } | { ligado: true; status: string; numero?: string | null; nome?: string | null; detalhe?: string | null };
 
 /** O OpenWA está ligado neste PC? E a sessão do WhatsApp, em que pé está? */
 export async function statusOpenWA(): Promise<StatusOpenWA> {
@@ -42,7 +42,8 @@ export async function statusOpenWA(): Promise<StatusOpenWA> {
     const s = (Array.isArray(lista) ? lista : []).find((x: any) => x.name === "inmovya");
     if (!s) return { ligado: true, status: "sem_sessao" };
     sessaoId = s.id;
-    return { ligado: true, status: s.status, numero: s.phone, nome: s.pushName };
+    const det = s.lastError || s.error || s.statusReason || s.reason || s.failureReason || s.actionRequired || null;
+    return { ligado: true, status: s.status, numero: s.phone, nome: s.pushName, detalhe: det ? String(typeof det === "object" ? det.message || JSON.stringify(det) : det).slice(0, 200) : null };
   } catch {
     return { ligado: false, motivo: "desligado" };
   }
@@ -62,7 +63,8 @@ async function sessao() {
 /** Liga a sessão para gerar o QR Code. Se o OpenWA travar (erro 500), desliga e liga de novo; se ainda travar, recria a sessão. */
 export async function iniciarSessao(aoAndar?: (t: string) => void) {
   const ok = (e: any) => e?.status === 409 || e?.status === 400; // já estava ligando/ligada
-  const iniciar = async (id: string) => chamar(`/sessions/${id}/start`, { method: "POST" }, 60000).catch((e) => { if (!ok(e)) throw e; });
+  // o start pode demorar (abre o WhatsApp por dentro): se passar de 25 s, segue — o QR aparece pela atualização da tela
+  const iniciar = async (id: string) => chamar(`/sessions/${id}/start`, { method: "POST" }, 25000).catch((e) => { if (!ok(e) && e?.name !== "AbortError") throw e; });
   let id = await sessao();
   try {
     await iniciar(id);
