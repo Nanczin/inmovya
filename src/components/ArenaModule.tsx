@@ -5,7 +5,8 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { DefinirMetasDialog } from "@/components/arena/DefinirMetasDialog";
 import { useLeads } from "@/context/LeadsContext";
-import { Flame, Lock, MessageCircle, Phone, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
+import { Check, Flame, Lock, MessageCircle, Phone, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
+import { toast as toastSonner } from "sonner";
 
 // ARENA SPARTANA — transforma as métricas do dia a dia em jogo: XP, nível, missões do dia, sequência,
 // metas do mês com o ritmo necessário e conquistas. Dados: ligações (Oferta Ativa) e os registros do dia
@@ -493,6 +494,19 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
       window.clearInterval(t);
     };
   }, []);
+  // "Feito": conclui a tarefa e ela sai da lista de hoje (dá para desfazer pelo aviso)
+  const concluirTarefa = async (t: any) => {
+    setAgenda((l) => l.filter((x) => x.id !== t.id));
+    const { error } = await supabase.from("tasks").update({ status: "completed" }).eq("id", t.id);
+    if (error) {
+      setAgenda((l) => [...l, t].sort((a, b) => String(a.due_date).localeCompare(String(b.due_date))));
+      return toastSonner.error("Não consegui concluir: " + error.message);
+    }
+    window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));
+    toastSonner.success(`Feito: ${t.title}`, {
+      action: { label: "Desfazer", onClick: async () => { await supabase.from("tasks").update({ status: "pending" }).eq("id", t.id); setAgenda((l) => [...l, t].sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)))); } },
+    });
+  };
   const inicioDoDia = new Date();
   inicioDoDia.setHours(0, 0, 0, 0);
 
@@ -784,12 +798,16 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
               const d = new Date(t.due_date);
               const atrasado = d < inicioDoDia;
               return (
-                <li key={t.id}>
-                  <button type="button" className="w-full text-left rounded-xl border px-3 py-2 hover:bg-muted" onClick={() => onIr?.("agenda", { id: t.id })}>
+                <li key={t.id} className="flex items-stretch rounded-xl border hover:bg-muted/60 transition">
+                  <button type="button" className="flex-1 min-w-0 text-left px-3 py-2" onClick={() => onIr?.("agenda", { id: t.id })}>
                     <span className={`block text-xs font-semibold ${atrasado ? "text-destructive" : "text-muted-foreground"}`}>
                       {atrasado ? `Atrasado · ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : `Hoje · ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
                     </span>
                     <span className="block text-sm font-medium truncate">{t.title}</span>
+                  </button>
+                  <button type="button" title="Marcar como feito" aria-label="Marcar como feito" onClick={() => concluirTarefa(t)}
+                    className="shrink-0 m-1.5 flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300">
+                    <Check className="w-3.5 h-3.5" /> Feito
                   </button>
                 </li>
               );

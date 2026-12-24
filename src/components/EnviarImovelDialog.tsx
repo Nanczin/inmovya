@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Check, Download, Eye, Loader2, Maximize2, SendHorizonal, Star } from "lucide-react";
+import { Check, Download, ExternalLink, Eye, Loader2, Maximize2, SendHorizonal, Star } from "lucide-react";
 import { FotoLead } from "@/components/FotoLead";
 import { brl0 } from "@/lib/fluxoObra";
 import { abrirPdf, lerAnuncio, opcoesPadrao, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
@@ -180,7 +180,8 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
 
             {/* especificações */}
             <div className="rounded-xl border p-3 space-y-2">
-              <p className="text-xs font-semibold">Especificações do imóvel {a.bairro ? `· ${a.bairro}` : ""}</p>
+              <div className="flex items-center gap-2"><p className="text-xs font-semibold">Especificações do imóvel {a.bairro ? `· ${a.bairro}` : ""}</p>
+                <a href={link} target="_blank" rel="noreferrer" title="Só para você (não mande ao cliente)" className="ml-auto inline-flex items-center gap-1 text-[11px] underline text-muted-foreground"><ExternalLink className="w-3 h-3" /> Ver no {a.fonte || "anúncio"}</a></div>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" key={`${a.titulo}-${a.preco}`}>
                 <Campo r="Valor" v={a.preco} on={(n) => mudarA({ preco: n })} suf="R$" />
                 <Campo r="Área" v={a.area} on={(n) => mudarA({ area: n })} suf="m²" />

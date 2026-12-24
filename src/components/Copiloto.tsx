@@ -462,7 +462,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                                       {im.foto && <img src={im.foto} alt="" loading="lazy" className="absolute inset-0 w-full h-full object-cover" />}
                                       <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/10 to-transparent" />
                                       <span className="absolute top-2 left-2 grid place-items-center w-6 h-6 rounded-full bg-white/90 text-[#013459] text-[11px] font-bold shadow">{n + 1}</span>
-                                      <a href={im.link} target="_blank" rel="noreferrer" title="Ver anúncio (só para você — não mande ao cliente)" className="absolute top-2 right-2 grid place-items-center w-7 h-7 rounded-full bg-black/45 text-white hover:bg-black/65"><ExternalLink className="w-3.5 h-3.5" /></a>
+                                      
                                       <div className="absolute bottom-2 left-2 right-2 flex items-end justify-between gap-2 text-white">
                                         <span className="text-[15px] font-bold leading-none drop-shadow">{brl0(im.preco)}</span>
                                         {im.rentabilidade ? <span className="shrink-0 rounded-full bg-emerald-500/90 px-2 py-0.5 text-[10px] font-semibold">{(im.rentabilidade * 100).toFixed(2).replace(".", ",")}% a.m.</span> : null}
@@ -477,7 +477,8 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                                         {im.vizinho && <span className="rounded-md px-1.5 py-0.5 bg-violet-500/15 text-violet-700 dark:text-violet-300">vizinho</span>}
                                       </div>
                                       {im.condominio_iptu ? <span className="text-muted-foreground">Cond. + IPTU {brl0(im.condominio_iptu)}/mês</span> : null}
-                                      <Button size="sm" title="Criar e enviar a apresentação (PDF + especificações) pelo WhatsApp" className="mt-auto h-8 w-full gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs" onClick={() => setEnviarImovel({ link: im.link, lead: u.lead_id ? { id: u.lead_id, nome: u.nome, telefone: u.telefone } : null })}><SendHorizonal className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">Enviar apresentação</span></Button>
+                                      <a href={im.link} target="_blank" rel="noreferrer" title="Abre o anúncio original (só para você — não mande ao cliente)" className="mt-auto flex h-7 items-center justify-center gap-1 rounded-lg border text-[11px] font-medium hover:bg-muted"><ExternalLink className="w-3 h-3" /> Ver no {im.fonte || "anúncio"}</a>
+                                      <Button size="sm" title="Criar e enviar a apresentação (PDF + especificações) pelo WhatsApp" className="h-8 w-full gap-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs" onClick={() => setEnviarImovel({ link: im.link, lead: u.lead_id ? { id: u.lead_id, nome: u.nome, telefone: u.telefone } : null })}><SendHorizonal className="w-3.5 h-3.5 shrink-0" /> <span className="truncate">Enviar apresentação</span></Button>
                                     </div>
                                   </div>
                                 ))}

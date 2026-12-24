@@ -480,7 +480,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
                   {im.porque ? <span className="block text-muted-foreground">{im.porque}</span> : null}
                   {im.rentabilidade ? <span className="block text-emerald-700 dark:text-emerald-300">≈ {(im.rentabilidade * 100).toFixed(2).replace(".", ",")}% a.m. de aluguel</span> : null}
                   <div className="flex gap-2 pt-1">
-                    <a href={im.link} target="_blank" rel="noreferrer" className="inline-flex items-center gap-0.5 underline"><ExternalLink className="w-3 h-3" /> anúncio</a>
+                    <a href={im.link} target="_blank" rel="noreferrer" title="Só para você (não mande ao cliente)" className="inline-flex items-center gap-0.5 underline"><ExternalLink className="w-3 h-3" /> ver no {im.fonte || "anúncio"}</a>
                     <button type="button" className="inline-flex items-center gap-0.5 underline font-semibold text-emerald-700 dark:text-emerald-300" onClick={() => setEnviarLink(im.link)}><Presentation className="w-3 h-3" /> criar e enviar apresentação</button>
                   </div>
                 </div>
