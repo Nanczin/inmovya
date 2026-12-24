@@ -108,7 +108,7 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
       }
       const falta = esperaParaEnviar();
       if (falta > 0) {
-        setEtapa(`Aguardando o intervalo de 2 minutos entre envios (${Math.ceil(falta / 1000)} s)…`);
+        setEtapa(`Aguardando o tempo entre envios (${Math.ceil(falta / 1000)} s)…`);
         await new Promise((ok) => setTimeout(ok, falta + 500));
       }
       const b = await garantirPdf();

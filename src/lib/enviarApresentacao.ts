@@ -138,7 +138,7 @@ export async function enviarApresentacaoWhatsApp(a: Anuncio, o: Opcoes, lead: { 
   }
   const falta = esperaParaEnviar();
   if (falta > 0) {
-    aoAndar?.(`Aguardando o intervalo de 2 minutos entre envios (${Math.ceil(falta / 1000)} s)…`);
+    aoAndar?.(`Aguardando o tempo entre envios (${Math.ceil(falta / 1000)} s)…`);
     await new Promise((ok) => setTimeout(ok, falta + 500));
   }
   aoAndar?.("Guardando o PDF…");

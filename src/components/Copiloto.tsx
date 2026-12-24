@@ -168,7 +168,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
       const falta = esperaParaEnviar();
       if (falta > 0) {
         setRodandoAcao("enviar");
-        log(`Aguardando ${Math.ceil(falta / 1000)} s para enviar para ${u.nome} (mínimo de 2 min entre envios)…`);
+        log(`Aguardando ${Math.ceil(falta / 1000)} s para enviar para ${u.nome} (tempo entre envios)…`);
         await new Promise((ok) => setTimeout(ok, falta + 500));
       }
       try {

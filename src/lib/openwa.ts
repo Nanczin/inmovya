@@ -244,12 +244,21 @@ export async function midiaDaMensagem(chat: string, msgId: string, posicaoDoFim 
 }
 
 // ---------- envio (só quando o próprio Estevão aperta "Enviar") ----------
-export const INTERVALO_ENVIO_MS = 2 * 60 * 1000; // regra dele: no mínimo 2 minutos entre envios (evita bloqueio)
+export const INTERVALO_ENVIO_MS = 2 * 60 * 1000; // padrão: 2 minutos entre envios (evita bloqueio)
+// tempo entre envios avulsos (Copiloto, apresentação, conversas): ele escolhe em Configurações → Conectar WhatsApp
+const CHAVE_INTERVALO = "inmovya.openwa.intervaloMin";
+export const INTERVALO_MINIMO_MIN = 2;
+export function getIntervaloEnvioMin(): number {
+  try { const v = Number(localStorage.getItem(CHAVE_INTERVALO)); return v >= INTERVALO_MINIMO_MIN ? v : INTERVALO_MINIMO_MIN; } catch { return INTERVALO_MINIMO_MIN; }
+}
+export function setIntervaloEnvioMin(min: number) {
+  try { localStorage.setItem(CHAVE_INTERVALO, String(Math.max(INTERVALO_MINIMO_MIN, Number(min) || INTERVALO_MINIMO_MIN))); } catch { /* ok */ }
+}
 const CHAVE_ULTIMO_ENVIO = "inmovya.openwa.ultimoEnvio";
 export function esperaParaEnviar(): number {
   try {
     const ult = Number(localStorage.getItem(CHAVE_ULTIMO_ENVIO) || 0);
-    return Math.max(0, ult + INTERVALO_ENVIO_MS - Date.now());
+    return Math.max(0, ult + getIntervaloEnvioMin() * 60000 - Date.now());
   } catch {
     return 0;
   }
@@ -260,7 +269,7 @@ export async function enviarTexto(destino: string, texto: string): Promise<{ id?
   const t = texto.trim();
   if (!t) throw new Error("Escreva a mensagem.");
   const falta = esperaParaEnviar();
-  if (falta > 0) throw new Error(`Espere ${Math.ceil(falta / 1000)} s: são no mínimo 2 minutos entre um envio e outro.`);
+  if (falta > 0) throw new Error(`Espere ${Math.ceil(falta / 1000)} s: é o tempo mínimo entre um envio e outro (Configurações → Conectar WhatsApp).`);
   const chat = /@/.test(destino) ? destino : chatDoTelefone(destino);
   if (!chat) throw new Error("Esse lead não tem telefone.");
   const st = await statusOpenWA();
@@ -299,7 +308,7 @@ async function chatCerto(id: string, chat: string): Promise<string> {
 const blobParaBase64 = (b: Blob) => new Promise<string>((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => erro(r.error); r.readAsDataURL(b); });
 export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "arquivo"; url: string; legenda?: string; nomeArquivo?: string; blob?: Blob | null }): Promise<{ id?: string }> {
   const falta = esperaParaEnviar();
-  if (falta > 0) throw new Error(`Espere ${Math.ceil(falta / 1000)} s: são no mínimo 2 minutos entre um envio e outro.`);
+  if (falta > 0) throw new Error(`Espere ${Math.ceil(falta / 1000)} s: é o tempo mínimo entre um envio e outro (Configurações → Conectar WhatsApp).`);
   const chat = /@/.test(destino) ? destino : chatDoTelefone(destino);
   if (!chat) throw new Error("Esse lead não tem telefone.");
   const st = await statusOpenWA();

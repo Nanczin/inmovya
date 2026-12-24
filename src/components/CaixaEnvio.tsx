@@ -60,7 +60,7 @@ export function CaixaEnvio({ destino, nome, leadId, inicial = "", onEnviado }: {
         </Button>
       </div>
       <p className="text-[10px] text-muted-foreground">
-        Envia pelo seu WhatsApp (OpenWA ligado neste PC). Ctrl + Enter envia.{espera > 0 ? " Aguarde: mínimo de 2 minutos entre envios para não bloquear o número." : ""}
+        Envia pelo seu WhatsApp (OpenWA ligado neste PC). Ctrl + Enter envia.{espera > 0 ? " Aguarde o tempo entre envios (para não bloquear o número)." : ""}
       </p>
     </div>
   );
