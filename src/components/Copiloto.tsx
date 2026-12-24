@@ -45,7 +45,8 @@ const lerConversa = (): Msg[] => {
 function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
   // a IA às vezes põe o lead em negrito ou em `código`: tira isso para virar botão
   const limpo = t.replace(/\*\*\s*(\[\[lead:[^\]]+\]\])\s*\*\*/g, "$1").replace(/`(\[\[lead:[^\]]+\]\])`/g, "$1");
-  const linhas = limpo.split("\n");
+  // o modelo às vezes solta linhas só com "..." — some com elas
+  const linhas = limpo.split("\n").filter((l, i, arr) => !/^[\s.…]+$/.test(l) || (!l.trim() && i > 0 && !/^[\s.…]*$/.test(arr[i - 1])));
   const inline = (s: string, k: string): React.ReactNode[] => {
     const partes = s.split(/(\[\[lead:[^\]|]+\|[^\]]+\]\]|\*\*[^*]+\*\*)/g);
     return partes.map((p, i) => {
