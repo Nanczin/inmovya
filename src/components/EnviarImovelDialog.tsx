@@ -115,7 +115,7 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
       setEtapa("Guardando o PDF…");
       const g = await guardarPdf(b, a, lead.nome || "");
       setEtapa("Enviando pelo WhatsApp…");
-      await enviarMidiaPorUrl(lead.telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto });
+      await enviarMidiaPorUrl(lead.telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto, blob: b });
       await registrar("enviada pelo WhatsApp");
       toast.success(`Apresentação enviada para ${lead.nome || "o lead"}.`);
       window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));

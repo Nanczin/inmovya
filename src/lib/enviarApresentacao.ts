@@ -144,6 +144,6 @@ export async function enviarApresentacaoWhatsApp(a: Anuncio, o: Opcoes, lead: { 
   aoAndar?.("Guardando o PDF…");
   const g = await guardarPdf(pdf, a, lead.nome || "");
   aoAndar?.("Enviando pelo WhatsApp…");
-  await enviarMidiaPorUrl(lead.telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto });
+  await enviarMidiaPorUrl(lead.telefone, { tipo: "arquivo", url: g.url, nomeArquivo: g.nome, legenda: texto, blob: pdf });
   return "enviado";
 }

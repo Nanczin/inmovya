@@ -277,7 +277,8 @@ export async function enviarTexto(destino: string, texto: string): Promise<{ id?
 }
 
 /** Envia foto (url pública) ou arquivo (PDF etc., url pública) pelo OpenWA, com legenda. Mesma trava de 2 minutos. */
-export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "arquivo"; url: string; legenda?: string; nomeArquivo?: string }): Promise<{ id?: string }> {
+const blobParaBase64 = (b: Blob) => new Promise<string>((ok, erro) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(",")[1] || ""); r.onerror = () => erro(r.error); r.readAsDataURL(b); });
+export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "arquivo"; url: string; legenda?: string; nomeArquivo?: string; blob?: Blob | null }): Promise<{ id?: string }> {
   const falta = esperaParaEnviar();
   if (falta > 0) throw new Error(`Espere ${Math.ceil(falta / 1000)} s: são no mínimo 2 minutos entre um envio e outro.`);
   const chat = /@/.test(destino) ? destino : chatDoTelefone(destino);
@@ -286,8 +287,19 @@ export async function enviarMidiaPorUrl(destino: string, m: { tipo: "imagem" | "
   if (!st.ligado) throw new Error("O OpenWA não está ligado neste computador.");
   if (st.status !== "ready") throw new Error("O WhatsApp do OpenWA não está conectado (Configurações → Conectar WhatsApp).");
   const id = await sessao();
-  const corpo = m.tipo === "imagem" ? { chatId: chat, url: m.url, caption: m.legenda || undefined } : { chatId: chat, url: m.url, mimetype: "application/pdf", filename: m.nomeArquivo || "arquivo.pdf", caption: m.legenda || undefined };
-  const r = await chamar(`/sessions/${id}/messages/${m.tipo === "imagem" ? "send-image" : "send-document"}`, { method: "POST", body: JSON.stringify(corpo), headers: { "Idempotency-Key": crypto.randomUUID() } }, 90000);
+  const rota = `/sessions/${id}/messages/${m.tipo === "imagem" ? "send-image" : "send-document"}`;
+  const base = m.tipo === "imagem" ? { chatId: chat, caption: m.legenda || undefined } : { chatId: chat, mimetype: "application/pdf", filename: m.nomeArquivo || "arquivo.pdf", caption: m.legenda || undefined };
+  let r: any;
+  // 1º: o arquivo vai junto (base64) — o OpenWA não precisa baixar nada; se ele recusar, tenta pelo link
+  if (m.blob) {
+    try {
+      r = await chamar(rota, { method: "POST", body: JSON.stringify({ ...base, base64: await blobParaBase64(m.blob), mimetype: m.blob.type || (base as any).mimetype || "application/pdf" }), headers: { "Idempotency-Key": crypto.randomUUID() } }, 120000);
+    } catch (e: any) {
+      console.warn("OpenWA base64 falhou, tentando pelo link:", e?.message);
+      if (!m.url) throw e;
+    }
+  }
+  if (!r) r = await chamar(rota, { method: "POST", body: JSON.stringify({ ...base, url: m.url }), headers: { "Idempotency-Key": crypto.randomUUID() } }, 120000);
   try { localStorage.setItem(CHAVE_ULTIMO_ENVIO, String(Date.now())); } catch { /* ok */ }
   return { id: r?.id || r?.messageId };
 }
