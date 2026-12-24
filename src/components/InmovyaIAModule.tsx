@@ -245,19 +245,40 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
           ) : (
             <div id="carrossel-ia" className="space-y-3 scroll-mt-4">
               {/* fila de fotos: toque numa para pular direto para o lead */}
-              <div className="flex items-center gap-2">
-                <Button size="icon" variant="outline" className="h-9 w-9 shrink-0 rounded-full" onClick={() => ir(-1)} aria-label="Lead anterior"><ChevronLeft className="w-5 h-5" /></Button>
-                <div ref={fila} className="relative flex-1 min-w-0 flex gap-1.5 overflow-x-auto py-1 px-0.5 [scrollbar-width:thin]">
-                  {visiveis.map((it, i) => (
-                    <button key={it.lead_id} type="button" title={it.nome} onClick={() => setIdx(i)} data-ia-i={i}
-                      className={`shrink-0 rounded-full transition ${it === atual ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-background scale-110" : "opacity-60 hover:opacity-100"}`}>
-                      <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={34} />
-                    </button>
-                  ))}
+              <div className="rounded-2xl border bg-gradient-to-b from-muted/60 to-muted/20 p-2 shadow-sm">
+                <div className="flex items-center gap-1.5">
+                  <button type="button" onClick={() => ir(-1)} aria-label="Lead anterior" className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-background/80 border shadow-sm hover:bg-amber-500 hover:text-white hover:border-amber-500 transition"><ChevronLeft className="w-5 h-5" /></button>
+                  <div ref={fila} className="relative flex-1 min-w-0 flex gap-1 overflow-x-auto px-1 pt-1.5 pb-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden [mask-image:linear-gradient(to_right,transparent,black_18px,black_calc(100%-18px),transparent)]">
+                    {visiveis.map((it, i) => {
+                      const ativo = it === atual;
+                      const quente = it.temperatura === "quente" || (it.prioridade || 0) >= 4;
+                      return (
+                        <button key={it.lead_id} type="button" title={it.nome} onClick={() => setIdx(i)} data-ia-i={i}
+                          className={`shrink-0 w-[58px] flex flex-col items-center gap-1 rounded-xl py-1 transition ${ativo ? "bg-background shadow-sm" : "opacity-70 hover:opacity-100 hover:bg-background/50"}`}>
+                          <span className={`relative rounded-full transition ${ativo ? "ring-2 ring-amber-500 ring-offset-2 ring-offset-background" : ""}`}>
+                            <FotoLead leadId={it.lead_id} nome={it.nome} tamanho={ativo ? 40 : 36} />
+                            {quente && <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-orange-500 border-2 border-background" />}
+                            {it.mudou_etapa && <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-500 border-2 border-background" />}
+                          </span>
+                          <span className={`text-[10px] leading-tight max-w-full truncate px-0.5 ${ativo ? "font-semibold text-foreground" : "text-muted-foreground"}`}>{String(it.nome || "").split(" ")[0]}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <button type="button" onClick={() => ir(1)} aria-label="Próximo lead" className="h-10 w-10 shrink-0 grid place-items-center rounded-full bg-background/80 border shadow-sm hover:bg-amber-500 hover:text-white hover:border-amber-500 transition"><ChevronRight className="w-5 h-5" /></button>
                 </div>
-                <Button size="icon" variant="outline" className="h-9 w-9 shrink-0 rounded-full" onClick={() => ir(1)} aria-label="Próximo lead"><ChevronRight className="w-5 h-5" /></Button>
+                <div className="flex items-center gap-2 px-2 pt-1.5">
+                  <span className="text-xs font-semibold tabular-nums">{Math.min(idx, visiveis.length - 1) + 1}<span className="text-muted-foreground font-normal"> / {visiveis.length}</span></span>
+                  <div className="flex-1 h-1 rounded-full bg-muted overflow-hidden">
+                    <div className="h-full rounded-full bg-gradient-to-r from-amber-400 to-amber-600 transition-all duration-300" style={{ width: `${((Math.min(idx, visiveis.length - 1) + 1) / visiveis.length) * 100}%` }} />
+                  </div>
+                  <span className="hidden sm:flex items-center gap-2 text-[10px] text-muted-foreground">
+                    <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500" />quente</span>
+                    <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />IA mudou</span>
+                    <span>· ← → ou arraste</span>
+                  </span>
+                </div>
               </div>
-              <div className="text-center text-xs text-muted-foreground">{Math.min(idx, visiveis.length - 1) + 1} de {visiveis.length} · use as setas, o teclado (← →) ou arraste para o lado</div>
               {atual && (
                 <div className="rounded-2xl border bg-card shadow-sm max-w-[680px] mx-auto touch-pan-y"
                   onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}

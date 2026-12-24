@@ -20,6 +20,7 @@ export const ORIGENS: Record<string, { nome: string; icone: string; auto: boolea
   "fila-celular": { nome: "Fila do celular", icone: "📱", auto: false },
   projeto: { nome: "Etiquetas de projeto", icone: "🏢", auto: true },
   ia: { nome: "Inmovya IA", icone: "🧠", auto: true },
+  copiloto: { nome: "Copiloto (a seu pedido)", icone: "🧭", auto: false },
   openwa: { nome: "OpenWA (WhatsApp no PC)", icone: "📲", auto: true },
   "regra-banco": { nome: "Regra automática (Entrada automática etc.)", icone: "⚙️", auto: true },
   servidor: { nome: "Servidor (leads que chegam sozinhos)", icone: "☁️", auto: true },

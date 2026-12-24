@@ -1,6 +1,7 @@
 // Copiloto Inmovya: a Inmovya IA numa conversa que abre em qualquer tela (botão no topo, aba no canto
 // direito ou Alt+C). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
-// esteiras, histórico e as análises das conversas, e procura imóveis. Nunca envia mensagem nem muda dados.
+// esteiras, histórico e as análises das conversas, procura imóveis e EXECUTA o que você pedir (etapa,
+// tarefa, nota, tags, observações). Mensagens ele só deixa prontas: quem envia é você.
 import { FotoLead } from "@/components/FotoLead";
 import { CopilotoTreino } from "@/components/CopilotoTreino";
 import React, { Fragment, useEffect, useRef, useState } from "react";
@@ -8,11 +9,15 @@ import { supabase } from "@/integrations/supabase/client";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Brain, Loader2, Maximize2, Minimize2, Send, Trash2 } from "lucide-react";
+import { Brain, CheckCircle2, ExternalLink, Loader2, Maximize2, Minimize2, Send, SendHorizonal, Trash2 } from "lucide-react";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
 
-type Msg = { role: "user" | "assistant"; content: string; erro?: boolean };
+type AcaoUI = { tipo: "mensagem" | "tela"; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; rotulo?: string | null };
+type Msg = { role: "user" | "assistant"; content: string; erro?: boolean; feitas?: string[]; ui?: AcaoUI[] };
+const TELAS: Record<string, [string, string]> = { hoje: ["arena", "Hoje"], agenda: ["agenda", "Agenda"], conversas: ["conversas", "Conversas"], leads: ["leads", "Leads"], negocios: ["negocios", "Negócios"], esteiras: ["esteiras", "Esteiras"], oferta_ativa: ["ligacoes", "Oferta Ativa"], relatorios: ["relatorios", "Relatórios"], fluxo: ["fluxo", "Calculadora de fluxo"], apresentacao: ["apresentacao", "Apresentação de imóvel"], historico: ["historico", "Histórico de ações"], configuracoes: ["settings", "Configurações"] };
 const CHAVE = "inmovya.copiloto.conversa";
 export const abrirCopiloto = (pergunta?: string) => window.dispatchEvent(new CustomEvent("inmovya:copiloto", { detail: { pergunta } }));
 
@@ -24,6 +29,8 @@ const SUGESTOES = [
   "O que tenho na agenda nos próximos dias?",
   "Como foram as ligações da Oferta Ativa hoje?",
   "Quantos leads tenho em cada etapa e em cada esteira?",
+  "Crie uma tarefa para amanhã às 10h: retornar os leads quentes",
+  "Prepare uma mensagem para o lead mais quente de hoje",
 ];
 
 const lerConversa = (): Msg[] => {
@@ -91,6 +98,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   const [texto, setTexto] = useState("");
   const [pensando, setPensando] = useState(false);
   const [temChave, setTemChave] = useState<boolean | null>(null);
+  const [revisar, setRevisar] = useState<AcaoUI | null>(null);
   const fim = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -151,7 +159,10 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
         }
         break;
       }
-      if (r?.ok) setMsgs((m) => [...m, { role: "assistant", content: r.resposta }]);
+      if (r?.ok) {
+        setMsgs((m) => [...m, { role: "assistant", content: r.resposta, feitas: r.feitas || [], ui: r.ui || [] }]);
+        if (r.feitas?.length) window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));
+      }
       else throw new Error(r?.limite ? "O limite grátis do Groq encheu agora. Espere um minuto e pergunte de novo." : r?.erro || "Não consegui responder.");
     } catch (e: any) {
       setMsgs((m) => [...m, { role: "assistant", content: e?.message || "Não consegui responder.", erro: true }]);
@@ -193,7 +204,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                 {cheia ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {cheia ? "Painel" : "Tela cheia"}
               </button>
             </SheetTitle>
-            <SheetDescription className="text-xs">Pergunte sobre seus leads, agenda, metas, ligações e imóveis. Ele só consulta: não envia mensagens nem muda nada.</SheetDescription>
+            <SheetDescription className="text-xs">Pergunte ou peça: ele consulta seus dados e faz tarefas no Inmovya (etapa, agenda, notas, tags). Mensagens ele só prepara — quem envia é você.</SheetDescription>
             <div className="flex gap-1">
               {(["conversa", "treinar", "leads"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setAba(k)} className={`px-3 py-1 rounded-full text-xs border ${aba === k ? "bg-[#013459] text-white border-[#013459]" : ""}`}>
@@ -234,6 +245,30 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                   <div key={i} className={m.role === "user" ? "flex justify-end" : "flex"}>
                     <div className={`max-w-[88%] rounded-2xl px-3 py-2 ${m.role === "user" ? "bg-[#013459] text-white rounded-br-sm" : m.erro ? "bg-red-500/10 text-red-700 dark:text-red-300 rounded-bl-sm" : "bg-muted rounded-bl-sm"}`}>
                       {m.role === "assistant" && !m.erro ? <Texto t={m.content} onLead={abrirLead} /> : <p className="whitespace-pre-wrap">{m.content}</p>}
+                      {!!m.feitas?.length && (
+                        <div className="mt-2 space-y-1">
+                          {m.feitas.map((f, k) => (
+                            <div key={k} className="flex items-start gap-1.5 rounded-lg bg-emerald-500/10 text-emerald-800 dark:text-emerald-200 px-2 py-1 text-xs"><CheckCircle2 className="w-3.5 h-3.5 mt-0.5 shrink-0" /> {f}</div>
+                          ))}
+                        </div>
+                      )}
+                      {!!m.ui?.length && (
+                        <div className="mt-2 space-y-1.5">
+                          {m.ui.map((u, k) =>
+                            u.tipo === "mensagem" ? (
+                              <div key={k} className="rounded-xl border bg-background p-2 space-y-1.5">
+                                <div className="flex items-center gap-2 text-xs font-semibold">{u.lead_id && <FotoLead leadId={u.lead_id} nome={u.nome} tamanho={24} />} Mensagem para {u.nome}</div>
+                                <p className="text-xs whitespace-pre-wrap text-muted-foreground line-clamp-4">{u.texto}</p>
+                                <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setRevisar(u)} disabled={!u.telefone}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar</Button>
+                              </div>
+                            ) : TELAS[u.tela || ""] ? (
+                              <Button key={k} size="sm" variant="outline" className="h-7 gap-1" onClick={() => { setAberto(false); onIr?.(TELAS[u.tela!][0], u.lead_id ? { id: u.lead_id } : undefined); }}>
+                                <ExternalLink className="w-3.5 h-3.5" /> {u.rotulo || `Abrir ${TELAS[u.tela!][1]}`}
+                              </Button>
+                            ) : null,
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
                 ))}
@@ -253,7 +288,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                         enviar();
                       }
                     }}
-                    placeholder={temChave === false ? "Ligue a Inmovya IA para conversar" : "Pergunte ao copiloto… (Enter envia)"}
+                    placeholder={temChave === false ? "Ligue a Inmovya IA para conversar" : "Pergunte ou peça uma tarefa… (Enter envia)"}
                     rows={2}
                     disabled={temChave === false}
                     className="resize-none text-sm"
@@ -272,6 +307,14 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
           )}
         </SheetContent>
       </Sheet>
+      <Dialog open={!!revisar} onOpenChange={(v) => !v && setRevisar(null)}>
+        <DialogContent className="w-[96vw] max-w-[620px] max-h-[92vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">{revisar?.lead_id && <FotoLead leadId={revisar.lead_id} nome={revisar.nome} tamanho={32} />} Conversa com {revisar?.nome}</DialogTitle>
+          </DialogHeader>
+          {revisar?.lead_id && <ConversaWhatsApp leadId={revisar.lead_id} telefone={revisar.telefone} nome={revisar.nome} autoLer alto textoInicial={revisar.texto || ""} />}
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

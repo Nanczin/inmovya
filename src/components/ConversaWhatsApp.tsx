@@ -7,6 +7,8 @@ import { conversaDoWhatsApp, conversaGuardada, statusOpenWA, type MsgConversa } 
 import { fotoPeloOpenWA } from "@/lib/fotosLeads";
 import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 import { CaixaEnvio } from "@/components/CaixaEnvio";
+import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
+import { toast } from "sonner";
 
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
@@ -130,6 +132,16 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
       {msgs && fonte === "whatsapp" && telefone && (
         <div className="mt-2">
           <CaixaEnvio destino={telefone} nome={nome} leadId={leadId} inicial={textoInicial} onEnviado={(m) => setMsgs((a) => [...(a || []), m])} />
+        </div>
+      )}
+      {msgs && fonte !== "whatsapp" && textoInicial && (
+        <div className="mt-2 rounded-xl border p-2 space-y-1.5">
+          <p className="text-xs font-semibold">Mensagem preparada (o OpenWA está desligado: copie ou abra no WhatsApp Web)</p>
+          <p className="text-sm whitespace-pre-wrap">{textoInicial}</p>
+          <div className="flex gap-2">
+            <Button size="sm" variant="outline" className="h-7" onClick={() => navigator.clipboard.writeText(textoInicial)}>Copiar</Button>
+            {telefone && <Button size="sm" variant="outline" className="h-7" onClick={() => abrirWhatsAppComAviso((x) => (x.variant ? toast.error(x.title, { description: x.description }) : toast(x.title, { description: x.description })), telefone, textoInicial)}>Pôr no WhatsApp Web (não envia)</Button>}
+          </div>
         </div>
       )}
       {!msgs && <p className="text-xs text-muted-foreground">Clique em “Ler conversa” para ver as mensagens com {nome?.split(" ")[0] || "o lead"} aqui, sem abrir o WhatsApp.</p>}

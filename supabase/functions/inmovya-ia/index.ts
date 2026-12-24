@@ -409,9 +409,33 @@ const FERRAMENTAS = [
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
   { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
   { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis prontos à venda no QuintoAndar com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" } } } } },
+  // ---- ações: o Copiloto também FAZ coisas no Inmovya (fica tudo no Histórico como "Copiloto") ----
+  { type: "function", function: { name: "mudar_etapa", description: "Muda a etapa de um lead (20%, 50%, 70%, Fechado ou Perdido). A etiqueta do WhatsApp acompanha. Use quando o corretor pedir.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string", description: "se não tiver o id" }, etapa: { type: "string" }, motivo: { type: "string" } }, required: ["etapa"] } } },
+  { type: "function", function: { name: "criar_tarefa", description: "Cria uma tarefa/lembrete na Agenda (com ou sem lead). quando = data e hora ISO no fuso de São Paulo (ex.: 2026-12-26T10:00:00-03:00).", parameters: { type: "object", properties: { titulo: { type: "string" }, quando: { type: "string" }, descricao: { type: "string" }, lead_id: { type: "string" }, nome: { type: "string" } }, required: ["titulo", "quando"] } } },
+  { type: "function", function: { name: "concluir_tarefa", description: "Marca uma tarefa da agenda como feita (use o id que a ferramenta agenda devolve).", parameters: { type: "object", properties: { tarefa_id: { type: "string" } }, required: ["tarefa_id"] } } },
+  { type: "function", function: { name: "adicionar_nota", description: "Escreve uma anotação no histórico do lead.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
+  { type: "function", function: { name: "editar_tags", description: "Adiciona e/ou tira tags de um lead (ex.: disparo, nutrição, nome do projeto).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, adicionar: { type: "array", items: { type: "string" } }, remover: { type: "array", items: { type: "string" } } } } } },
+  { type: "function", function: { name: "atualizar_observacoes", description: "Acrescenta um texto nas observações do lead (com a data).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
+  { type: "function", function: { name: "preparar_mensagem", description: "Deixa pronta uma mensagem de WhatsApp para um lead. NÃO envia: aparece um botão para o corretor revisar e enviar ele mesmo.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
+  { type: "function", function: { name: "abrir_tela", description: "Mostra um botão para abrir uma tela do Inmovya: hoje, agenda, conversas, leads, negocios, esteiras, oferta_ativa, relatorios, fluxo, apresentacao, historico, configuracoes. Com lead_id abre o lead.", parameters: { type: "object", properties: { tela: { type: "string" }, lead_id: { type: "string" }, rotulo: { type: "string" } }, required: ["tela"] } } },
 ];
 
-async function executarFerramenta(sb: any, nome: string, a: any) {
+type Ctx = { uid: string; feitas: string[]; ui: any[] };
+const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido"];
+async function acharLead(sb: any, a: any) {
+  if (a?.lead_id) {
+    const { data } = await sb.from("leads").select("id, nome, telefone, status, tags, observacoes").eq("id", String(a.lead_id)).maybeSingle();
+    if (data) return { lead: data };
+  }
+  const n = String(a?.nome || "").trim();
+  if (!n) return { erro: "Diga qual lead (id ou nome)." };
+  const { data } = await sb.from("leads").select("id, nome, telefone, status, tags, observacoes").ilike("nome", `%${n.replace(/[%,()]/g, " ")}%`).limit(6);
+  if (!data?.length) return { erro: `Nenhum lead com o nome "${n}".` };
+  if (data.length > 1) return { erro: "Mais de um lead com esse nome: pergunte qual é.", opcoes: data.map((l: any) => ({ id: l.id, nome: l.nome, telefone: l.telefone, etapa: l.status })) };
+  return { lead: data[0] };
+}
+
+async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
   const lim = (n: any, d: number, max: number) => Math.min(max, Math.max(1, Number(n) || d));
   switch (nome) {
     case "resumo_negocio": {
@@ -477,12 +501,12 @@ async function executarFerramenta(sb: any, nome: string, a: any) {
     }
     case "agenda": {
       const ate = new Date(Date.now() + lim(a?.dias, 7, 60) * 86400e3).toISOString();
-      const { data } = await sb.from("tasks").select("title, description, due_date, status, lead_id").neq("status", "completed").lte("due_date", ate).order("due_date", { ascending: true }).limit(60);
+      const { data } = await sb.from("tasks").select("id, title, description, due_date, status, lead_id").neq("status", "completed").lte("due_date", ate).order("due_date", { ascending: true }).limit(60);
       const ids = [...new Set((data || []).map((t: any) => t.lead_id).filter(Boolean))];
       const { data: nomes } = ids.length ? await sb.from("leads").select("id, nome").in("id", ids) : { data: [] };
       const nomeDe = new Map((nomes || []).map((l: any) => [l.id, l.nome]));
       const agora = new Date().toISOString();
-      return (data || []).map((t: any) => ({ titulo: t.title, quando: t.due_date, atrasada: !!t.due_date && t.due_date < agora, lead: nomeDe.get(t.lead_id) || null, lead_id: t.lead_id, detalhe: corta(String(t.description || ""), 120) }));
+      return (data || []).map((t: any) => ({ id: t.id, titulo: t.title, quando: t.due_date, atrasada: !!t.due_date && t.due_date < agora, lead: nomeDe.get(t.lead_id) || null, lead_id: t.lead_id, detalhe: corta(String(t.description || ""), 120) }));
     }
     case "ligacoes": {
       const dias = lim(a?.dias, 1, 90);
@@ -520,6 +544,79 @@ async function executarFerramenta(sb: any, nome: string, a: any) {
       const r = await buscarQuintoAndar(perfil, a || {});
       return { ...r, imoveis: r.imoveis.map(({ foto, ...x }: any) => x) };
     }
+    case "mudar_etapa": {
+      const etapa = String(a?.etapa || "").replace("75%", "70%").replace(/^fechad[oa]$/i, "Fechado").replace(/^perdid[oa]$/i, "Perdido");
+      if (!ETAPAS.includes(etapa)) return { erro: `Etapa inválida. Use: ${ETAPAS.join(", ")}.` };
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const antes = r.lead.status || "sem etapa";
+      if (antes === etapa) return { ok: true, aviso: `${r.lead.nome} já está em ${etapa}.` };
+      const { error } = await sb.from("leads").update({ status: etapa }).eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      await sb.from("lead_timeline").insert({ lead_id: r.lead.id, type: "note", title: `Copiloto: ${antes} → ${etapa}`, description: String(a?.motivo || "Pedido no Copiloto"), author: "Copiloto" });
+      if (["20%", "50%", "70%", "Fechado"].includes(etapa) && ctx) await sb.from("lead_ia").upsert({ lead_id: r.lead.id, user_id: ctx.uid, etiqueta_pendente: etapa, etapa, mudou_etapa: false }, { onConflict: "lead_id" });
+      ctx?.feitas.push(`Etapa de ${r.lead.nome}: ${antes} → ${etapa}`);
+      return { ok: true, lead: r.lead.nome, de: antes, para: etapa };
+    }
+    case "criar_tarefa": {
+      let leadId: string | null = null, leadNome = "";
+      if (a?.lead_id || a?.nome) { const r = await acharLead(sb, a); if (!r.lead) return r; leadId = r.lead.id; leadNome = r.lead.nome; }
+      const q = new Date(String(a?.quando || ""));
+      if (isNaN(q.getTime())) return { erro: "Data/hora inválida (use ISO, ex.: 2026-12-26T10:00:00-03:00)." };
+      const titulo = String(a?.titulo || "").trim().slice(0, 140);
+      if (!titulo) return { erro: "Falta o título." };
+      const { data, error } = await sb.from("tasks").insert({ user_id: ctx?.uid, lead_id: leadId, title: titulo, description: String(a?.descricao || "Criada pelo Copiloto."), due_date: q.toISOString(), status: "pending" }).select("id").single();
+      if (error) return { erro: error.message };
+      const quando = q.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+      ctx?.feitas.push(`Tarefa criada: ${titulo}${leadNome ? ` (${leadNome})` : ""} · ${quando}`);
+      return { ok: true, id: data?.id, quando };
+    }
+    case "concluir_tarefa": {
+      const { data, error } = await sb.from("tasks").update({ status: "completed" }).eq("id", String(a?.tarefa_id || "")).select("title").maybeSingle();
+      if (error || !data) return { erro: error?.message || "Tarefa não encontrada." };
+      ctx?.feitas.push(`Tarefa concluída: ${data.title}`);
+      return { ok: true };
+    }
+    case "adicionar_nota": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const { error } = await sb.from("lead_timeline").insert({ lead_id: r.lead.id, type: "note", title: "Anotação do Copiloto", description: String(a?.texto || "").slice(0, 4000), author: "Copiloto" });
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Anotação no histórico de ${r.lead.nome}`);
+      return { ok: true };
+    }
+    case "editar_tags": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const atuais: string[] = r.lead.tags || [];
+      const add = (a?.adicionar || []).map((x: any) => String(x).trim()).filter(Boolean);
+      const rem = new Set((a?.remover || []).map((x: any) => normal(String(x).trim())));
+      const novas = [...new Set([...atuais.filter((t) => !rem.has(normal(t))), ...add])];
+      const { error } = await sb.from("leads").update({ tags: novas }).eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Tags de ${r.lead.nome}: ${novas.join(", ") || "nenhuma"}`);
+      return { ok: true, tags: novas };
+    }
+    case "atualizar_observacoes": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const dia = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo" });
+      const obs = `${r.lead.observacoes ? r.lead.observacoes + "\n" : ""}[${dia}] ${String(a?.texto || "").trim()}`;
+      const { error } = await sb.from("leads").update({ observacoes: obs }).eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Observações de ${r.lead.nome} atualizadas`);
+      return { ok: true };
+    }
+    case "preparar_mensagem": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      ctx?.ui.push({ tipo: "mensagem", lead_id: r.lead.id, nome: r.lead.nome, telefone: r.lead.telefone, texto: String(a?.texto || "") });
+      return { ok: true, aviso: "Mensagem preparada: o corretor revisa e envia pelo botão. Não foi enviada." };
+    }
+    case "abrir_tela": {
+      ctx?.ui.push({ tipo: "tela", tela: String(a?.tela || ""), lead_id: a?.lead_id || null, rotulo: a?.rotulo || null });
+      return { ok: true };
+    }
     case "consultar_conhecimento": {
       const t = await lerTreino(sb);
       return buscarConhecimento(t.conhec, String(a?.busca || ""));
@@ -528,7 +625,7 @@ async function executarFerramenta(sb: any, nome: string, a: any) {
   return { erro: "ferramenta desconhecida" };
 }
 
-async function conversar(sb: any, chave: string, historico: { role: string; content: string }[]) {
+async function conversar(sb: any, chave: string, historico: { role: string; content: string }[], ctx: Ctx) {
   const lista = await modelosDaConta(chave);
   const treino = await lerTreino(sb);
   if (!Array.isArray(lista)) return { erro: lista.erro };
@@ -538,7 +635,9 @@ Agora você é o COPILOTO do Inmovya (o CRM do corretor). Hoje é ${hoje}. Conve
 Para qualquer número ou fato do negócio, CONSULTE as ferramentas — nunca invente números, nomes ou valores. Se a ferramenta não trouxer, diga que não tem a informação.
 Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
-Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente. Você só lê os dados: não muda nada e não envia mensagens; se pedirem uma ação, explique onde fazer no Inmovya.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
+Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente.
+VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, criar tarefa/lembrete, concluir tarefa, anotar, mexer em tags ou observações), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
+Mensagens: você NUNCA envia. Use preparar_mensagem para deixar o texto pronto (espelhando o jeito do lead e terminando com uma pergunta) — o corretor revisa e envia pelo botão. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
   let ultimoErro = "";
@@ -549,7 +648,10 @@ Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na
         const corpo: any = { model: modelo, messages: conversa, temperature: 0.3, max_tokens: 1800, tools: FERRAMENTAS, tool_choice: "auto" };
         if (/gpt-oss/.test(modelo)) corpo.reasoning_effort = "low";
         const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
-        if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+        if (r.status === 429) {
+          if (ctx.feitas.length || ctx.ui.length) break; // já fez algo: responde com o que fez (sem repetir)
+          return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+        }
         const j = await r.json().catch(() => null);
         if (r.ok) anotarUso(modelo, j, r.headers);
         if (!r.ok) { ultimoErro = `${modelo}: ${j?.error?.message || r.status}`; console.error("copiloto:", ultimoErro); break; }
@@ -557,7 +659,7 @@ Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na
         const chamadas = m?.tool_calls || [];
         if (!chamadas.length) {
           const texto = String(m?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
-          if (texto) return { resposta: texto, usadas, modelo };
+          if (texto) return { resposta: texto, usadas, modelo, feitas: ctx.feitas, ui: ctx.ui };
           ultimoErro = `${modelo}: resposta vazia`;
           break;
         }
@@ -568,13 +670,15 @@ Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na
           const nome = String(c.function?.name || "");
           usadas.push(nome);
           let saida: any;
-          try { saida = await executarFerramenta(sb, nome, args); } catch (e) { saida = { erro: (e as Error).message }; }
+          try { saida = await executarFerramenta(sb, nome, args, ctx); } catch (e) { saida = { erro: (e as Error).message }; }
           conversa.push({ role: "tool", tool_call_id: c.id, content: corta(JSON.stringify(saida), 14000) });
         }
       }
     } catch (e) {
       ultimoErro = `${modelo}: ${(e as Error).message}`;
     }
+    // já executou algo: não repete com outro modelo (faria tudo de novo)
+    if (ctx.feitas.length || ctx.ui.length) return { resposta: ctx.feitas.length ? `Pronto, fiz isto:\n${ctx.feitas.map((x) => `- ${x}`).join("\n")}` : "Deixei pronto aqui embaixo.", usadas, modelo, feitas: ctx.feitas, ui: ctx.ui };
   }
   return { erro: `O copiloto não conseguiu responder (${ultimoErro || "sem detalhe"}).` };
 }
@@ -615,9 +719,11 @@ Deno.serve(async (req) => {
     }
 
     if (acao === "conversar") {
-      const r: any = await conversar(sb, chave, Array.isArray(corpo.mensagens) ? corpo.mensagens : []);
-      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera });
-      return responder(r.resposta ? { ok: true, resposta: r.resposta, usadas: r.usadas, modelo: r.modelo } : { ok: false, erro: r.erro });
+      const sbW = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth, "x-inmovya-origem": "copiloto" } } });
+      const ctx: Ctx = { uid: u.user.id, feitas: [], ui: [] };
+      const r: any = await conversar(sbW, chave, Array.isArray(corpo.mensagens) ? corpo.mensagens : [], ctx);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera, feitas: ctx.feitas });
+      return responder(r.resposta ? { ok: true, resposta: r.resposta, usadas: r.usadas, modelo: r.modelo, feitas: r.feitas, ui: r.ui } : { ok: false, erro: r.erro, feitas: ctx.feitas });
     }
 
     if (acao === "resumo_dia") {
