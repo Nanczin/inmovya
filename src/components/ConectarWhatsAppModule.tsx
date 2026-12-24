@@ -41,7 +41,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
   const conectar = async () => {
     setAgindo(true);
     try {
-      await iniciarSessao();
+      await iniciarSessao((t) => toast.info(t));
       toast.success("Gerando o QR Code…");
       setTimeout(atualizar, 2500);
     } catch (e: any) {

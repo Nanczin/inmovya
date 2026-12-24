@@ -1,7 +1,7 @@
 // Fala com o OpenWA que roda no PC do Estevão (http://127.0.0.1:2785). Só funciona no próprio PC,
 // com o OpenWA ligado. A chave da API fica em openwa_config (só ele lê) e nunca sai do computador:
 // as chamadas vão direto do navegador para o PC.
-import { supabase } from "@/integrations/supabase/client";
+import { supabase, SUPABASE_URL } from "@/integrations/supabase/client";
 
 const db = supabase as any;
 const BASE = "http://127.0.0.1:2785/api";
@@ -59,11 +59,46 @@ async function sessao() {
   return sessaoId!;
 }
 
-export async function iniciarSessao() {
-  const id = await sessao();
-  await chamar(`/sessions/${id}/start`, { method: "POST" }).catch((e) => {
-    if (e?.status !== 409 && e?.status !== 400) throw e;
-  });
+/** Liga a sessão para gerar o QR Code. Se o OpenWA travar (erro 500), desliga e liga de novo; se ainda travar, recria a sessão. */
+export async function iniciarSessao(aoAndar?: (t: string) => void) {
+  const ok = (e: any) => e?.status === 409 || e?.status === 400; // já estava ligando/ligada
+  const iniciar = async (id: string) => chamar(`/sessions/${id}/start`, { method: "POST" }, 60000).catch((e) => { if (!ok(e)) throw e; });
+  let id = await sessao();
+  try {
+    await iniciar(id);
+    return;
+  } catch (e: any) {
+    console.warn("OpenWA start falhou, reiniciando a sessão:", e?.message);
+  }
+  aoAndar?.("O WhatsApp do OpenWA travou: reiniciando a sessão…");
+  await chamar(`/sessions/${id}/stop`, { method: "POST" }, 30000).catch(() => null);
+  await new Promise((r) => setTimeout(r, 2500));
+  try {
+    await iniciar(id);
+    return;
+  } catch (e: any) {
+    console.warn("OpenWA start falhou de novo, recriando a sessão:", e?.message);
+  }
+  aoAndar?.("Recriando a sessão do WhatsApp no OpenWA…");
+  // guarda os webhooks (é por eles que as mensagens chegam no Inmovya) para refazer na sessão nova
+  const ganchos: any[] = await chamar(`/sessions/${id}/webhooks`, {}, 15000).then((r) => (Array.isArray(r) ? r : r?.data || [])).catch(() => []);
+  const { data: cfgW } = await db.from("openwa_config").select("segredo").maybeSingle();
+  await chamar(`/sessions/${id}`, { method: "DELETE" }, 30000).catch(() => null);
+  sessaoId = null;
+  await new Promise((r) => setTimeout(r, 2000));
+  const nova = await chamar("/sessions", { method: "POST", body: JSON.stringify({ name: "inmovya" }) }, 30000);
+  sessaoId = nova.id;
+  id = nova.id;
+  for (const g of ganchos) {
+    if (!g?.url) continue;
+    await chamar(`/sessions/${id}/webhooks`, { method: "POST", body: JSON.stringify({ url: g.url, events: g.events || ["*"], ...(cfgW?.segredo ? { secret: cfgW.segredo } : {}), ...(g.headers ? { headers: g.headers } : {}) }) }, 15000).catch((e) => console.warn("webhook não refeito:", e?.message));
+  }
+  if (!ganchos.length) {
+    // sem cópia: refaz o webhook do Inmovya do jeito que a instalação faz
+    const { data: u } = await supabase.auth.getUser();
+    if (u?.user && cfgW?.segredo) await chamar(`/sessions/${id}/webhooks`, { method: "POST", body: JSON.stringify({ url: `${SUPABASE_URL}/functions/v1/openwa-webhook?u=${u.user.id}`, events: ["*"], secret: cfgW.segredo }) }, 15000).catch((e) => console.warn("webhook não refeito:", e?.message));
+  }
+  await iniciar(id);
 }
 
 /** QR Code (imagem data:) para conectar, ou null se ainda não está pronto. */
