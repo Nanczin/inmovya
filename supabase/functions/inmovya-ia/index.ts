@@ -154,6 +154,183 @@ async function buscarQuintoAndar(perfil: any) {
   return { imoveis: lista.slice(0, 8), buscou: lugares.length, filtros: { regioes, ticket_max: max || null, dorms: dorms || null } };
 }
 
+// ---------- Copiloto: conversa com acesso (só leitura) aos dados do negócio ----------
+const hojeSP = () => new Date(new Date().toLocaleString("en-US", { timeZone: "America/Sao_Paulo" }));
+const isoDia = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const inicioDoDiaUTC = (diasAtras = 0) => { const d = hojeSP(); d.setDate(d.getDate() - diasAtras); return new Date(`${isoDia(d)}T00:00:00-03:00`).toISOString(); };
+const inicioDoMesUTC = () => { const d = hojeSP(); return new Date(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-01T00:00:00-03:00`).toISOString(); };
+const contar = (arr: any[], chave: (x: any) => string) => arr.reduce((m: Record<string, number>, x) => { const k = chave(x) || "—"; m[k] = (m[k] || 0) + 1; return m; }, {});
+
+const FERRAMENTAS = [
+  { type: "function", function: { name: "resumo_negocio", description: "Visão geral do negócio agora: leads por etapa, leads novos (hoje/7 dias/mês), leads em esteiras, tarefas pendentes, ligações da Oferta Ativa (hoje e no mês), metas do mês e os leads mais quentes segundo a Inmovya IA.", parameters: { type: "object", properties: {} } } },
+  { type: "function", function: { name: "buscar_leads", description: "Procura leads por nome, telefone, texto das observações, etapa ou tag.", parameters: { type: "object", properties: { texto: { type: "string", description: "nome, parte do telefone ou palavra" }, etapa: { type: "string", description: "20%, 50%, 70%, Fechado, Perdido, Nenhuma, P1…P10" }, tag: { type: "string" }, limite: { type: "integer" } } } } },
+  { type: "function", function: { name: "detalhes_lead", description: "Tudo sobre um lead: dados, etapa, esteira, análise da IA (resumo, perfil, próximo passo, imóveis), histórico recente e tarefas.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
+  { type: "function", function: { name: "agenda", description: "Tarefas e compromissos pendentes da agenda (atrasados e dos próximos dias).", parameters: { type: "object", properties: { dias: { type: "integer", description: "quantos dias para a frente (padrão 7)" } } } } },
+  { type: "function", function: { name: "ligacoes", description: "Ligações da Oferta Ativa num período: total e por resultado (Cliente Interessado, Caixa Postal, Deny List, Número não existe…).", parameters: { type: "object", properties: { dias: { type: "integer", description: "1 = hoje, 7 = últimos 7 dias, 30 = mês" } } } } },
+  { type: "function", function: { name: "metricas_e_metas", description: "Metas do mês (vendas, VGV, visitas, negociações, interações, ligações…) e os números registrados nos Relatórios (nine box) no mês.", parameters: { type: "object", properties: {} } } },
+  { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
+  { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
+  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar por bairro(s), valor máximo e quartos. Devolve preço, área, rentabilidade estimada de aluguel e link (o link é só para o corretor).", parameters: { type: "object", properties: { regioes: { type: "array", items: { type: "string" } }, ticket_max: { type: "integer" }, dorms: { type: "integer" }, objetivo: { type: "string", description: "investimento ou moradia" } } } } },
+];
+
+async function executarFerramenta(sb: any, nome: string, a: any) {
+  const lim = (n: any, d: number, max: number) => Math.min(max, Math.max(1, Number(n) || d));
+  switch (nome) {
+    case "resumo_negocio": {
+      const [{ data: leads }, { data: tarefas }, { data: lig }, { data: metas }, { data: quentes }, { data: est }] = await Promise.all([
+        sb.from("leads").select("id, status, created_at, esteira_id, tags"),
+        sb.from("tasks").select("title, due_date, status, lead_id").neq("status", "completed").order("due_date", { ascending: true }).limit(200),
+        sb.from("ligacoes").select("resultado, data_ligacao, created_at").gte("created_at", inicioDoMesUTC()).limit(5000),
+        sb.from("arena_metas").select("metas").maybeSingle(),
+        sb.from("lead_ia").select("lead_id, temperatura, prioridade, resumo, proximo_passo, leads(nome, status)").gte("prioridade", 4).order("prioridade", { ascending: false }).limit(8),
+        sb.from("esteiras").select("id, nome"),
+      ]);
+      const L = leads || [];
+      const hoje = inicioDoDiaUTC(0), semana = inicioDoDiaUTC(6), mes = inicioDoMesUTC();
+      const nomeEst = new Map((est || []).map((e: any) => [e.id, e.nome]));
+      const agora = new Date().toISOString();
+      const ligHoje = (lig || []).filter((x: any) => (x.created_at || "") >= hoje);
+      return {
+        total_leads: L.length,
+        por_etapa: contar(L, (x) => x.status),
+        novos: { hoje: L.filter((x: any) => x.created_at >= hoje).length, ultimos_7_dias: L.filter((x: any) => x.created_at >= semana).length, no_mes: L.filter((x: any) => x.created_at >= mes).length },
+        em_esteira: contar(L.filter((x: any) => x.esteira_id), (x) => nomeEst.get(x.esteira_id) || "esteira"),
+        tarefas_pendentes: (tarefas || []).length,
+        tarefas_atrasadas: (tarefas || []).filter((t: any) => t.due_date && t.due_date < agora).length,
+        proximas_tarefas: (tarefas || []).slice(0, 6).map((t: any) => ({ titulo: t.title, quando: t.due_date, lead_id: t.lead_id })),
+        ligacoes_hoje: { total: ligHoje.length, por_resultado: contar(ligHoje, (x) => x.resultado) },
+        ligacoes_mes: { total: (lig || []).length, por_resultado: contar(lig || [], (x) => x.resultado) },
+        metas_do_mes: metas?.metas || null,
+        leads_quentes_ia: (quentes || []).map((q: any) => ({ lead_id: q.lead_id, nome: q.leads?.nome, etapa: q.leads?.status, temperatura: q.temperatura, prioridade: q.prioridade, resumo: q.resumo, proximo_passo: q.proximo_passo })),
+      };
+    }
+    case "buscar_leads": {
+      let q = sb.from("leads").select("id, nome, telefone, status, tags, origem, observacoes, created_at, ultimo_contato").order("updated_at", { ascending: false }).limit(lim(a?.limite, 15, 40));
+      const t = String(a?.texto || "").trim();
+      if (t) {
+        const dig = t.replace(/\D/g, "");
+        q = dig.length >= 4 ? q.ilike("telefone", `%${dig.slice(-8)}%`) : q.or(`nome.ilike.%${t.replace(/[,()]/g, " ")}%,observacoes.ilike.%${t.replace(/[,()]/g, " ")}%`);
+      }
+      if (a?.etapa) q = q.eq("status", String(a.etapa));
+      if (a?.tag) q = q.contains("tags", [String(a.tag)]);
+      const { data, error } = await q;
+      if (error) return { erro: error.message };
+      return (data || []).map((l: any) => ({ ...l, observacoes: corta(String(l.observacoes || ""), 160) }));
+    }
+    case "detalhes_lead": {
+      let id = String(a?.lead_id || "");
+      if (!id && a?.nome) {
+        const { data } = await sb.from("leads").select("id, nome").ilike("nome", `%${String(a.nome).trim()}%`).limit(5);
+        if (!data?.length) return { erro: "nenhum lead com esse nome" };
+        if (data.length > 1) return { varios: data };
+        id = data[0].id;
+      }
+      if (!id) return { erro: "informe o lead" };
+      const [{ data: lead }, { data: ia }, { data: tl }, { data: tk }] = await Promise.all([
+        sb.from("leads").select("*").eq("id", id).maybeSingle(),
+        sb.from("lead_ia").select("*").eq("lead_id", id).maybeSingle(),
+        sb.from("lead_timeline").select("type, title, description, created_at").eq("lead_id", id).order("created_at", { ascending: false }).limit(12),
+        sb.from("tasks").select("title, due_date, status").eq("lead_id", id).order("due_date", { ascending: false }).limit(8),
+      ]);
+      if (!lead) return { erro: "lead não encontrado" };
+      const { journey_map_data, ...resto } = lead as any;
+      if (resto.esteira_id) { const { data: e } = await sb.from("esteiras").select("nome").eq("id", resto.esteira_id).maybeSingle(); resto.esteira_nome = e?.nome || null; }
+      return { lead: resto, analise_ia: ia ? { ...ia, imoveis: (ia.imoveis || []).slice(0, 5) } : null, historico: (tl || []).map((x: any) => ({ ...x, description: corta(String(x.description || ""), 220) })), tarefas: tk || [] };
+    }
+    case "agenda": {
+      const ate = new Date(Date.now() + lim(a?.dias, 7, 60) * 86400e3).toISOString();
+      const { data } = await sb.from("tasks").select("title, description, due_date, status, lead_id").neq("status", "completed").lte("due_date", ate).order("due_date", { ascending: true }).limit(60);
+      const ids = [...new Set((data || []).map((t: any) => t.lead_id).filter(Boolean))];
+      const { data: nomes } = ids.length ? await sb.from("leads").select("id, nome").in("id", ids) : { data: [] };
+      const nomeDe = new Map((nomes || []).map((l: any) => [l.id, l.nome]));
+      const agora = new Date().toISOString();
+      return (data || []).map((t: any) => ({ titulo: t.title, quando: t.due_date, atrasada: !!t.due_date && t.due_date < agora, lead: nomeDe.get(t.lead_id) || null, lead_id: t.lead_id, detalhe: corta(String(t.description || ""), 120) }));
+    }
+    case "ligacoes": {
+      const dias = lim(a?.dias, 1, 90);
+      const { data } = await sb.from("ligacoes").select("resultado, status, created_at, numero_telefone").gte("created_at", inicioDoDiaUTC(dias - 1)).limit(5000);
+      const contam = (data || []).filter((x: any) => x.resultado !== "Número não existe");
+      return { periodo_dias: dias, total: contam.length, por_resultado: contar(data || [], (x) => x.resultado), por_dia: contar(data || [], (x) => String(x.created_at || "").slice(0, 10)) };
+    }
+    case "metricas_e_metas": {
+      const d = hojeSP();
+      const prefixo = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`;
+      const [{ data: metas }, { data: rel }] = await Promise.all([
+        sb.from("arena_metas").select("metas").maybeSingle(),
+        sb.from("powerbi_funnel_metrics").select("period, visitas, documentacao, negociacao, venda, interacao_ajuste, ligacoes, created_at").gte("created_at", inicioDoMesUTC()).limit(200),
+      ]);
+      const linhas = (rel || []).filter((r: any) => String(r.period || "").includes(prefixo) || String(r.created_at || "").startsWith(prefixo));
+      const soma = (k: string) => linhas.reduce((s: number, r: any) => s + (Number(r[k]) || 0), 0);
+      return { metas_do_mes: metas?.metas || null, registrado_no_mes: { visitas: soma("visitas"), documentacoes: soma("documentacao"), negociacoes: soma("negociacao"), vendas: soma("venda"), interacoes: soma("interacao_ajuste"), ligacoes: soma("ligacoes") }, dias_do_mes_passados: d.getDate(), linhas: linhas.slice(0, 40) };
+    }
+    case "esteiras": {
+      const [{ data: est }, { data: passos }, { data: leads }] = await Promise.all([
+        sb.from("esteiras").select("id, nome, etapa"),
+        sb.from("esteira_passos").select("esteira_id"),
+        sb.from("leads").select("esteira_id").not("esteira_id", "is", null),
+      ]);
+      return (est || []).map((e: any) => ({ nome: e.nome, etapa: e.etapa, passos: (passos || []).filter((p: any) => p.esteira_id === e.id).length, leads_agora: (leads || []).filter((l: any) => l.esteira_id === e.id).length }));
+    }
+    case "historico_acoes": {
+      const horas = lim(a?.horas, 24, 24 * 14);
+      const { data } = await sb.from("acoes_historico").select("criado_em, origem, lead_id, lead_nome, resumo").gte("criado_em", new Date(Date.now() - horas * 3600e3).toISOString()).order("id", { ascending: false }).limit(60);
+      return data || [];
+    }
+    case "buscar_imoveis":
+      return await buscarQuintoAndar(a || {});
+  }
+  return { erro: "ferramenta desconhecida" };
+}
+
+async function conversar(sb: any, chave: string, historico: { role: string; content: string }[]) {
+  const lista = await modelosDaConta(chave);
+  if (!Array.isArray(lista)) return { erro: lista.erro };
+  const hoje = hojeSP().toLocaleDateString("pt-BR", { weekday: "long", day: "2-digit", month: "long", year: "numeric" });
+  const sistema = `${REGRAS.replace("Responda SEMPRE em português do Brasil e SOMENTE com JSON válido.", "Responda SEMPRE em português do Brasil.")}
+Agora você é o COPILOTO do Inmovya (o CRM do corretor). Hoje é ${hoje}. Converse de forma direta e prática, como um gerente comercial sênior.
+Para qualquer número ou fato do negócio, CONSULTE as ferramentas — nunca invente números, nomes ou valores. Se a ferramenta não trouxer, diga que não tem a informação.
+Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
+Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
+Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente. Você só lê os dados: não muda nada e não envia mensagens; se pedirem uma ação, explique onde fazer no Inmovya.`;
+  const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
+  const usadas: string[] = [];
+  let ultimoErro = "";
+  for (const modelo of lista.slice(0, 3)) {
+    const conversa = [...msgs];
+    try {
+      for (let rodada = 0; rodada < 6; rodada++) {
+        const corpo: any = { model: modelo, messages: conversa, temperature: 0.3, max_tokens: 1800, tools: FERRAMENTAS, tool_choice: "auto" };
+        if (/gpt-oss/.test(modelo)) corpo.reasoning_effort = "low";
+        const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+        if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+        const j = await r.json().catch(() => null);
+        if (!r.ok) { ultimoErro = `${modelo}: ${j?.error?.message || r.status}`; console.error("copiloto:", ultimoErro); break; }
+        const m = j?.choices?.[0]?.message;
+        const chamadas = m?.tool_calls || [];
+        if (!chamadas.length) {
+          const texto = String(m?.content || "").replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+          if (texto) return { resposta: texto, usadas, modelo };
+          ultimoErro = `${modelo}: resposta vazia`;
+          break;
+        }
+        conversa.push({ role: "assistant", content: m.content || "", tool_calls: chamadas });
+        for (const c of chamadas) {
+          let args: any = {};
+          try { args = JSON.parse(c.function?.arguments || "{}"); } catch { args = {}; }
+          const nome = String(c.function?.name || "");
+          usadas.push(nome);
+          let saida: any;
+          try { saida = await executarFerramenta(sb, nome, args); } catch (e) { saida = { erro: (e as Error).message }; }
+          conversa.push({ role: "tool", tool_call_id: c.id, content: corta(JSON.stringify(saida), 14000) });
+        }
+      }
+    } catch (e) {
+      ultimoErro = `${modelo}: ${(e as Error).message}`;
+    }
+  }
+  return { erro: `O copiloto não conseguiu responder (${ultimoErro || "sem detalhe"}).` };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -182,6 +359,12 @@ Deno.serve(async (req) => {
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       if (!r.json) return responder({ ok: false, erro: r.erro });
       return responder({ ok: true, analise: r.json, uso: r.uso });
+    }
+
+    if (acao === "conversar") {
+      const r: any = await conversar(sb, chave, Array.isArray(corpo.mensagens) ? corpo.mensagens : []);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera });
+      return responder(r.resposta ? { ok: true, resposta: r.resposta, usadas: r.usadas, modelo: r.modelo } : { ok: false, erro: r.erro });
     }
 
     if (acao === "resumo_dia") {

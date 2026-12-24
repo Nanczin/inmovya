@@ -54,7 +54,7 @@ export function IAAutomatica() {
 
 type Filtro = "todos" | "quentes" | "mudaram" | "imoveis";
 
-export function InmovyaIAModule({ onIr }: { onIr?: (m: string, p?: any) => void }) {
+export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any) => void; compacto?: boolean }) {
   const [cfg, setCfg] = useState<IAConfig | null>(null);
   const [carregado, setCarregado] = useState(false);
   const [chave, setChave] = useState("");
@@ -134,10 +134,10 @@ export function InmovyaIAModule({ onIr }: { onIr?: (m: string, p?: any) => void 
   if (!carregado) return <div className="p-6 flex items-center gap-2 text-muted-foreground"><Loader2 className="w-4 h-4 animate-spin" /> Carregando…</div>;
 
   return (
-    <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-5">
+    <div className={compacto ? "p-4 space-y-4" : "p-4 md:p-6 max-w-6xl mx-auto space-y-5"}>
       <div className="flex flex-wrap items-center gap-3">
-        <Brain className="w-7 h-7 text-amber-500" />
-        <div className="flex-1 min-w-[220px]">
+        {!compacto && <Brain className="w-7 h-7 text-amber-500" />}
+        <div className={compacto ? "hidden" : "flex-1 min-w-[220px]"}>
           <h1 className="text-xl font-bold">Inmovya IA</h1>
           <p className="text-sm text-muted-foreground">Lê suas conversas do WhatsApp, atualiza a etapa dos leads em Negócios, dá os insights do dia e procura imóveis para cada perfil.</p>
         </div>
@@ -189,7 +189,7 @@ export function InmovyaIAModule({ onIr }: { onIr?: (m: string, p?: any) => void 
             <div className="rounded-xl border p-4 space-y-3 bg-gradient-to-br from-amber-400/10 to-transparent">
               <div className="flex items-center gap-2"><TrendingUp className="w-5 h-5 text-amber-500" /><h2 className="font-semibold">{insights.manchete || "Insights do dia"}</h2></div>
               {Array.isArray(insights.foco_hoje) && insights.foco_hoje.length > 0 && (
-                <div className="grid md:grid-cols-2 gap-2">
+                <div className={compacto ? "grid gap-2" : "grid md:grid-cols-2 gap-2"}>
                   {insights.foco_hoje.map((f: any, i: number) => (
                     <div key={i} className="rounded-lg border bg-background/60 p-3 text-sm">
                       <b>{i + 1}. {f.lead}</b>
@@ -218,7 +218,7 @@ export function InmovyaIAModule({ onIr }: { onIr?: (m: string, p?: any) => void 
               {itens.length ? "Nenhum lead com esse filtro." : "Ainda não analisei nenhuma conversa. Com o WhatsApp Web aberto, clique em “Analisar agora”."}
             </div>
           ) : (
-            <div className="grid lg:grid-cols-2 gap-4">
+            <div className={compacto ? "grid gap-3" : "grid lg:grid-cols-2 gap-4"}>
               {visiveis.map((it) => (
                 <CartaoLead key={it.lead_id} it={it} buscando={buscando === it.lead_id} onBuscar={() => buscarPara(it)} onIr={onIr} />
               ))}

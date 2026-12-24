@@ -1,0 +1,239 @@
+// Copiloto Inmovya: a Inmovya IA numa conversa que abre em qualquer tela (botão no topo, aba no canto
+// direito ou Ctrl+J). Ela consulta (só leitura) leads, etapas, agenda, ligações, metas, relatórios,
+// esteiras, histórico e as análises das conversas, e procura imóveis. Nunca envia mensagem nem muda dados.
+import { Fragment, useEffect, useRef, useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
+import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Brain, Loader2, Send, Trash2 } from "lucide-react";
+import { InmovyaIAModule } from "@/components/InmovyaIAModule";
+import { lerConfig } from "@/lib/inmovyaIA";
+
+type Msg = { role: "user" | "assistant"; content: string; erro?: boolean };
+const CHAVE = "inmovya.copiloto.conversa";
+export const abrirCopiloto = (pergunta?: string) => window.dispatchEvent(new CustomEvent("inmovya:copiloto", { detail: { pergunta } }));
+
+const SUGESTOES = [
+  "Como está o meu mês em relação às metas?",
+  "Quem eu devo chamar hoje e por quê?",
+  "Quais leads estão mais quentes agora?",
+  "O que tenho na agenda nos próximos dias?",
+  "Como foram as ligações da Oferta Ativa hoje?",
+  "Quantos leads tenho em cada etapa e em cada esteira?",
+];
+
+const lerConversa = (): Msg[] => {
+  try {
+    return JSON.parse(localStorage.getItem(CHAVE) || "[]");
+  } catch {
+    return [];
+  }
+};
+
+// texto da IA → React: **negrito**, listas "- ", quebras de linha e [[lead:ID|Nome]] como botão
+function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
+  const linhas = t.split("\n");
+  const inline = (s: string, k: string) => {
+    const partes = s.split(/(\[\[lead:[^\]|]+\|[^\]]+\]\]|\*\*[^*]+\*\*)/g);
+    return partes.map((p, i) => {
+      const m = p.match(/^\[\[lead:([^\]|]+)\|([^\]]+)\]\]$/);
+      if (m) return <button key={`${k}${i}`} type="button" className="font-semibold text-sky-700 dark:text-sky-300 underline underline-offset-2" onClick={() => onLead(m[1])}>{m[2]}</button>;
+      const b = p.match(/^\*\*([^*]+)\*\*$/);
+      if (b) return <b key={`${k}${i}`}>{b[1]}</b>;
+      return <Fragment key={`${k}${i}`}>{p}</Fragment>;
+    });
+  };
+  return (
+    <div className="space-y-1">
+      {linhas.map((l, i) => {
+        const lista = l.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/);
+        if (lista) return <div key={i} className="flex gap-1.5"><span className="text-amber-500">•</span><span>{inline(lista[1], `l${i}`)}</span></div>;
+        const tit = l.match(/^#{1,4}\s+(.*)$/);
+        if (tit) return <div key={i} className="font-semibold pt-1">{inline(tit[1], `t${i}`)}</div>;
+        return l.trim() ? <p key={i}>{inline(l, `p${i}`)}</p> : <div key={i} className="h-1" />;
+      })}
+    </div>
+  );
+}
+
+export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
+  const [aberto, setAberto] = useState(false);
+  const [aba, setAba] = useState<"conversa" | "leads">("conversa");
+  const [msgs, setMsgs] = useState<Msg[]>(lerConversa);
+  const [texto, setTexto] = useState("");
+  const [pensando, setPensando] = useState(false);
+  const [temChave, setTemChave] = useState<boolean | null>(null);
+  const fim = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(CHAVE, JSON.stringify(msgs.slice(-40)));
+    } catch {
+      /* cheio */
+    }
+    fim.current?.scrollIntoView({ behavior: "smooth" });
+  }, [msgs, pensando]);
+
+  // abrir: botão do topo, a aba do canto ou Ctrl+J
+  useEffect(() => {
+    const abrir = (ev: Event) => {
+      setAberto(true);
+      const p = (ev as CustomEvent).detail?.pergunta;
+      if (p) setTimeout(() => enviar(p), 50);
+    };
+    const tecla = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
+        e.preventDefault();
+        setAberto((v) => !v);
+      }
+    };
+    window.addEventListener("inmovya:copiloto", abrir);
+    window.addEventListener("keydown", tecla);
+    return () => {
+      window.removeEventListener("inmovya:copiloto", abrir);
+      window.removeEventListener("keydown", tecla);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (aberto) lerConfig().then((c) => setTemChave(!!c?.groq_key)).catch(() => setTemChave(false));
+  }, [aberto, aba]);
+
+  const enviar = async (pergunta?: string) => {
+    const t = (pergunta ?? texto).trim();
+    if (!t || pensando) return;
+    setTexto("");
+    const nova: Msg[] = [...lerConversaAtual(), { role: "user", content: t }];
+    setMsgs(nova);
+    setPensando(true);
+    try {
+      const historico = nova.filter((m) => !m.erro).map(({ role, content }) => ({ role, content }));
+      let r: any = null;
+      for (let tentativa = 0; tentativa < 2; tentativa++) {
+        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: historico } });
+        if (error) throw new Error("O servidor da Inmovya IA não respondeu. Tente de novo.");
+        r = data;
+        if (r?.limite && tentativa === 0) {
+          await new Promise((ok) => setTimeout(ok, Math.min(30, Number(r.espera) || 15) * 1000));
+          continue;
+        }
+        break;
+      }
+      if (r?.ok) setMsgs((m) => [...m, { role: "assistant", content: r.resposta }]);
+      else throw new Error(r?.limite ? "O limite grátis do Groq encheu agora. Espere um minuto e pergunte de novo." : r?.erro || "Não consegui responder.");
+    } catch (e: any) {
+      setMsgs((m) => [...m, { role: "assistant", content: e?.message || "Não consegui responder.", erro: true }]);
+    } finally {
+      setPensando(false);
+    }
+  };
+  // sempre a conversa mais nova (a função pode ser chamada de um evento antigo)
+  const lerConversaAtual = () => msgsRef.current;
+  const msgsRef = useRef(msgs);
+  msgsRef.current = msgs;
+
+  const abrirLead = (id: string) => {
+    setAberto(false);
+    onIr?.("leads", { id });
+  };
+
+  return (
+    <>
+      {/* aba fixa no canto direito (computador) */}
+      {!aberto && (
+        <button
+          type="button"
+          onClick={() => setAberto(true)}
+          className="hidden md:flex fixed z-40 right-0 top-1/2 -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-xl bg-gradient-to-b from-[#013459] to-[#0b4a7a] text-white px-1.5 py-3 shadow-lg hover:px-2.5 transition-all print:hidden"
+          title="Copiloto Inmovya (Ctrl+J)"
+          aria-label="Abrir o Copiloto Inmovya"
+        >
+          <Brain className="w-5 h-5 text-amber-300" />
+          <span className="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Copiloto</span>
+        </button>
+      )}
+
+      <Sheet open={aberto} onOpenChange={setAberto}>
+        <SheetContent side="right" className="w-full sm:max-w-[460px] p-0 flex flex-col gap-0">
+          <SheetHeader className="px-4 pt-4 pb-2 border-b space-y-2">
+            <SheetTitle className="flex items-center gap-2"><Brain className="w-5 h-5 text-amber-500" /> Copiloto Inmovya</SheetTitle>
+            <SheetDescription className="text-xs">Pergunte sobre seus leads, agenda, metas, ligações e imóveis. Ele só consulta: não envia mensagens nem muda nada.</SheetDescription>
+            <div className="flex gap-1">
+              {(["conversa", "leads"] as const).map((k) => (
+                <button key={k} type="button" onClick={() => setAba(k)} className={`px-3 py-1 rounded-full text-xs border ${aba === k ? "bg-[#013459] text-white border-[#013459]" : ""}`}>
+                  {k === "conversa" ? "Conversa" : "Leads analisados e ajustes"}
+                </button>
+              ))}
+            </div>
+          </SheetHeader>
+
+          {aba === "leads" ? (
+            <div className="flex-1 overflow-y-auto">
+              <InmovyaIAModule onIr={(m, p) => { setAberto(false); onIr?.(m, p); }} compacto />
+            </div>
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3 text-sm">
+                {temChave === false && (
+                  <div className="rounded-lg border border-amber-300 bg-amber-400/10 p-3 text-xs">
+                    Para conversar, ligue a Inmovya IA com a sua chave grátis do Groq.{" "}
+                    <button type="button" className="underline font-semibold" onClick={() => setAba("leads")}>Ligar agora</button>
+                  </div>
+                )}
+                {!msgs.length && (
+                  <div className="space-y-2">
+                    <p className="text-muted-foreground">Oi! Sou o seu copiloto. Pergunte o que quiser sobre o seu negócio:</p>
+                    <div className="flex flex-col gap-1.5">
+                      {SUGESTOES.map((s) => (
+                        <button key={s} type="button" disabled={!temChave} onClick={() => enviar(s)} className="text-left rounded-lg border px-3 py-2 text-xs hover:bg-muted disabled:opacity-50">{s}</button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+                {msgs.map((m, i) => (
+                  <div key={i} className={m.role === "user" ? "flex justify-end" : "flex"}>
+                    <div className={`max-w-[88%] rounded-2xl px-3 py-2 ${m.role === "user" ? "bg-[#013459] text-white rounded-br-sm" : m.erro ? "bg-red-500/10 text-red-700 dark:text-red-300 rounded-bl-sm" : "bg-muted rounded-bl-sm"}`}>
+                      {m.role === "assistant" && !m.erro ? <Texto t={m.content} onLead={abrirLead} /> : <p className="whitespace-pre-wrap">{m.content}</p>}
+                    </div>
+                  </div>
+                ))}
+                {pensando && (
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Consultando o seu Inmovya…</div>
+                )}
+                <div ref={fim} />
+              </div>
+              <div className="border-t p-3 space-y-2">
+                <div className="flex gap-2 items-end">
+                  <Textarea
+                    value={texto}
+                    onChange={(e) => setTexto(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        enviar();
+                      }
+                    }}
+                    placeholder={temChave === false ? "Ligue a Inmovya IA para conversar" : "Pergunte ao copiloto… (Enter envia)"}
+                    rows={2}
+                    disabled={temChave === false}
+                    className="resize-none text-sm"
+                  />
+                  <Button size="icon" onClick={() => enviar()} disabled={pensando || !texto.trim() || temChave === false} aria-label="Enviar pergunta">
+                    {pensando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
+                  </Button>
+                </div>
+                {msgs.length > 0 && (
+                  <button type="button" className="text-[11px] text-muted-foreground inline-flex items-center gap-1 hover:underline" onClick={() => setMsgs([])}>
+                    <Trash2 className="w-3 h-3" /> começar conversa nova
+                  </button>
+                )}
+              </div>
+            </>
+          )}
+        </SheetContent>
+      </Sheet>
+    </>
+  );
+}

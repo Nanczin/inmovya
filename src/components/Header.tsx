@@ -13,7 +13,8 @@ import { EditProfileDialog } from "@/components/dialogs/EditProfileDialog";
 import { useAuth } from "@/hooks/useAuth";
 import { useProfile } from "@/hooks/useProfile";
 import { useNotifications } from "@/hooks/useNotifications";
-import { Bell, Search, User, Settings, LogOut, Download } from "lucide-react";
+import { Bell, Search, User, Settings, LogOut, Download, Brain } from "lucide-react";
+import { abrirCopiloto } from "@/components/Copiloto";
 import { useInstalarApp, PassosInstalar } from "@/components/InstalarApp";
 import { toast } from "sonner";
 interface HeaderProps {
@@ -113,6 +114,9 @@ export function Header({
 
 
 
+        <Button variant="ghost" size="sm" className="gap-1.5 text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} title="Copiloto Inmovya (Ctrl+J)">
+          <Brain className="w-4 h-4" /> <span className="hidden sm:inline">Copiloto</span>
+        </Button>
         <StatusWhatsApp />
         <ThemeToggle />
 
@@ -175,6 +179,9 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-1">
+        <Button variant="ghost" size="icon" className="text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} aria-label="Abrir o Copiloto Inmovya">
+          <Brain className="w-5 h-5" />
+        </Button>
         <StatusWhatsApp />
         <ThemeToggle />
         <Button variant="ghost" size="icon" onClick={() => setIsSearchOpen(true)}>

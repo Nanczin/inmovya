@@ -14,6 +14,7 @@ import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
 import { IAAutomatica } from "@/components/InmovyaIAModule";
+import { Copiloto } from "@/components/Copiloto";
 import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
@@ -308,6 +309,7 @@ const Index = () => {
     <RespostasWhatsApp />
     <SincronizacaoWhatsApp />
     <IAAutomatica />
+    <Copiloto onIr={handleNavigation} />
     {activeModule !== "historico" && <AcaoAoVivo onAbrir={() => setActiveModule("historico")} />}
     <SincronizarFotos />
     <DecisaoWhatsApp />
