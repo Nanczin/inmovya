@@ -100,7 +100,18 @@ export async function iniciarSessao(aoAndar?: (t: string) => void) {
     const { data: u } = await supabase.auth.getUser();
     if (u?.user && cfgW?.segredo) await chamar(`/sessions/${id}/webhooks`, { method: "POST", body: JSON.stringify({ url: `${SUPABASE_URL}/functions/v1/openwa-webhook?u=${u.user.id}`, events: ["*"], secret: cfgW.segredo }) }, 15000).catch((e) => console.warn("webhook não refeito:", e?.message));
   }
-  await iniciar(id);
+  try {
+    await iniciar(id);
+  } catch (e: any) {
+    // último recurso: reinicia o próprio OpenWA (o navegador interno dele pode ter travado) e tenta de novo
+    aoAndar?.("Reiniciando o OpenWA no seu PC… (uns 30 segundos)");
+    await chamar(`/infra/restart`, { method: "POST" }, 15000).catch(() => null);
+    for (let i = 0; i < 12; i++) {
+      await new Promise((r) => setTimeout(r, 5000));
+      if ((await statusOpenWA()).ligado) break;
+    }
+    await iniciar(sessaoId || id);
+  }
 }
 
 /** QR Code (imagem data:) para conectar, ou null se ainda não está pronto. */
