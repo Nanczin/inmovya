@@ -443,10 +443,12 @@ const FERRAMENTAS = [
   { type: "function", function: { name: "editar_tags", description: "Adiciona e/ou tira tags de um lead (ex.: disparo, nutrição, nome do projeto).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, adicionar: { type: "array", items: { type: "string" } }, remover: { type: "array", items: { type: "string" } } } } } },
   { type: "function", function: { name: "atualizar_observacoes", description: "Acrescenta um texto nas observações do lead (com a data).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
   { type: "function", function: { name: "preparar_mensagem", description: "Deixa pronta uma mensagem de WhatsApp para um lead. NÃO envia: aparece um botão para o corretor revisar e enviar ele mesmo.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
+  { type: "function", function: { name: "ler_conversa", description: "Lê a conversa do WhatsApp com um lead (últimas mensagens), já com os ÁUDIOS TRANSCRITOS e as FOTOS DESCRITAS. Use sempre que precisar saber o que o lead falou/pediu.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
+  { type: "function", function: { name: "botao_acao", description: "Mostra um botão para o corretor rodar algo que só funciona no computador dele: analisar_leads (a Inmovya IA lê as conversas e atualiza etapas), conferir_etiquetas (confere etiquetas do WhatsApp x Inmovya), abrir_esteiras (abre a tela de Esteiras para ele apertar Enviar — esteiras e disparos mandam mensagem, então quem aperta é ele).", parameters: { type: "object", properties: { acao: { type: "string", description: "analisar_leads, conferir_etiquetas ou abrir_esteiras" }, rotulo: { type: "string" } }, required: ["acao"] } } },
   { type: "function", function: { name: "abrir_tela", description: "Mostra um botão para abrir uma tela do Inmovya: hoje, agenda, conversas, leads, negocios, esteiras, oferta_ativa, relatorios, fluxo, apresentacao, historico, configuracoes. Com lead_id abre o lead.", parameters: { type: "object", properties: { tela: { type: "string" }, lead_id: { type: "string" }, rotulo: { type: "string" } }, required: ["tela"] } } },
 ];
 
-type Ctx = { uid: string; feitas: string[]; ui: any[] };
+type Ctx = { uid: string; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[] };
 const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido"];
 async function acharLead(sb: any, a: any) {
   if (a?.lead_id) {
@@ -639,6 +641,27 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       ctx?.ui.push({ tipo: "mensagem", lead_id: r.lead.id, nome: r.lead.nome, telefone: r.lead.telefone, texto: String(a?.texto || "") });
       return { ok: true, aviso: "Mensagem preparada: o corretor revisa e envia pelo botão. Não foi enviada." };
     }
+    case "ler_conversa": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const vinda = ctx?.conversas?.[r.lead.id];
+      if (vinda?.length) return { lead: r.lead.nome, fonte: "WhatsApp agora (áudios transcritos e fotos descritas)", mensagens: vinda.slice(-50).map((m: any) => ({ quem: m.quem, quando: m.hora, texto: corta(String(m.texto || ""), 600) })) };
+      if (ctx && !(ctx.tentadas || []).includes(r.lead.id)) {
+        // pede ao computador do corretor para ler pelo OpenWA (com áudios) e volta com a conversa
+        if (!ctx.pedir.some((x) => x.lead_id === r.lead.id)) ctx.pedir.push({ lead_id: r.lead.id, nome: r.lead.nome, telefone: r.lead.telefone });
+        return { aguarde: true, aviso: "Lendo a conversa no WhatsApp do computador..." };
+      }
+      const { data } = await sb.from("mensagens_whatsapp").select("from_me, texto, enviada_em").eq("lead_id", r.lead.id).order("enviada_em", { ascending: false }).limit(50);
+      const msgs = (data || []).reverse().map((m: any) => ({ quem: m.from_me ? "corretor" : "lead", quando: m.enviada_em, texto: corta(String(m.texto || ""), 600) }));
+      if (!msgs.length) return { lead: r.lead.nome, erro: "Não consegui ler a conversa: o OpenWA não está ligado no computador e não há mensagens guardadas desse lead." };
+      return { lead: r.lead.nome, fonte: "mensagens guardadas no Inmovya", mensagens: msgs };
+    }
+    case "botao_acao": {
+      const acao = String(a?.acao || "");
+      if (!["analisar_leads", "conferir_etiquetas", "abrir_esteiras"].includes(acao)) return { erro: "Ação desconhecida." };
+      ctx?.ui.push({ tipo: "acao", acao, rotulo: a?.rotulo || null });
+      return { ok: true, aviso: "Botão mostrado para o corretor." };
+    }
     case "abrir_tela": {
       ctx?.ui.push({ tipo: "tela", tela: String(a?.tela || ""), lead_id: a?.lead_id || null, rotulo: a?.rotulo || null });
       return { ok: true };
@@ -663,6 +686,9 @@ Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com 
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
 Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente.
 VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, criar tarefa/lembrete, concluir tarefa, anotar, mexer em tags ou observações), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
+Para saber o que um lead falou ou pediu (inclusive em áudio ou foto), use ler_conversa — não adivinhe pela análise antiga.
+Esteiras, disparos e envio de mensagens mandam mensagem no WhatsApp: isso você NÃO faz, quem aperta é o Estevão. Se pedirem ("roda as esteiras", "dispara"), diga em 1 linha que o envio é com ele, mostre quantos leads estão na fila (ferramenta esteiras) e use botao_acao com abrir_esteiras. Para "analisa os leads" use botao_acao analisar_leads; para conferir etiquetas, botao_acao conferir_etiquetas.
+Nunca use tabelas com | nas respostas: use listas curtas.
 Mensagens: você NUNCA envia. Use preparar_mensagem para deixar o texto pronto (espelhando o jeito do lead e terminando com uma pergunta) — o corretor revisa e envia pelo botão. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
@@ -699,6 +725,8 @@ Mensagens: você NUNCA envia. Use preparar_mensagem para deixar o texto pronto (
           try { saida = await executarFerramenta(sb, nome, args, ctx); } catch (e) { saida = { erro: (e as Error).message }; }
           conversa.push({ role: "tool", tool_call_id: c.id, content: corta(JSON.stringify(saida), 14000) });
         }
+        // precisa da conversa lida no computador: volta para o navegador buscar (só se ainda não mudou nada)
+        if (ctx.pedir.length && !ctx.feitas.length) return { precisa: ctx.pedir };
       }
     } catch (e) {
       ultimoErro = `${modelo}: ${(e as Error).message}`;
@@ -759,8 +787,9 @@ Deno.serve(async (req) => {
 
     if (acao === "conversar") {
       const sbW = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth, "x-inmovya-origem": "copiloto" } } });
-      const ctx: Ctx = { uid: u.user.id, feitas: [], ui: [] };
+      const ctx: Ctx = { uid: u.user.id, feitas: [], ui: [], pedir: [], conversas: corpo.conversas && typeof corpo.conversas === "object" ? corpo.conversas : {}, tentadas: Array.isArray(corpo.conversas_tentadas) ? corpo.conversas_tentadas : [] };
       const r: any = await conversar(sbW, chave, Array.isArray(corpo.mensagens) ? corpo.mensagens : [], ctx);
+      if (r.precisa) return responder({ ok: true, precisa: r.precisa });
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera, feitas: ctx.feitas });
       return responder(r.resposta ? { ok: true, resposta: r.resposta, usadas: r.usadas, modelo: r.modelo, feitas: r.feitas, ui: r.ui } : { ok: false, erro: r.erro, feitas: ctx.feitas });
     }

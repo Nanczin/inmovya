@@ -15,7 +15,27 @@ import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
 
-type AcaoUI = { tipo: "mensagem" | "tela"; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; rotulo?: string | null };
+type AcaoUI = { tipo: "mensagem" | "tela" | "acao"; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
+const ACOES: Record<string, string> = { analisar_leads: "🧠 Analisar os leads agora", conferir_etiquetas: "🏷️ Conferir etiquetas agora", abrir_esteiras: "🛤️ Abrir Esteiras para enviar" };
+
+/** Lê no computador (OpenWA, com áudios e fotos) as conversas que o Copiloto pediu. */
+async function lerConversasPedidas(pedidos: { lead_id: string; telefone?: string | null; nome?: string }[], aoLer: (nome: string) => void) {
+  const { conversaParaIA } = await import("@/lib/midiaIA");
+  const { conversaGuardada } = await import("@/lib/openwa");
+  const conversas: Record<string, any[]> = {};
+  for (const p of pedidos.slice(0, 4)) {
+    aoLer(p.nome || "lead");
+    let c = p.telefone ? await conversaParaIA(p.telefone, p.lead_id, 50, 10, 4).catch(() => null) : null;
+    if (!c?.length) c = (await conversaGuardada(p.lead_id, 60).catch(() => [])).map((m) => ({ quem: m.deMim ? "corretor" : "lead", texto: m.texto, hora: m.quando })) as any;
+    if (!c?.length && p.telefone) {
+      const { lerConversas } = await import("@/lib/oPlano");
+      const r = await lerConversas({ telefones: [p.telefone], limite: 40 }, 25000).catch(() => null);
+      if (r && "conversas" in r) c = (r.conversas[0]?.mensagens || []) as any;
+    }
+    if (c?.length) conversas[p.lead_id] = c;
+  }
+  return conversas;
+}
 type Msg = { role: "user" | "assistant"; content: string; erro?: boolean; feitas?: string[]; ui?: AcaoUI[] };
 const TELAS: Record<string, [string, string]> = { hoje: ["arena", "Hoje"], agenda: ["agenda", "Agenda"], conversas: ["conversas", "Conversas"], leads: ["leads", "Leads"], negocios: ["negocios", "Negócios"], esteiras: ["esteiras", "Esteiras"], oferta_ativa: ["ligacoes", "Oferta Ativa"], relatorios: ["relatorios", "Relatórios"], fluxo: ["fluxo", "Calculadora de fluxo"], apresentacao: ["apresentacao", "Apresentação de imóvel"], historico: ["historico", "Histórico de ações"], configuracoes: ["settings", "Configurações"] };
 const CHAVE = "inmovya.copiloto.conversa";
@@ -63,9 +83,29 @@ function Texto({ t, onLead }: { t: string; onLead: (id: string) => void }) {
       return <Fragment key={`${k}${i}`}>{p}</Fragment>;
     });
   };
+  // tabelas em markdown (| a | b |) viram uma tabelinha
+  const blocos: (string | string[][])[] = [];
+  for (const l of linhas) {
+    if (/^\s*\|.*\|\s*$/.test(l)) {
+      if (/^\s*\|[\s:|-]+\|\s*$/.test(l)) continue; // linha |---|---|
+      const cel = l.trim().replace(/^\||\|$/g, "").split("|").map((c) => c.trim());
+      const ult = blocos[blocos.length - 1];
+      if (Array.isArray(ult)) ult.push(cel);
+      else blocos.push([cel]);
+    } else blocos.push(l);
+  }
   return (
     <div className="space-y-1">
-      {linhas.map((l, i) => {
+      {blocos.map((l, i) => {
+        if (Array.isArray(l))
+          return (
+            <div key={`t${i}`} className="overflow-x-auto rounded-lg border my-1">
+              <table className="w-full text-xs">
+                <thead className="bg-background/60"><tr>{l[0].map((c, ci) => <th key={ci} className="px-2 py-1 text-left font-semibold">{inline(c, `h${i}${ci}`)}</th>)}</tr></thead>
+                <tbody>{l.slice(1).map((r, ri) => <tr key={ri} className="border-t">{r.map((c, ci) => <td key={ci} className="px-2 py-1">{inline(c, `c${i}${ri}${ci}`)}</td>)}</tr>)}</tbody>
+              </table>
+            </div>
+          );
         const lista = l.match(/^\s*(?:[-•*]|\d+[.)])\s+(.*)$/);
         if (lista) return <div key={i} className="flex gap-1.5"><span className="text-amber-500">•</span><span>{inline(lista[1], `l${i}`)}</span></div>;
         const tit = l.match(/^#{1,4}\s+(.*)$/);
@@ -100,6 +140,27 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   const [pensando, setPensando] = useState(false);
   const [temChave, setTemChave] = useState<boolean | null>(null);
   const [revisar, setRevisar] = useState<AcaoUI | null>(null);
+  const [status, setStatus] = useState("");
+  const [rodandoAcao, setRodandoAcao] = useState("");
+  const executarAcao = async (acao: string) => {
+    if (acao === "abrir_esteiras") { setAberto(false); onIr?.("esteiras"); return; }
+    setRodandoAcao(acao);
+    try {
+      if (acao === "analisar_leads") {
+        const { rodadaIA } = await import("@/lib/inmovyaIA");
+        const r = await rodadaIA({});
+        setMsgs((m) => [...m, { role: "assistant", content: `Pronto: li ${r.analisados} conversa(s).`, feitas: r.mudancas.map((x) => `${x.nome}: ${x.de} → ${x.para}`) }]);
+      } else if (acao === "conferir_etiquetas") {
+        const { rodarConferencia } = await import("@/lib/conferenciaWhatsApp");
+        await rodarConferencia("manual");
+        setMsgs((m) => [...m, { role: "assistant", content: "Pronto: conferi as etiquetas do WhatsApp com o Inmovya." }]);
+      }
+    } catch (e: any) {
+      setMsgs((m) => [...m, { role: "assistant", content: e?.message || "Não consegui rodar agora.", erro: true }]);
+    } finally {
+      setRodandoAcao("");
+    }
+  };
   const fim = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -144,16 +205,27 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
     const nova: Msg[] = [...lerConversaAtual(), { role: "user", content: t }];
     setMsgs(nova);
     setPensando(true);
+    setStatus("Consultando o seu Inmovya…");
     try {
       const historico = nova.filter((m) => !m.erro).map(({ role, content }) => ({ role, content }));
       let r: any = null;
-      for (let tentativa = 0; tentativa < 2; tentativa++) {
+      let conversas: Record<string, any[]> = {};
+      let tentadas: string[] = [];
+      for (let tentativa = 0; tentativa < 4; tentativa++) {
         // o Copiloto precisa da hora de agora (rotina do dia): vai junto com a última pergunta
         const agoraSP = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
         const comHora = historico.map((m: any, i: number) => (i === historico.length - 1 && m.role === "user" ? { ...m, content: `${m.content}\n\n(agora: ${agoraSP})` } : m));
-        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: comHora } });
+        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: comHora, conversas, conversas_tentadas: tentadas } });
         if (error) throw new Error("O servidor da Inmovya IA não respondeu. Tente de novo.");
         r = data;
+        // o Copiloto pediu para ler conversas: lê aqui no computador (OpenWA, ouvindo áudios e vendo fotos) e manda de volta
+        if (r?.precisa?.length) {
+          const novas = await lerConversasPedidas(r.precisa, (nome) => setStatus(`Lendo a conversa de ${nome} no WhatsApp (ouvindo áudios e vendo fotos)…`));
+          conversas = { ...conversas, ...novas };
+          tentadas = [...new Set([...tentadas, ...r.precisa.map((p: any) => p.lead_id)])];
+          setStatus("Pensando…");
+          continue;
+        }
         if (r?.limite && tentativa === 0) {
           await new Promise((ok) => setTimeout(ok, Math.min(30, Number(r.espera) || 15) * 1000));
           continue;
@@ -262,6 +334,10 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                                 <p className="text-xs whitespace-pre-wrap text-muted-foreground line-clamp-4">{u.texto}</p>
                                 <Button size="sm" className="h-7 gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => setRevisar(u)} disabled={!u.telefone}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar</Button>
                               </div>
+                            ) : u.tipo === "acao" && ACOES[u.acao || ""] ? (
+                              <Button key={k} size="sm" className="h-8 gap-1 bg-[#013459] hover:bg-[#013459]/90 text-white" disabled={!!rodandoAcao} onClick={() => executarAcao(u.acao!)}>
+                                {rodandoAcao === u.acao ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null} {u.rotulo || ACOES[u.acao!]}
+                              </Button>
                             ) : TELAS[u.tela || ""] ? (
                               <Button key={k} size="sm" variant="outline" className="h-7 gap-1" onClick={() => { setAberto(false); onIr?.(TELAS[u.tela!][0], u.lead_id ? { id: u.lead_id } : undefined); }}>
                                 <ExternalLink className="w-3.5 h-3.5" /> {u.rotulo || `Abrir ${TELAS[u.tela!][1]}`}
@@ -274,7 +350,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                   </div>
                 ))}
                 {pensando && (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Consultando o seu Inmovya…</div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {status || "Consultando o seu Inmovya…"}</div>
                 )}
                 <div ref={fim} />
               </div>
