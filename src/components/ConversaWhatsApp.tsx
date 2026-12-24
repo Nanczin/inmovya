@@ -10,7 +10,7 @@ import { MidiaMensagem, temMidia } from "@/components/MidiaMensagem";
 const dia = (iso: string) => new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "short", year: "numeric" });
 const hora = (iso: string) => new Date(iso).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
 
-export function ConversaWhatsApp({ leadId, telefone, nome }: { leadId: string; telefone?: string | null; nome?: string | null }) {
+export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto = false }: { leadId: string; telefone?: string | null; nome?: string | null; autoLer?: boolean; alto?: boolean }) {
   const [msgs, setMsgs] = useState<MsgConversa[] | null>(null);
   const [lendo, setLendo] = useState(false);
   const [fonte, setFonte] = useState<"whatsapp" | "guardada" | null>(null);
@@ -23,6 +23,8 @@ export function ConversaWhatsApp({ leadId, telefone, nome }: { leadId: string; t
     setFonte(null);
     setAviso("");
     setFoto("");
+    if (autoLer) ler(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [leadId]);
   useEffect(() => {
     if (fim.current) fim.current.scrollTop = fim.current.scrollHeight;
@@ -92,7 +94,7 @@ export function ConversaWhatsApp({ leadId, telefone, nome }: { leadId: string; t
       {aviso && <p className="text-xs text-amber-700 dark:text-amber-300 mb-2">{aviso}</p>}
 
       {msgs && (
-        <div ref={fim} className="rounded-xl border bg-muted/30 max-h-96 overflow-y-auto p-3 space-y-1.5 text-sm">
+        <div ref={fim} className={`rounded-xl border bg-muted/30 ${alto ? "h-[60vh]" : "max-h-96"} overflow-y-auto p-3 space-y-1.5 text-sm`}>
           {fonte === "whatsapp" && msgs.length >= 80 && (
             <button type="button" className="block mx-auto text-xs text-primary hover:underline mb-1" onClick={() => ler(true)} disabled={lendo}>
               carregar mensagens mais antigas

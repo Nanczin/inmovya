@@ -38,7 +38,7 @@ export type StatusOpenWA = { ligado: false; motivo: "desligado" | "sem_chave" } 
 export async function statusOpenWA(): Promise<StatusOpenWA> {
   if (!(await lerChave())) return { ligado: false, motivo: "sem_chave" };
   try {
-    const lista = await chamar("/sessions?name=inmovya", {}, 2500);
+    const lista = await chamar("/sessions?name=inmovya", {}, 6000).catch(() => chamar("/sessions?name=inmovya", {}, 8000));
     const s = (Array.isArray(lista) ? lista : []).find((x: any) => x.name === "inmovya");
     if (!s) return { ligado: true, status: "sem_sessao" };
     sessaoId = s.id;

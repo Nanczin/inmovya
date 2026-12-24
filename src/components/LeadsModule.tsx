@@ -54,6 +54,7 @@ import {
   Users,
   Sparkles as SparklesIcon,
   Workflow,
+  MessageSquareText,
 } from "lucide-react";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
@@ -115,6 +116,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
   const [isImportHelpOpen, setIsImportHelpOpen] = useState(false);
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [limiteCelular, setLimiteCelular] = useState(60);
+  const [conversaDe, setConversaDe] = useState<any>(null);
   const [selectedLeadsIds, setSelectedLeadsIds] = useState<string[]>([]);
   const [naEsteira, setNaEsteira] = useState<string[] | null>(null); // "Colocar na esteira"
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
@@ -1664,6 +1666,11 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                         </div>
                       </button>
                       {lead.telefone && (
+                        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-primary" onClick={() => setConversaDe(lead)} aria-label={`Ler a conversa com ${lead.nome}`}>
+                          <MessageSquareText className="w-5 h-5" />
+                        </Button>
+                      )}
+                      {lead.telefone && (
                         <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-emerald-600" onClick={() => handleWhatsApp(lead)} aria-label={`WhatsApp de ${lead.nome}`}>
                           <MessageCircle className="w-5 h-5" />
                         </Button>
@@ -1848,6 +1855,11 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                           >
                             <CalendarPlus className="w-4 h-4" />
                           </Button>
+                          {lead.telefone && (
+                            <Button variant="ghost" size="sm" onClick={() => setConversaDe(lead)} title="Ler a conversa do WhatsApp aqui" className="text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/30">
+                              <MessageSquareText className="w-4 h-4" />
+                            </Button>
+                          )}
                           <Button
                             variant="ghost"
                             size="sm"
@@ -1921,6 +1933,20 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
         availableStages={funnelStages.map(s => s.name)}
         availableProjectLabels={Array.from(new Set(leads.flatMap((l: any) => l.etiqueta_projeto || []))).sort((a: any, b: any) => String(a).localeCompare(String(b), "pt-BR")) as string[]}
       />
+
+      {/* Ler a conversa do WhatsApp do lead */}
+      <Dialog open={!!conversaDe} onOpenChange={(v) => !v && setConversaDe(null)}>
+        <DialogContent className="w-[96vw] max-w-[640px] max-h-[92vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              {conversaDe && <FotoLead leadId={conversaDe.id} nome={conversaDe.nome} tamanho={32} />}
+              <span className="truncate">{conversaDe?.nome}</span>
+              {conversaDe?.status && <Badge className={`${getStatusColor(conversaDe.status)} text-xs`}>{conversaDe.status}</Badge>}
+            </DialogTitle>
+          </DialogHeader>
+          {conversaDe && <ConversaWhatsApp leadId={conversaDe.id} telefone={conversaDe.telefone} nome={conversaDe.nome} autoLer alto />}
+        </DialogContent>
+      </Dialog>
 
       {/* Edit Lead Dialog */}
       <Dialog open={isEditDialogOpen} onOpenChange={setIsEditDialogOpen}>
