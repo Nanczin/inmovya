@@ -54,8 +54,35 @@ export type Opcoes = {
   corretorEmpresa: string;
   corretorCreci: string;
   tema?: string; // id do tema do PDF
+  perfis?: Perfil[]; // cenários de valorização + aluguel (conservador, moderado, arrojado)
   corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
+
+export type Perfil = { nome: string; valorizacao: number; reajuste: number; vacancia: number }; // % a.a., % a.a., meses vazios por ano
+export const PERFIS_PADRAO: Perfil[] = [
+  { nome: "Conservador", valorizacao: 3, reajuste: 3.5, vacancia: 2 },
+  { nome: "Moderado", valorizacao: 5, reajuste: 4.5, vacancia: 1 },
+  { nome: "Arrojado", valorizacao: 8, reajuste: 6, vacancia: 0.5 },
+];
+
+/** Quanto o imóvel valoriza e rende em cada perfil, em 5 e 10 anos. */
+export function projetarPerfis(a: Anuncio, o: Opcoes, c: Contas) {
+  const preco = a.preco || 0;
+  const base = c.investimento.totalInvestido || preco;
+  return (o.perfis?.length ? o.perfis : PERFIS_PADRAO).map((p) => {
+    const em = (anos: number) => {
+      const valor = preco * Math.pow(1 + p.valorizacao / 100, anos);
+      let alugueis = 0;
+      for (let k = 0; k < anos; k++) alugueis += c.investimento.aluguelLiquido * Math.pow(1 + p.reajuste / 100, k) * Math.max(0, 12 - p.vacancia);
+      const ganho = valor - preco + alugueis;
+      const totalPct = base ? (ganho / base) * 100 : 0;
+      const mensalPct = base ? (Math.pow((base + ganho) / base, 1 / (anos * 12)) - 1) * 100 : 0;
+      return { valor, valorizou: valor - preco, alugueis, ganho, totalPct, mensalPct };
+    };
+    const curva = Array.from({ length: 11 }, (_, n) => preco * Math.pow(1 + p.valorizacao / 100, n));
+    return { ...p, cinco: em(5), dez: em(10), curva };
+  });
+}
 
 export const CORRETOR_PADRAO = { corretorNome: "Estevão Venancio", corretorFone: "(11) 96177-8929", corretorEmpresa: "", corretorCreci: "" };
 
@@ -463,6 +490,13 @@ function composicao(a: Anuncio, c: Contas, o: Opcoes) {
 }
 
 export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, extra: { previa?: boolean } = {}) {
+  // numera páginas e seções na ordem em que aparecem (a ordem muda entre investimento e moradia)
+  let np = 0, ns = 0;
+  return montarHtml(a, o, prontas, extra)
+    .replace(/<span class="num">\d+<\/span>/g, () => `<span class="num">${String(++np).padStart(2, "0")}</span>`)
+    .replace(/<em><i>\d+<\/i>/g, () => `<em><i>${String(++ns).padStart(2, "0")}</i>`);
+}
+function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, extra: { previa?: boolean } = {}) {
   const T = temaPorId(o.tema);
   AZUL = T.p;
   AMBAR = T.d;
@@ -627,6 +661,51 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
     true,
   );
 
+  // ---- valorização e rendimento: 3 perfis
+  const perfis = projetarPerfis(a, o, c);
+  const CORES_PERFIL = ["#64748b", AMBAR, "#059669"];
+  const graficoPerfis = () => {
+    const W = 520, H = 150, pl = 54, pr = 10, pt = 10, pb = 22;
+    const todos = perfis.flatMap((p) => p.curva);
+    const min = Math.min(...todos) * 0.97, max = Math.max(...todos) * 1.02;
+    const x = (n: number) => pl + (n / 10) * (W - pl - pr);
+    const y = (v: number) => pt + (1 - (v - min) / (max - min || 1)) * (H - pt - pb);
+    const grade = [0, 0.5, 1].map((t) => { const v = min + t * (max - min); return `<line x1="${pl}" x2="${W - pr}" y1="${y(v)}" y2="${y(v)}" stroke="#e2e8f0"/><text x="${pl - 6}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="#94a3b8">${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 0 })} mil</text>`; }).join("");
+    const eixo = [0, 5, 10].map((n) => `<text x="${x(n)}" y="${H - 6}" text-anchor="${n === 10 ? "end" : n ? "middle" : "start"}" font-size="9" fill="#94a3b8">${n ? `${n} anos` : "hoje"}</text>`).join("");
+    const linhas = perfis.map((p, k) => `<polyline fill="none" stroke="${CORES_PERFIL[k]}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" points="${p.curva.map((v, n) => `${x(n).toFixed(1)},${y(v).toFixed(1)}`).join(" ")}"/><circle cx="${x(10)}" cy="${y(p.curva[10])}" r="3.2" fill="${CORES_PERFIL[k]}"/>`).join("");
+    return `<svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Valor do imóvel em 10 anos nos três perfis">${grade}${eixo}${linhas}</svg>`;
+  };
+  const cartaoPerfil = (p: (typeof perfis)[number], k: number) => `
+    <div class="perfil" style="--cor:${CORES_PERFIL[k]}">
+      <div class="pf-topo"><i></i><b>${esc(p.nome)}</b></div>
+      <div class="pf-prem">Valoriza ${String(p.valorizacao).replace(".", ",")}% a.a. · aluguel +${String(p.reajuste).replace(".", ",")}% a.a. · ${String(p.vacancia).replace(".", ",")} ${p.vacancia === 1 ? "mês vazio" : "meses vazios"}/ano</div>
+      <div class="pf-bloco"><span>Em 5 anos</span>
+        <div class="pf-l"><em>Imóvel vale</em><strong>${brl0(p.cinco.valor)}</strong></div>
+        <div class="pf-l"><em>Aluguéis recebidos</em><strong>${brl0(p.cinco.alugueis)}</strong></div>
+        <div class="pf-l pf-ganho"><em>Ganho total</em><strong>${brl0(p.cinco.ganho)}</strong></div>
+      </div>
+      <div class="pf-bloco"><span>Em 10 anos</span>
+        <div class="pf-l"><em>Imóvel vale</em><strong>${brl0(p.dez.valor)}</strong></div>
+        <div class="pf-l"><em>Aluguéis recebidos</em><strong>${brl0(p.dez.alugueis)}</strong></div>
+        <div class="pf-l pf-ganho"><em>Ganho total</em><strong>${brl0(p.dez.ganho)}</strong></div>
+      </div>
+      <div class="pf-rende"><b>${p2(p.dez.mensalPct)}</b><small>ao mês, somando aluguel e valorização (10 anos)</small></div>
+    </div>`;
+  const perfisHtml = a.preco
+    ? pagina(
+        `${secao("Valorização e rendimento", "Três cenários para o seu dinheiro")}
+     <p class="pf-intro">Quanto o imóvel pode valer e render nos próximos anos, em três cenários: do mais cauteloso ao mais otimista. As contas partem do aluguel líquido de <b>${brl0(inv.aluguelLiquido)}</b> e de tudo o que você investe: <b>${brl0(inv.totalInvestido)}</b>.</p>
+     <div class="perfis">${perfis.map(cartaoPerfil).join("")}</div>
+     <h3>Valor do imóvel ao longo de 10 anos</h3>
+     <div class="grafico">${graficoPerfis()}</div>
+     <div class="legenda">${perfis.map((p, k) => `<span><i style="background:${CORES_PERFIL[k]}"></i>${esc(p.nome)}</span>`).join("")}</div>
+     <p class="nota">Projeções de referência, não são promessa de resultado: a valorização e o aluguel dependem do mercado. Valores sem descontar imposto de renda sobre o aluguel.</p>`,
+        "",
+        true,
+        true,
+      )
+    : "";
+
   // ---- financiamento
   const finHtml = pagina(
     `${secao("Financiamento", "Como fica a compra")}
@@ -663,7 +742,7 @@ export function htmlApresentacao(a: Anuncio, o: Opcoes, prontas?: Map<string, Fo
     false,
   );
 
-  const miolo = o.objetivo === "investimento" ? invHtml + finHtml : finHtml + invHtml;
+  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + finHtml : finHtml + invHtml + perfisHtml;
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -794,6 +873,25 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .faixa-info{margin-top:6mm;background:linear-gradient(120deg,${AZUL},${rgba(T.p, 0.85)});color:#fff;border-radius:4mm;padding:4.5mm 6mm;font-size:13.5px;box-shadow:0 10px 24px ${rgba(T.p, 0.22)}}
 .faixa-info b{color:${AMBAR}}
 .faixa-info.verde{background:#ecfdf5;color:#065f46;border:1px solid #a7f3d0}.faixa-info.verde b{color:#047857}
+
+/* perfis de valorização */
+.pf-intro{font-size:13px;color:#475569;line-height:1.55;margin:0 0 4mm}
+.pf-intro b{color:${AZUL}}
+.perfis{display:grid;grid-template-columns:repeat(3,1fr);gap:3mm}
+.perfil{background:#fff;border:1px solid #e8edf3;border-top:4px solid var(--cor);border-radius:4mm;padding:3.5mm;display:flex;flex-direction:column;gap:2.5mm;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.pf-topo{display:flex;align-items:center;gap:2mm}
+.pf-topo i{width:9px;height:9px;border-radius:99px;background:var(--cor)}
+.pf-topo b{font-size:14px;color:${AZUL}}
+.pf-prem{font-size:9.5px;color:#64748b;line-height:1.4;min-height:7mm}
+.pf-bloco{border-top:1px solid #eef2f6;padding-top:2mm}
+.pf-bloco>span{display:block;font-size:9.5px;color:#94a3b8;text-transform:uppercase;letter-spacing:.08em;margin-bottom:1mm}
+.pf-l{display:flex;justify-content:space-between;align-items:baseline;gap:2mm;padding:.6mm 0}
+.pf-l em{font-style:normal;font-size:10.5px;color:#475569}
+.pf-l strong{font-size:11.5px;color:#0f172a;white-space:nowrap}
+.pf-ganho strong{color:var(--cor);font-size:12.5px}
+.pf-rende{margin-top:auto;background:${T.claro};border-radius:3mm;padding:2.5mm;text-align:center}
+.pf-rende b{display:block;font-size:19px;color:var(--cor)}
+.pf-rende small{font-size:9px;color:#64748b;line-height:1.3;display:block}
 
 /* financiamento */
 .fin-cards{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
