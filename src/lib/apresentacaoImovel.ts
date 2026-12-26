@@ -663,9 +663,9 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   let pag = 0;
   // faixa de foto que ocupa o espaço que sobra no fim da página (vai girando pelas fotos escolhidas)
   const deitadas = fotos.slice(1).filter((u) => !ehRetrato(u));
-  const paraFaixa = deitadas.length ? deitadas : [];
+  const paraFaixa = deitadas.length ? deitadas : fotos.length ? fotos : [];
   let nFaixa = 0;
-  const faixa = () => (paraFaixa.length ? `<div class="banda" style="background-image:${urlCss(src(paraFaixa[(nFaixa++ * 3 + 1) % paraFaixa.length]))}"></div>` : "");
+  const faixa = () => (paraFaixa.length ? `<div class="banda"><i style="background-image:${urlCss(src(paraFaixa[(nFaixa++ * 3 + 1) % paraFaixa.length]))}"></i></div>` : "");
   const pagina = (conteudo: string, classe = "", cabecalho = true, comFaixa = false) => {
     pag++;
     return `<section class="pagina ${classe}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>`;
@@ -783,7 +783,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
            <p class="nota">Valores da tabela de ${esc(tb.mes)}, sujeitos a alteração pela incorporadora.</p>`,
           "",
           true,
-          pi === pags.length - 1 && ls.length <= 6,
+          true,
         )).join("");
       })()
     : "";
@@ -888,7 +888,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const m2Este = a.preco && a.area ? a.preco / a.area : 0;
   const cartaoComp = (x: Comparavel) => `
     <div class="cmp">
-      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}"><span>${esc(x.fonte)}${x.situacao ? ` · ${esc(x.situacao)}` : ""}</span></div>
+      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}">${x.situacao && !/^pronto$/i.test(x.situacao) ? `<span>${esc(x.situacao)}</span>` : ""}</div>
       <div class="cmp-txt">
         <b>${esc(x.titulo)}</b>
         <div class="cmp-l"><em>Valor</em><strong>${brl0(x.preco)}</strong></div>
@@ -906,8 +906,8 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
        <div><span>Diferença</span><b>${m2Este && a.mercado?.m2Medio ? `${m2Este <= a.mercado.m2Medio ? "−" : "+"}${p1(Math.abs(m2Este / a.mercado.m2Medio - 1) * 100)}` : "—"}</b><small>${m2Este && a.mercado?.m2Medio ? (m2Este <= a.mercado.m2Medio ? "abaixo da média" : "acima da média") : ""}</small></div>
        <div class="n-escuro"><span>Aluguel na região</span><b>${a.mercado?.rendaP50 ? `${p2(a.mercado.rendaP50 * 100)}` : "—"}</b><small>ao mês (mediana)</small></div>
      </div>
-     <div class="cmps">${comp.map(cartaoComp).join("")}</div>
-     <p class="nota">Anúncios públicos do QuintoAndar e da Órulo em ${esc(a.mercado?.mes || "")}, no mesmo perfil (região, tamanho e faixa de valor). Fotos dos próprios anúncios; valores pedidos, que podem mudar.</p>`,
+     <div class="cmps n${comp.length}">${comp.map(cartaoComp).join("")}</div>
+     <p class="nota">Imóveis à venda no mesmo perfil (região, tamanho e faixa de valor), pesquisados em ${esc(a.mercado?.mes || "")}. Valores pedidos, que podem mudar.</p>`,
         "",
         true,
         false,
@@ -919,7 +919,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const mA = a.mercado;
   const cartaoAlug = (x: Comparavel) => `
     <div class="cmp">
-      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}"><span>${esc(x.fonte)} · para alugar</span></div>
+      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}"></div>
       <div class="cmp-txt">
         <b>${esc(x.titulo)}</b>
         <div class="cmp-l"><em>Aluguel</em><strong>${brl0(Number(x.aluguel) || 0)}/mês</strong></div>
@@ -934,12 +934,12 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
         `${secao("Comparativo de aluguel", `Quanto se cobra de aluguel ${a.bairro ? esc(noLugar(a.bairro)) : "na região"}`)}
      <div class="numeros">
        <div class="n-grande"><span>Aluguel típico</span><b>${mA?.aluguelP50 ? brl0(mA.aluguelP50) : "—"}</b><small>por mês (mediana)</small></div>
-       <div><span>Faixa de mercado</span><b>${mA?.aluguelP25 && mA?.aluguelP75 ? `R$ ${(mA.aluguelP25 / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}–${(mA.aluguelP75 / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : "—"}</b><small>por mês</small></div>
+       <div><span>Faixa de mercado</span><b style="font-size:15px;white-space:nowrap">${mA?.aluguelP25 && mA?.aluguelP75 ? `R$ ${(mA.aluguelP25 / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}–${(mA.aluguelP75 / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : "—"}</b><small>por mês</small></div>
        <div><span>Aluguel por m²</span><b>${mA?.aluguelM2 ? brl0(mA.aluguelM2) : "—"}</b><small>por mês</small></div>
        <div class="n-escuro"><span>Rende sobre o valor</span><b>${rendeMediana ? p2(rendeMediana) : "—"}</b><small>ao mês, bruto</small></div>
      </div>
-     <div class="cmps">${alug.map(cartaoAlug).join("")}</div>
-     <p class="nota">Anúncios públicos de aluguel do QuintoAndar em ${esc(mA?.mes || "")}, no mesmo perfil (região, tamanho e número de dormitórios)${mA?.paraAlugar ? `: ${mA.paraAlugar} ${mA.paraAlugar === 1 ? "anúncio encontrado" : "anúncios encontrados"}` : ""}. Valores pedidos pelos proprietários, sem contar condomínio e IPTU, e que podem mudar.</p>`,
+     <div class="cmps n${alug.length}">${alug.map(cartaoAlug).join("")}</div>
+     <p class="nota">Imóveis para alugar no mesmo perfil (região, tamanho e número de dormitórios), pesquisados em ${esc(mA?.mes || "")}${mA?.paraAlugar ? `: ${mA.paraAlugar} ${mA.paraAlugar === 1 ? "imóvel encontrado" : "imóveis encontrados"}` : ""}. Valores pedidos pelos proprietários, sem contar condomínio e IPTU, e que podem mudar.</p>`,
         "",
         true,
         false,
@@ -1001,6 +1001,9 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   }
   const extrasHtml = gruposEx.map((g, gi) => pagina(
     `${gi === 0 ? secao("Destaques", a.bairro ? `O que está acontecendo ${esc(noLugar(a.bairro))}` : "O que está acontecendo na região") : ""}<div class="exs">${g.map(cartaoExtra).join("")}</div>`,
+    "",
+    true,
+    true,
   )).join("");
 
   const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + aluguelHtml + extrasHtml + finHtml : extrasHtml + finHtml + compHtml + aluguelHtml + invHtml + perfisHtml;
@@ -1014,7 +1017,9 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
 body{margin:0;font-family:Inter,"Segoe UI",Roboto,Arial,sans-serif;color:#0f172a;background:#cbd5e1;-webkit-print-color-adjust:exact;print-color-adjust:exact}
 .pagina{width:210mm;height:297mm;margin:10mm auto;background:radial-gradient(130mm 90mm at 100% 0%,${rgba(T.d, 0.09)},transparent 70%),radial-gradient(110mm 80mm at 0% 100%,${rgba(T.p, 0.05)},transparent 70%),#fff;position:relative;padding:21mm 15mm 18mm;overflow:hidden;page-break-after:always;break-after:page;box-shadow:0 10px 30px rgba(0,0,0,.15);display:flex;flex-direction:column}
 .pagina>*{flex:none}
-.pagina>.banda{flex:1 1 0;min-height:0;max-height:95mm;margin-top:7mm;border-radius:4mm;background:#e2e8f0 center/cover no-repeat;box-shadow:0 8px 24px rgba(15,23,42,.12)}
+.pagina>.banda{flex:1 1 0;min-height:0;position:relative;container-type:size}
+.banda>i{position:absolute;left:0;right:0;top:6mm;bottom:0;border-radius:4mm;background:#e2e8f0 center/cover no-repeat;box-shadow:0 8px 24px rgba(15,23,42,.12)}
+@container (max-height:32mm){.banda>i{display:none}}
 @media print{body{background:#fff}.pagina{margin:0;box-shadow:none}}
 .serif,h1,h2.grande,.secao,.fim h2{font-family:${T.titulo}}
 .topo{position:absolute;top:8mm;left:15mm;right:15mm;display:flex;justify-content:space-between;align-items:center;font-size:9px;letter-spacing:.18em;text-transform:uppercase;color:#94a3b8}
@@ -1109,7 +1114,8 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .numeros small{font-size:10px;color:#94a3b8}
 .n-grande{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)})!important;box-shadow:0 10px 24px ${rgba(T.p, 0.28)}!important;border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
 .nota.fontes{font-size:9px;line-height:1.35;margin-top:2.5mm}
-.exs{display:flex;flex-direction:column;gap:5mm;margin-top:5mm;flex:1 1 0;min-height:0}
+.exs{display:flex;flex-direction:column;gap:5mm;margin-top:5mm;min-height:0}
+.exs:has(.ex-img){flex:1 1 0!important}
 .ex{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04);display:flex;flex:0 0 auto;min-height:58mm}
 .ex-foto{width:42%;flex:none;background:#eef2f6 center/cover no-repeat}
 .ex-corpo{padding:5mm;display:flex;flex-direction:column;gap:2mm;justify-content:center}
@@ -1123,9 +1129,12 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .ex-leg{font-size:11.5px;color:#475569;padding:2.5mm 4mm;margin:0;border-top:1px solid #eef2f6}
 .pf-aluguel{display:flex;flex-direction:column;background:${rgba(T.d, 0.08)};border-radius:3mm;padding:2.5mm 3mm;margin:2mm 0}
 .pf-aluguel span{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b}.pf-aluguel b{font-size:16px;color:${AZUL}}.pf-aluguel small{font-size:9.5px;color:#64748b}
-.cmps{display:grid;grid-template-columns:repeat(3,1fr);gap:3.5mm;margin-top:6mm}
-.cmp{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04)}
-.cmp-foto{height:34mm;background:#eef2f6 center/cover no-repeat;position:relative}
+.cmps{display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:1fr;gap:3.5mm;margin-top:6mm;flex:1 1 0!important;min-height:0}
+.cmps>.cmp{grid-column:span 2}
+.cmps.n1>.cmp{grid-column:span 6}.cmps.n2>.cmp,.cmps.n4>.cmp{grid-column:span 3}.cmps.n5>.cmp:nth-child(n+4){grid-column:span 3}
+.cmp{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04);display:flex;flex-direction:column;min-height:0}
+.cmp-foto{flex:1 1 0;min-height:28mm;background:#eef2f6 center/cover no-repeat;position:relative}
+.cmp-txt{flex:none}
 .cmp-foto span{position:absolute;left:2mm;top:2mm;background:rgba(1,52,89,.85);color:#fff;font-size:8.5px;font-weight:700;padding:1mm 2mm;border-radius:2mm;text-transform:uppercase;letter-spacing:.05em}
 .cmp-txt{padding:3mm}.cmp-txt>b{display:block;font-size:11.5px;color:${AZUL};margin-bottom:1.5mm;line-height:1.25;min-height:7mm}
 .cmp-l{display:flex;justify-content:space-between;font-size:10.5px;padding:.6mm 0;border-top:1px dashed #eef2f6}.cmp-l em{font-style:normal;color:#64748b}.cmp-l strong{color:#0f172a}
