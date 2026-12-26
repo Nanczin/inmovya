@@ -517,7 +517,7 @@ const rgba = (hex: string, a: number) => {
 };
 
 // ---------- fotos: tira as faixas (pretas/brancas) e descobre a orientação ----------
-export type FotoPronta = { src: string; w: number; h: number; orient: "retrato" | "paisagem" | "quadrada" };
+export type FotoPronta = { src: string; w: number; h: number; orient: "retrato" | "paisagem" | "quadrada"; fundo?: string };
 const fotoMaior = (u: string) => u.replace("/img/xlg/", "/img/1280x/").replace("/img/med/", "/img/1280x/");
 function carregarImg(u: string, cors: boolean) {
   return new Promise<HTMLImageElement | null>((res) => {
@@ -543,14 +543,15 @@ function recortar(img: HTMLImageElement): FotoPronta | null {
     const { data } = cx.getImageData(0, 0, cv.width, cv.height);
     const w = cv.width, h = cv.height;
     const lum = (x: number, y: number) => { const k = (y * w + x) * 4; return 0.299 * data[k] + 0.587 * data[k + 1] + 0.114 * data[k + 2]; };
-    const lisa = (vals: number[]) => { const m = vals.reduce((s, v) => s + v, 0) / vals.length; return Math.sqrt(vals.reduce((s, v) => s + (v - m) * (v - m), 0) / vals.length) < 7; };
+    // faixa = linha/coluna lisa E quase preta ou quase branca (parede, teto e piso lisos NÃO são faixa)
+    const lisa = (vals: number[]) => { const m = vals.reduce((s, v) => s + v, 0) / vals.length; const dp = Math.sqrt(vals.reduce((s, v) => s + (v - m) * (v - m), 0) / vals.length); return dp < 4 && (m < 22 || m > 246); };
     const col = (x: number) => { const v: number[] = []; for (let y = 0; y < h; y += 6) v.push(lum(x, y)); return v; };
     const lin = (y: number) => { const v: number[] = []; for (let x = 0; x < w; x += 6) v.push(lum(x, y)); return v; };
     let x0 = 0, x1 = w - 1, y0 = 0, y1 = h - 1;
-    while (x0 < w * 0.4 && lisa(col(x0))) x0 += 2;
-    while (x1 > w * 0.6 && lisa(col(x1))) x1 -= 2;
-    while (y0 < h * 0.4 && lisa(lin(y0))) y0 += 2;
-    while (y1 > h * 0.6 && lisa(lin(y1))) y1 -= 2;
+    while (x0 < w * 0.22 && lisa(col(x0))) x0 += 2;
+    while (x1 > w * 0.78 && lisa(col(x1))) x1 -= 2;
+    while (y0 < h * 0.22 && lisa(lin(y0))) y0 += 2;
+    while (y1 > h * 0.78 && lisa(lin(y1))) y1 -= 2;
     // só recorta faixas de verdade (mais de 3% do lado)
     if (x0 < w * 0.03) x0 = 0;
     if (w - 1 - x1 < w * 0.03) x1 = w - 1;
@@ -561,7 +562,17 @@ function recortar(img: HTMLImageElement): FotoPronta | null {
     out.width = cw;
     out.height = ch;
     out.getContext("2d")!.drawImage(cv, x0, y0, cw, ch, 0, 0, cw, ch);
-    return { src: out.toDataURL("image/jpeg", 0.86), w: cw, h: ch, orient: orientDe(cw, ch) };
+    // fundo desfocado da própria foto: preenche a moldura quando a foto não tem o mesmo formato (nada é cortado)
+    let fundo: string | undefined;
+    try {
+      const fc = document.createElement("canvas");
+      fc.width = 96; fc.height = Math.max(1, Math.round((96 * ch) / cw));
+      const g = fc.getContext("2d")!;
+      g.filter = "blur(5px) saturate(.9) brightness(.92)";
+      g.drawImage(out, -8, -8, fc.width + 16, fc.height + 16);
+      fundo = fc.toDataURL("image/jpeg", 0.7);
+    } catch { /* sem fundo */ }
+    return { src: out.toDataURL("image/jpeg", 0.86), w: cw, h: ch, orient: orientDe(cw, ch), fundo };
   } catch {
     return null; // a imagem não deixa ler os pixels: usa como está
   }
@@ -734,6 +745,17 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const info = (u: string): FotoPronta => prontas?.get(u) || { src: u, w: 4, h: 3, orient: "paisagem" };
   const src = (u: string) => info(u).src;
   const ehRetrato = (u: string) => info(u).orient === "retrato";
+  // foto inteira na moldura: se o formato da foto for bem diferente do da moldura, mostra a foto toda
+  // (contain) sobre um fundo desfocado dela mesma, em vez de cortar; se for parecido, preenche normalmente
+  const bg = (u: string, moldura?: number, limite = 0.12) => {
+    const f = info(u);
+    if (moldura && f.w > 4 && f.h > 4) {
+      const r = f.w / f.h, corte = 1 - Math.min(r / moldura, moldura / r);
+      if (corte < limite || !f.fundo) return `background-image:${urlCss(f.src)}`;
+    }
+    if (f.fundo) return `background-image:${urlCss(f.src)},${urlCss(f.fundo)};background-size:contain,cover;background-position:center,center;background-repeat:no-repeat,no-repeat`;
+    return `background-image:${urlCss(f.src)}`;
+  };
   const capa = fotos[0] || "";
   // fotos de abertura das seções e o resto vai para a galeria (cada uma onde o formato dela encaixa)
   const resto = fotos.slice(1);
@@ -761,7 +783,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   };
   let nSecao = 0;
   const secao = (kicker: string, tituloSecao: string, mt = false) => `<h2 class="secao${mt ? " mt" : ""}"><em><i>${String(++nSecao).padStart(2, "0")}</i>${kicker}</em>${tituloSecao}</h2>`;
-  const fig = (u: string, cls = "") => `<figure class="${cls}" style="background-image:${urlCss(src(u))}">${legenda(u) ? `<figcaption>${esc(legenda(u))}</figcaption>` : ""}</figure>`;
+  const fig = (u: string, cls = "") => `<figure class="${cls}" style="${bg(u)}">${legenda(u) ? `<figcaption>${esc(legenda(u))}</figcaption>` : ""}</figure>`;
 
   // ---- capa
   const destaques = [
@@ -779,7 +801,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   ].filter(Boolean);
   const tamTitulo = titulo.length > 46 ? "t-p" : titulo.length > 30 ? "t-m" : "t-g";
   const capaHtml = pagina(
-    `<div class="livro-foto" style="background-image:${urlCss(src(capa))}"></div>
+    `<div class="livro-foto" style="${bg(capa, 210 / 187, 0.3)}"></div>
      <div class="livro-topo">${o.cliente ? `<span>Preparado para ${esc(o.cliente)}</span>` : "<span></span>"}<span>${esc(hoje)}</span></div>
      <div class="livro-lombada"></div>
      <div class="livro-painel">
@@ -797,7 +819,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   // ---- carta de abertura
   const cartaHtml = pagina(
     `<div class="carta ${cartaRetrato ? "" : "deitada"}">
-       <div class="carta-foto" style="background-image:${urlCss(src(heroImovel || capa))}"></div>
+       <div class="carta-foto" style="${bg(heroImovel || capa, cartaRetrato ? 72 / 235 : 176 / 118)}"></div>
        <div class="carta-txt">
          <div class="selo-t">Uma seleção para você</div>
          <h2 class="grande">${o.cliente ? `Olá, ${esc(primeiroNome(o.cliente))}.` : "Olá!"}</h2>
@@ -999,7 +1021,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const m2Este = a.preco && a.area ? a.preco / a.area : 0;
   const cartaoComp = (x: Comparavel) => `
     <div class="cmp">
-      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}">${x.situacao && !/^pronto$/i.test(x.situacao) ? `<span>${esc(x.situacao)}</span>` : ""}</div>
+      <div class="cmp-foto" style="${x.foto ? bg(x.foto) : "background-image:none"}">${x.situacao && !/^pronto$/i.test(x.situacao) ? `<span>${esc(x.situacao)}</span>` : ""}</div>
       <div class="cmp-txt">
         <b>${esc(x.titulo)}</b>
         <div class="cmp-l"><em>Valor</em><strong>${brl0(x.preco)}</strong></div>
@@ -1030,7 +1052,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const mA = a.mercado;
   const cartaoAlug = (x: Comparavel) => `
     <div class="cmp">
-      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}"></div>
+      <div class="cmp-foto" style="${x.foto ? bg(x.foto) : "background-image:none"}"></div>
       <div class="cmp-txt">
         <b>${esc(x.titulo)}</b>
         <div class="cmp-l"><em>Aluguel</em><strong>${brl0(Number(x.aluguel) || 0)}/mês</strong></div>
@@ -1084,7 +1106,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const foneWA = telefoneWA(o.corretorFone);
   const linkWA = foneWA.length >= 12 ? `https://wa.me/${foneWA}?text=${encodeURIComponent(`Olá${o.corretorNome ? `, ${primeiroNome(o.corretorNome)}` : ""}! Vi a apresentação ${a.titulo ? doTitulo(tituloLimpo(a.titulo)) : "do imóvel"} e quero agendar uma visita.`)}` : "";
   const fimHtml = pagina(
-    `<div class="fim-bg" style="background-image:${urlCss(src(heroFinal))}"></div><div class="fim-veu"></div><div class="moldura"></div>
+    `<div class="fim-bg" style="${bg(heroFinal, 210 / 297)}"></div><div class="fim-veu"></div><div class="moldura"></div>
      <div class="fim-txt">
        <div class="kicker">Próximo passo</div>
        <h2>Vamos conhecer pessoalmente?</h2>
@@ -1107,7 +1129,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     ? `<div class="ex ex-img">${x.imagem ? `<div class="ex-foto-cheia" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}${x.titulo || x.contexto ? `<div class="ex-corpo">${x.titulo ? `<b class="ex-leg">${esc(x.titulo)}</b>` : ""}${porque(x)}</div>` : ""}</div>`
     : x.tipo === "texto"
       ? `<div class="ex ex-txt"><div class="ex-aspas">“</div><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo)}</p>` : ""}${porque(x)}</div>`
-      : `<div class="ex${x.imagem ? " com-foto" : " ex-txt"}">${x.imagem ? `<div class="ex-foto" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}<div class="ex-corpo"><span class="ex-fonte">${esc(x.fonte || "Notícia")}${x.data ? ` · ${esc(x.data)}` : ""}</span><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo.length > 260 ? x.resumo.slice(0, 260) + "…" : x.resumo)}</p>` : ""}${porque(x)}</div></div>`;
+      : `<div class="ex${x.imagem ? " com-foto" : " ex-txt"}">${x.imagem ? `<div class="ex-foto" style="${bg(x.imagem)}"></div>` : ""}<div class="ex-corpo"><span class="ex-fonte">${esc(x.fonte || "Notícia")}${x.data ? ` · ${esc(x.data)}` : ""}</span><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo.length > 260 ? x.resumo.slice(0, 260) + "…" : x.resumo)}</p>` : ""}${porque(x)}</div></div>`;
   const pesoEx = (x: Extra) => (x.tipo === "imagem" ? 2 : x.imagem ? 1.5 : 1);
   const paginasExtras = (lista: Extra[], kicker: string, tituloSec: string, intro: string) => {
     const grupos: Extra[][] = [];
