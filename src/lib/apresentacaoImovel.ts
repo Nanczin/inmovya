@@ -32,11 +32,16 @@ export type Anuncio = {
   // só empreendimentos (Órulo): tabela do mês e imagens das plantas
   tabela?: TabelaEmp | null;
   plantas?: { url: string; legenda: string }[];
+  // comparativo de mercado (anúncios parecidos) e a rentabilidade de aluguel do bairro
+  comparaveis?: Comparavel[];
+  mercado?: Mercado | null;
 };
+export type Comparavel = { fonte: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; m2: number | null; renda: number | null; foto: string | null; situacao: string };
+export type Mercado = { bairro: string; mes: string; anuncios: number; comRenda: number; rendaP25: number | null; rendaP50: number | null; rendaP75: number | null; m2Medio: number | null; m2P25: number | null; m2P75: number | null };
 export type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
 export type TabelaEmp = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
 /** fotos escolhidas + imagens das plantas (as duas precisam ser preparadas para o PDF) */
-export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url))];
+export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[])];
 
 export type Opcoes = {
   cliente: string; // "Preparado para…"
@@ -65,29 +70,51 @@ export type Opcoes = {
   corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
 
-export type Perfil = { nome: string; valorizacao: number; reajuste: number; vacancia: number }; // % a.a., % a.a., meses vazios por ano
+// valorizacao e reajuste: % a.a.; vacancia: meses vazios por ano; aluguelPct: aluguel bruto em % do preço ao mês
+export type Perfil = { nome: string; valorizacao: number; reajuste: number; vacancia: number; aluguelPct?: number; fonteAluguel?: string };
+/** Dados de mercado usados nos cenários (atualizar quando sair um novo índice). */
+export const DADOS_MERCADO = {
+  quando: "novembro de 2026",
+  vendaSP12m: 3.46, // FipeZAP venda residencial, São Paulo, 12 meses
+  vendaSP2025: 4.56, // FipeZAP venda residencial, São Paulo, ano de 2025
+  vendaBR2025: 6.52, // FipeZAP venda residencial, Brasil, ano de 2025
+  ipca12m: 4.82, // IPCA 12 meses
+  aluguelSP12m: 6.66, // FipeZAP locação residencial, São Paulo, 12 meses
+  aluguelBR12m: 8.64, // FipeZAP locação residencial, Brasil, 12 meses
+  referencia: 1, // referência de rendimento do Estevão: 1% ao mês
+};
 export const PERFIS_PADRAO: Perfil[] = [
-  { nome: "Conservador", valorizacao: 3, reajuste: 3.5, vacancia: 2 },
-  { nome: "Moderado", valorizacao: 5, reajuste: 4.5, vacancia: 1 },
-  { nome: "Arrojado", valorizacao: 8, reajuste: 6, vacancia: 0.5 },
+  { nome: "Conservador", valorizacao: DADOS_MERCADO.vendaSP12m, reajuste: DADOS_MERCADO.ipca12m, vacancia: 2 },
+  { nome: "Moderado", valorizacao: DADOS_MERCADO.vendaSP2025, reajuste: DADOS_MERCADO.aluguelSP12m, vacancia: 1 },
+  { nome: "Arrojado", valorizacao: DADOS_MERCADO.vendaBR2025, reajuste: DADOS_MERCADO.aluguelBR12m, vacancia: 0.5 },
 ];
+/** Os 3 cenários com o aluguel tirado dos anúncios parecidos do bairro (quartil de baixo, mediana e quartil de cima). */
+export function perfisDoMercado(a: Anuncio): Perfil[] {
+  const m = a.mercado;
+  const tem = !!(m?.rendaP25 && m.rendaP50 && m.rendaP75);
+  const rendas = tem ? [m!.rendaP25!, m!.rendaP50!, m!.rendaP75!].map((y) => Math.round(y * 10000) / 100) : [0.8, 1, 1.2];
+  const fonte = tem ? `${m!.comRenda} anúncios parecidos em ${m!.bairro} e região` : "estimativa (sem anúncios parecidos suficientes)";
+  return PERFIS_PADRAO.map((p, i) => ({ ...p, aluguelPct: rendas[i], fonteAluguel: fonte }));
+}
 
 /** Quanto o imóvel valoriza e rende em cada perfil, em 5 e 10 anos. */
 export function projetarPerfis(a: Anuncio, o: Opcoes, c: Contas) {
   const preco = a.preco || 0;
   const base = c.investimento.totalInvestido || preco;
-  return (o.perfis?.length ? o.perfis : PERFIS_PADRAO).map((p) => {
+  return (o.perfis?.length ? o.perfis : perfisDoMercado(a)).map((p) => {
+    const aluguelMes = p.aluguelPct ? (preco * p.aluguelPct) / 100 : o.aluguel;
+    const liquidoMes = p.aluguelPct ? aluguelMes * (1 - (o.taxaAdm || 0) / 100) : c.investimento.aluguelLiquido;
     const em = (anos: number) => {
       const valor = preco * Math.pow(1 + p.valorizacao / 100, anos);
       let alugueis = 0;
-      for (let k = 0; k < anos; k++) alugueis += c.investimento.aluguelLiquido * Math.pow(1 + p.reajuste / 100, k) * Math.max(0, 12 - p.vacancia);
+      for (let k = 0; k < anos; k++) alugueis += liquidoMes * Math.pow(1 + p.reajuste / 100, k) * Math.max(0, 12 - p.vacancia);
       const ganho = valor - preco + alugueis;
       const totalPct = base ? (ganho / base) * 100 : 0;
       const mensalPct = base ? (Math.pow((base + ganho) / base, 1 / (anos * 12)) - 1) * 100 : 0;
       return { valor, valorizou: valor - preco, alugueis, ganho, totalPct, mensalPct };
     };
     const curva = Array.from({ length: 11 }, (_, n) => preco * Math.pow(1 + p.valorizacao / 100, n));
-    return { ...p, cinco: em(5), dez: em(10), curva };
+    return { ...p, aluguelMes, liquidoMes, cinco: em(5), dez: em(10), curva };
   });
 }
 
@@ -95,7 +122,8 @@ export const CORRETOR_PADRAO = { corretorNome: "Estevão Venancio", corretorFone
 
 export function opcoesPadrao(a: Anuncio, cliente = "", objetivo: Opcoes["objetivo"] = "investimento"): Opcoes {
   const salvo = lerCorretor();
-  const aluguel = a.aluguel || (a.preco ? Math.round((a.preco * 0.0045) / 50) * 50 : 0);
+  // sem aluguel no anúncio: usa a referência de 1% ao mês sobre o preço
+  const aluguel = a.aluguel || (a.preco ? Math.round((a.preco * DADOS_MERCADO.referencia) / 100 / 50) * 50 : 0);
   return {
     cliente,
     objetivo,
@@ -224,6 +252,23 @@ export async function lerAnuncio(link: string): Promise<Anuncio> {
   if (d) d.descricao = limparDescricao(d.descricao || "");
   if (d) d.titulo = tituloLimpo(d.titulo);
   if (d?.tipo) d.tipo = TIPOS[d.tipo] || d.tipo.replace(/([a-z])([A-Z])/g, "$1 $2");
+  if (d) await juntarComparaveis(d);
+  return d;
+}
+
+/** Busca imóveis parecidos (mesma região, tamanho e faixa de valor) e a rentabilidade de aluguel do bairro. */
+export async function juntarComparaveis(d: Anuncio) {
+  if (!d?.bairro || !d.preco) return d;
+  try {
+    const r: any = await Promise.race([
+      supabase.functions.invoke("ler-anuncio", { body: { comparaveis: { bairro: d.bairro, preco: d.preco, area: d.area, quartos: d.quartos, tipo: d.tipo, titulo: d.titulo, empreendimento: d.fonte === "Órulo" } } }),
+      new Promise((ok) => setTimeout(() => ok(null), 25000)),
+    ]);
+    if (r?.data?.ok) {
+      d.comparaveis = (r.data.comparaveis || []).map((x: Comparavel) => ({ ...x, titulo: tituloLimpo(x.titulo) }));
+      d.mercado = r.data.mercado || null;
+    }
+  } catch { /* sem comparativo: segue sem ele */ }
   return d;
 }
 
@@ -451,6 +496,7 @@ export function pedirMinhaFoto(telefone?: string): Promise<string | null> {
 }
 const esc = (t: unknown) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const p2 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
+const p1 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
 const anos = (v: number) => (Number.isFinite(v) && v > 0 ? `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} anos` : "—");
 const plural = (n: number | null, um: string, varios: string) => (n == null ? "" : `${n} ${n === 1 ? um : varios}`);
 const k = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3).toLocaleString("pt-BR")} mil` : `${Math.round(v)}`);
@@ -606,7 +652,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
          <div class="resumo">
            ${a.preco ? `<div><span>Valor</span><b>${brl0(a.preco)}</b></div>` : ""}
            ${c.custoMes ? `<div><span>Custo fixo/mês</span><b>${brl0(c.custoMes)}</b></div>` : ""}
-           ${o.objetivo === "investimento" && o.aluguel ? `<div><span>Aluguel ${o.aluguelEstimado ? "estimado" : "de mercado"}</span><b>${brl0(o.aluguel)}</b></div>` : ""}
+           ${o.objetivo === "investimento" && o.aluguel ? `<div><span>Aluguel ${o.aluguelEstimado ? "de referência" : "de mercado"}</span><b>${brl0(o.aluguel)}</b></div>` : ""}
            ${a.preco && a.area ? `<div><span>Preço por m²</span><b>${brl0(a.preco / a.area)}</b></div>` : ""}
          </div>
          <div class="corretor">${o.corretorFoto ? `<div class="avatar foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<br><span>${esc(o.corretorEmpresa)}</span>` : ""}<br><span>${esc(o.corretorFone)}</span></div></div>
@@ -714,7 +760,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
      <div class="inv-topo">
        <div class="anel">${anel(inv.liquidoPct, o.refMensal)}<div class="anel-ref">Sua referência: <b>${p2(o.refMensal)}</b> a.m.</div></div>
        <div class="kpis">
-         <div><span>Aluguel ${o.aluguelEstimado ? "estimado" : "de mercado"}</span><b>${brl0(o.aluguel)}</b><small>por mês</small></div>
+         <div><span>Aluguel ${o.aluguelEstimado ? "de referência" : "de mercado"}</span><b>${brl0(o.aluguel)}</b><small>${o.aluguelEstimado ? `por mês (${p2(a.preco ? (o.aluguel / a.preco) * 100 : 0)} do valor)` : "por mês"}</small></div>
          <div><span>Aluguel líquido</span><b>${brl0(inv.aluguelLiquido)}</b><small>após ${o.taxaAdm}% de administração</small></div>
          <div><span>Renda no ano</span><b>${brl0(inv.rendaAno)}</b><small>líquida</small></div>
          <div><span>Retorno do valor</span><b>${anos(inv.paybackAnos)}</b><small>só com o aluguel</small></div>
@@ -728,7 +774,8 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
      <h3>Para onde vai o dinheiro · total ${brl0(inv.totalInvestido)}</h3>
      ${composicao(a, c, o)}
      <div class="faixa-info">Para render <b>${p2(o.refMensal)} ao mês</b> líquido, o aluguel precisaria ser de <b>${brl0(inv.aluguelParaRef)}</b>.</div>
-     <p class="nota">Valores de referência${o.aluguelEstimado ? "; o aluguel é uma estimativa para a região e o padrão do imóvel" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
+     ${a.mercado?.rendaP50 ? `<div class="faixa-info verde">No mercado de ${esc(a.mercado.bairro)}, imóveis parecidos rendem de <b>${p2(a.mercado.rendaP25! * 100)}</b> a <b>${p2(a.mercado.rendaP75! * 100)}</b> ao mês de aluguel bruto (mediana <b>${p2(a.mercado.rendaP50 * 100)}</b>), em ${a.mercado.comRenda} anúncios de ${esc(a.mercado.mes)}.</div>` : ""}
+     <p class="nota">Valores de referência${o.aluguelEstimado ? "; sem aluguel no anúncio, a conta usa a referência de 1% ao mês sobre o valor" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
     "",
     true,
     true,
@@ -738,7 +785,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const perfis = projetarPerfis(a, o, c);
   const CORES_PERFIL = ["#64748b", AMBAR, "#059669"];
   const graficoPerfis = () => {
-    const W = 520, H = 150, pl = 54, pr = 10, pt = 10, pb = 22;
+    const W = 520, H = 118, pl = 54, pr = 10, pt = 10, pb = 22;
     const todos = perfis.flatMap((p) => p.curva);
     const min = Math.min(...todos) * 0.97, max = Math.max(...todos) * 1.02;
     const x = (n: number) => pl + (n / 10) * (W - pl - pr);
@@ -751,6 +798,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const cartaoPerfil = (p: (typeof perfis)[number], k: number) => `
     <div class="perfil" style="--cor:${CORES_PERFIL[k]}">
       <div class="pf-topo"><i></i><b>${esc(p.nome)}</b></div>
+      <div class="pf-aluguel"><span>Aluguel</span><b>${brl0(p.aluguelMes)}</b><small>${p.aluguelPct ? `${p2(p.aluguelPct)} ao mês · ` : ""}${p.aluguelPct && p.aluguelPct >= DADOS_MERCADO.referencia ? "acima" : "abaixo"} da referência de 1%</small></div>
       <div class="pf-prem">Valoriza ${String(p.valorizacao).replace(".", ",")}% a.a. · aluguel +${String(p.reajuste).replace(".", ",")}% a.a. · ${String(p.vacancia).replace(".", ",")} ${p.vacancia === 1 ? "mês vazio" : "meses vazios"}/ano</div>
       <div class="pf-bloco"><span>Em 5 anos</span>
         <div class="pf-l"><em>Imóvel vale</em><strong>${brl0(p.cinco.valor)}</strong></div>
@@ -767,15 +815,46 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const perfisHtml = a.preco
     ? pagina(
         `${secao("Valorização e rendimento", "Três cenários para o seu dinheiro")}
-     <p class="pf-intro">Quanto o imóvel pode valer e render nos próximos anos, em três cenários: do mais cauteloso ao mais otimista. As contas partem do aluguel líquido de <b>${brl0(inv.aluguelLiquido)}</b> e de tudo o que você investe: <b>${brl0(inv.totalInvestido)}</b>.</p>
+     <p class="pf-intro">Referência: <b>1% ao mês</b>. Os cenários usam dados de mercado: aluguel de ${esc(perfis[0]?.fonteAluguel || "anúncios parecidos")}; valorização e reajuste pelos índices FipeZAP e IPCA. Investimento total: <b>${brl0(inv.totalInvestido)}</b>.</p>
      <div class="perfis">${perfis.map(cartaoPerfil).join("")}</div>
      <h3>Valor do imóvel ao longo de 10 anos</h3>
      <div class="grafico">${graficoPerfis()}</div>
      <div class="legenda">${perfis.map((p, k) => `<span><i style="background:${CORES_PERFIL[k]}"></i>${esc(p.nome)}</span>`).join("")}</div>
-     <p class="nota">Projeções de referência, não são promessa de resultado: a valorização e o aluguel dependem do mercado. Valores sem descontar imposto de renda sobre o aluguel.</p>`,
+     <p class="nota fontes">Fontes (${esc(DADOS_MERCADO.quando)}): valorização: conservador = FipeZAP venda São Paulo 12 meses (+${String(DADOS_MERCADO.vendaSP12m).replace(".", ",")}%), moderado = São Paulo em 2025 (+${String(DADOS_MERCADO.vendaSP2025).replace(".", ",")}%), arrojado = Brasil em 2025 (+${String(DADOS_MERCADO.vendaBR2025).replace(".", ",")}%). Reajuste do aluguel: IPCA 12 meses (+${String(DADOS_MERCADO.ipca12m).replace(".", ",")}%), FipeZAP locação São Paulo (+${String(DADOS_MERCADO.aluguelSP12m).replace(".", ",")}%) e Brasil (+${String(DADOS_MERCADO.aluguelBR12m).replace(".", ",")}%). Aluguel: quartil de baixo, mediana e quartil de cima dos anúncios parecidos. Projeções, não promessa de resultado; sem descontar imposto de renda.</p>`,
         "",
         true,
         true,
+      )
+    : "";
+
+  // ---- comparativo: anúncios parecidos (fotos dos próprios anúncios, sem link nem endereço)
+  const comp = (a.comparaveis || []).slice(0, 6);
+  const m2Este = a.preco && a.area ? a.preco / a.area : 0;
+  const cartaoComp = (x: Comparavel) => `
+    <div class="cmp">
+      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}"><span>${esc(x.fonte)}${x.situacao ? ` · ${esc(x.situacao)}` : ""}</span></div>
+      <div class="cmp-txt">
+        <b>${esc(x.titulo)}</b>
+        <div class="cmp-l"><em>Valor</em><strong>${brl0(x.preco)}</strong></div>
+        <div class="cmp-l"><em>Área</em><strong>${x.area ? `${Math.round(x.area)} m²` : "—"}${x.vagas != null ? ` · ${Number(x.vagas) ? plural(Number(x.vagas), "vaga", "vagas") : "sem vaga"}` : ""}</strong></div>
+        <div class="cmp-l"><em>Por m²</em><strong>${x.m2 ? brl0(x.m2) : "—"}</strong></div>
+        ${x.renda ? `<div class="cmp-l"><em>Aluguel</em><strong>${p2(x.renda * 100)} a.m.</strong></div>` : ""}
+      </div>
+    </div>`;
+  const compHtml = comp.length
+    ? pagina(
+        `${secao("Comparativo de mercado", `Imóveis parecidos ${a.bairro ? `em ${esc(a.bairro)} e região` : "na região"}`)}
+     <div class="numeros">
+       <div class="n-grande"><span>Este imóvel</span><b>${m2Este ? brl0(m2Este) : "—"}</b><small>por m²</small></div>
+       <div><span>Média dos parecidos</span><b>${a.mercado?.m2Medio ? brl0(a.mercado.m2Medio) : "—"}</b><small>por m²</small></div>
+       <div><span>Diferença</span><b>${m2Este && a.mercado?.m2Medio ? `${m2Este <= a.mercado.m2Medio ? "−" : "+"}${p1(Math.abs(m2Este / a.mercado.m2Medio - 1) * 100)}` : "—"}</b><small>${m2Este && a.mercado?.m2Medio ? (m2Este <= a.mercado.m2Medio ? "abaixo da média" : "acima da média") : ""}</small></div>
+       <div class="n-escuro"><span>Aluguel na região</span><b>${a.mercado?.rendaP50 ? `${p2(a.mercado.rendaP50 * 100)}` : "—"}</b><small>ao mês (mediana)</small></div>
+     </div>
+     <div class="cmps">${comp.map(cartaoComp).join("")}</div>
+     <p class="nota">Anúncios públicos do QuintoAndar e da Órulo em ${esc(a.mercado?.mes || "")}, no mesmo perfil (região, tamanho e faixa de valor). Fotos dos próprios anúncios; valores pedidos, que podem mudar.</p>`,
+        "",
+        true,
+        false,
       )
     : "";
 
@@ -818,7 +897,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     false,
   );
 
-  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + finHtml : finHtml + invHtml + perfisHtml;
+  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + finHtml : finHtml + compHtml + invHtml + perfisHtml;
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -923,6 +1002,15 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .numeros b{display:block;font-size:17px;color:${AZUL};margin:1mm 0}
 .numeros small{font-size:10px;color:#94a3b8}
 .n-grande{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)})!important;box-shadow:0 10px 24px ${rgba(T.p, 0.28)}!important;border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
+.nota.fontes{font-size:9px;line-height:1.35;margin-top:2.5mm}
+.pf-aluguel{display:flex;flex-direction:column;background:${rgba(T.d, 0.08)};border-radius:3mm;padding:2.5mm 3mm;margin:2mm 0}
+.pf-aluguel span{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b}.pf-aluguel b{font-size:16px;color:${AZUL}}.pf-aluguel small{font-size:9.5px;color:#64748b}
+.cmps{display:grid;grid-template-columns:repeat(3,1fr);gap:3.5mm;margin-top:6mm}
+.cmp{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04)}
+.cmp-foto{height:34mm;background:#eef2f6 center/cover no-repeat;position:relative}
+.cmp-foto span{position:absolute;left:2mm;top:2mm;background:rgba(1,52,89,.85);color:#fff;font-size:8.5px;font-weight:700;padding:1mm 2mm;border-radius:2mm;text-transform:uppercase;letter-spacing:.05em}
+.cmp-txt{padding:3mm}.cmp-txt>b{display:block;font-size:11.5px;color:${AZUL};margin-bottom:1.5mm;line-height:1.25;min-height:7mm}
+.cmp-l{display:flex;justify-content:space-between;font-size:10.5px;padding:.6mm 0;border-top:1px dashed #eef2f6}.cmp-l em{font-style:normal;color:#64748b}.cmp-l strong{color:#0f172a}
 .tab-plantas{width:100%;border-collapse:separate;border-spacing:0;margin-top:6mm;font-size:12px;background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden}
 .tab-plantas th{background:${AZUL};color:#fff;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.06em;padding:3mm 3mm}
 .tab-plantas td{padding:3mm;border-top:1px solid #eef2f6;color:#334155;vertical-align:top}
