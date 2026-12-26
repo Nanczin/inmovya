@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
@@ -47,6 +48,8 @@ function CampoNum({ rotulo, valor, onChange, sufixo }: { rotulo: string; valor: 
   );
 }
 
+const pl = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
+
 export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkInicial?: string; leadIdInicial?: string } = {}) {
   const { leads } = useLeads();
   const [link, setLink] = useState(linkInicial || "");
@@ -67,9 +70,10 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     setBuscandoComp(true);
     try {
       const d = await juntarComparaveis({ ...alvo });
-      setA((x) => (x ? { ...x, comparaveis: d.comparaveis || [], mercado: d.mercado || null } : x));
+      setA((x) => (x ? { ...x, comparaveis: d.comparaveis || [], alugueis: d.alugueis || [], mercado: d.mercado || null } : x));
       setO((x) => (x ? { ...x, perfis: undefined } : x)); // os cenários passam a usar o aluguel dos parecidos
-      if (d.comparaveis?.length) toast.success(`${d.comparaveis.length} imóveis parecidos no comparativo.`);
+      const nV = d.comparaveis?.length || 0, nA = d.alugueis?.length || 0;
+      if (nV || nA) toast.success(`Comparativo pronto: ${pl(nV, "imóvel à venda", "imóveis à venda")} e ${pl(nA, "para alugar", "para alugar")}.`);
       else toast.info("Não achei imóveis parecidos nessa faixa.");
     } finally {
       setBuscandoComp(false);
@@ -217,12 +221,15 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
   const abrirSalva = (s: Salva) => {
     setLink(s.link);
     setA(s.dados);
-    setO({ ...opcoesPadrao(s.dados), ...s.opcoes });
+    const op = { ...opcoesPadrao(s.dados), ...s.opcoes };
+    // texto de abertura gerado pela versão antiga (concordância errada): refaz
+    if (/eparei este .*(para a sua moradia|como opção de investimento)/.test(op.abertura || "") && / em [A-ZÀ-Ú]|perto do metrô como/.test(op.abertura || "")) op.abertura = textoAbertura(s.dados, op.cliente, op.objetivo);
+    setO(op);
     setLeadId(s.lead_id);
     setSalvaId(s.id);
     window.scrollTo({ top: 0, behavior: "smooth" });
     // apresentações feitas antes do comparativo: busca os imóveis parecidos agora
-    if (!s.dados?.comparaveis && s.dados?.bairro && s.dados?.preco) buscarComparaveis(s.dados);
+    if (!s.dados?.alugueis && s.dados?.bairro && s.dados?.preco) buscarComparaveis(s.dados);
   };
   const apagarSalva = async (id: string) => {
     if (!(await confirmar("Excluir esta apresentação? Ela some de vez."))) return;
@@ -345,7 +352,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 <Textarea value={a.descricao} onChange={(e) => mudarA({ descricao: e.target.value })} rows={3} />
               </label>
               <p className="text-xs text-muted-foreground">
-                {a.comodidades.length} itens do apartamento · {a.lazer.length} do condomínio · {a.perto.length} lugares perto{a.pertoMetro ? " · perto do metrô" : ""}
+                {pl(a.comodidades.length, "item do imóvel", "itens do imóvel")} · {pl(a.lazer.length, "do condomínio", "do condomínio")} · {pl(a.perto.length, "lugar por perto", "lugares por perto")}{a.pertoMetro ? " · perto do metrô" : ""}
               </p>
             </div>
 
@@ -357,11 +364,11 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 </Button>
               </div>
               {buscandoComp ? (
-                <p className="text-xs text-muted-foreground">Procurando imóveis no mesmo perfil no QuintoAndar e na Órulo…</p>
+                <p className="text-xs text-muted-foreground">Procurando imóveis no mesmo perfil, à venda e para alugar, no QuintoAndar e na Órulo…</p>
               ) : a.comparaveis?.length ? (
                 <>
                   <p className="text-xs text-muted-foreground">
-                    {a.comparaveis.length} imóveis entram na página "Comparativo de mercado" do material
+                    {a.comparaveis.length === 1 ? "1 imóvel entra" : `${a.comparaveis.length} imóveis entram`} na página "Comparativo de mercado" do material
                     {a.mercado?.rendaP50 ? ` · aluguel na região: ${(a.mercado.rendaP25! * 100).toFixed(2).replace(".", ",")}% a ${(a.mercado.rendaP75! * 100).toFixed(2).replace(".", ",")}% a.m. (${a.mercado.comRenda} anúncios)` : ""}.
                   </p>
                   <div className="grid grid-cols-3 gap-2">
@@ -381,7 +388,42 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                   </div>
                 </>
               ) : (
-                <p className="text-xs text-muted-foreground">Nenhum imóvel parecido ainda. Clique em "Buscar parecidos" (precisa do bairro e do valor).</p>
+                <p className="text-xs text-muted-foreground">Nenhum imóvel parecido ainda. Clique em "Buscar parecidos" (é preciso ter o bairro e o valor).</p>
+              )}
+              {!buscandoComp && (
+                <div className="border-t pt-3 space-y-2">
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-sm font-medium">Comparativo de aluguel no material</span>
+                    <Switch checked={o.mostrarAlugueis !== false} onCheckedChange={(v) => mudarO({ mostrarAlugueis: v })} />
+                  </label>
+                  {a.alugueis?.length ? (
+                    <>
+                      <p className="text-xs text-muted-foreground">
+                        {o.mostrarAlugueis === false
+                          ? "Desligado: a página de aluguel não entra no material."
+                          : `${a.alugueis.length === 1 ? "1 imóvel para alugar entra" : `${a.alugueis.length} imóveis para alugar entram`} na página "Comparativo de aluguel"`}
+                        {a.mercado?.aluguelP50 ? ` · aluguel típico na região: ${brl0(a.mercado.aluguelP50)}/mês (${pl(a.mercado.paraAlugar || 0, "anúncio", "anúncios")})` : ""}.
+                      </p>
+                      <div className={`grid grid-cols-3 gap-2 ${o.mostrarAlugueis === false ? "opacity-40" : ""}`}>
+                        {a.alugueis.map((x, i) => (
+                          <div key={i} className="relative rounded-lg border overflow-hidden text-[11px]">
+                            <div className="h-16 bg-muted bg-cover bg-center" style={x.foto ? { backgroundImage: `url("${x.foto}")` } : undefined} />
+                            <div className="p-1.5 leading-tight">
+                              <div className="font-medium truncate">{x.titulo}</div>
+                              <div className="text-muted-foreground">{brl0(Number(x.aluguel) || 0)}/mês{x.area ? ` · ${Math.round(x.area)} m²` : ""}</div>
+                              <div className="text-muted-foreground">{x.fonte} · para alugar</div>
+                            </div>
+                            <button type="button" title="Tirar do material" className="absolute top-1 right-1 rounded-full bg-black/60 text-white p-0.5" onClick={() => mudarA({ alugueis: a.alugueis!.filter((_, k) => k !== i) })}>
+                              <X className="w-3 h-3" />
+                            </button>
+                          </div>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <p className="text-xs text-muted-foreground">Nenhum imóvel para alugar no mesmo perfil ainda. Clique em "Buscar parecidos".</p>
+                  )}
+                </div>
               )}
             </div>
 

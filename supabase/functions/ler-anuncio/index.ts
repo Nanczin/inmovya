@@ -389,11 +389,56 @@ async function comparaveis(c: any) {
       lista.forEach((x) => x.m2 && m2.push(x.m2));
     } catch { /* sem Órulo */ }
   }
+  // imóveis para ALUGAR no mesmo perfil (mesma região, tamanho e dormitórios): quanto se cobra de aluguel por perto
+  const valorAluguel = (h: any) => Number(h.rentPrice ?? h.rent ?? h.rentValue ?? 0);
+  const alugueisAchados = new Map<string, any>();
+  const juntarAluguel = (l: any[]) => l.forEach((h) => h?.id && valorAluguel(h) > 300 && alugueisAchados.set(String(h.id), h));
+  const parecidoAluguel = (h: any) => {
+    const ar = Number(h.area || 0);
+    if (!ar) return false;
+    if (area && Math.abs(ar - area) / area > 0.4) return false;
+    if (dorms && !studio && Number(h.bedrooms) !== dorms) return false;
+    if (studio && Number(h.bedrooms ?? 1) > 1) return false;
+    return true;
+  };
+  const urlAluguel = (b: string) => `https://www.quintoandar.com.br/alugar/imovel/${slugQA(b)}-sao-paulo-sp-brasil${q}`;
+  (await paginaQA(urlAluguel(bairro))).forEach((h) => juntarAluguel([h]));
+  let paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
+  if (paraAlugar.length < 6 && vizinhos.length) {
+    (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(urlAluguel(v))))).forEach(juntarAluguel);
+    paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
+  }
+  const valoresAluguel = paraAlugar.map(valorAluguel);
+  const aluguelM2 = paraAlugar.map((h) => valorAluguel(h) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 0);
+  const alugueis = paraAlugar
+    .map((h) => ({ h, d: (area ? Math.abs(Number(h.area) - area) / area : 0) + (doBairro(h) ? 0 : 0.25) }))
+    .sort((x, y) => x.d - y.d)
+    .slice(0, 6)
+    .map(({ h }) => ({
+      fonte: "QuintoAndar",
+      titulo: `${/Studio/.test(String(h.type)) ? "Studio" : h.bedrooms ? `${h.bedrooms} ${h.bedrooms === 1 ? "dorm." : "dorms."}` : "Apartamento"} · ${h.neighbourhood || h.regionName || bairro}`,
+      bairro: String(h.neighbourhood || h.regionName || ""),
+      preco: 0,
+      aluguel: valorAluguel(h),
+      condominio: Number(h.condoPrice ?? h.condominium ?? 0) || null,
+      area: Number(h.area) || null, quartos: h.bedrooms ?? null, vagas: h.parkingSpots ?? null,
+      m2: Number(h.area) ? Math.round((valorAluguel(h) / Number(h.area)) * 10) / 10 : null,
+      renda: null,
+      foto: h.banner ? `https://www.quintoandar.com.br/img/med/${h.banner}` : null,
+      situacao: "Para alugar",
+    }));
   const mes = (() => { const d = new Date(); return `${MESES[d.getMonth()]} de ${d.getFullYear()}`; })();
-  const mercado = rendas.length >= 3 || m2.length >= 3
-    ? { bairro, mes, anuncios: iguais.length, comRenda: rendas.length, rendaP25: rendas.length >= 3 ? pct(rendas, 0.25) : null, rendaP50: rendas.length >= 3 ? pct(rendas, 0.5) : null, rendaP75: rendas.length >= 3 ? pct(rendas, 0.75) : null, m2Medio: m2.length ? Math.round(m2.reduce((s, x) => s + x, 0) / m2.length) : null, m2P25: m2.length >= 3 ? Math.round(pct(m2, 0.25)) : null, m2P75: m2.length >= 3 ? Math.round(pct(m2, 0.75)) : null }
+  const temAluguel = valoresAluguel.length >= 3;
+  const mercado = rendas.length >= 3 || m2.length >= 3 || temAluguel
+    ? {
+      bairro, mes, anuncios: iguais.length, comRenda: rendas.length, rendaP25: rendas.length >= 3 ? pct(rendas, 0.25) : null, rendaP50: rendas.length >= 3 ? pct(rendas, 0.5) : null, rendaP75: rendas.length >= 3 ? pct(rendas, 0.75) : null, m2Medio: m2.length ? Math.round(m2.reduce((s, x) => s + x, 0) / m2.length) : null, m2P25: m2.length >= 3 ? Math.round(pct(m2, 0.25)) : null, m2P75: m2.length >= 3 ? Math.round(pct(m2, 0.75)) : null,
+      paraAlugar: valoresAluguel.length,
+      aluguelP25: temAluguel ? Math.round(pct(valoresAluguel, 0.25)) : null, aluguelP50: temAluguel ? Math.round(pct(valoresAluguel, 0.5)) : null, aluguelP75: temAluguel ? Math.round(pct(valoresAluguel, 0.75)) : null,
+      aluguelMedio: temAluguel ? Math.round(valoresAluguel.reduce((s, x) => s + x, 0) / valoresAluguel.length) : null,
+      aluguelM2: aluguelM2.length >= 3 ? Math.round(pct(aluguelM2, 0.5) * 10) / 10 : null,
+    }
     : null;
-  return { comparaveis: escolhidos, mercado };
+  return { comparaveis: escolhidos, alugueis, mercado };
 }
 
 function hostProibido(host: string) {

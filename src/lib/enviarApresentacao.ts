@@ -26,7 +26,7 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   const extra: string[] = [];
   extra.push(a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga");
   if (a.andar) extra.push(/andar/i.test(a.andar) ? a.andar : `${a.andar}º andar`);
-  if (a.mobiliado === true) extra.push("mobiliado");
+  if (a.mobiliado === true) extra.push(/^(casa|cobertura|kitnet|sala|loja)/i.test(a.tipo || "") ? "mobiliada" : "mobiliado");
   if (a.pertoMetro) extra.push("perto do metrô");
   linhas.push(`🚗 ${extra.join(" · ")}`);
   if (a.preco) linhas.push(`💰 Valor: ${/órulo/i.test(a.fonte || "") ? "a partir de " : ""}*${brl0(a.preco)}*`);

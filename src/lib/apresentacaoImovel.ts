@@ -34,14 +34,15 @@ export type Anuncio = {
   plantas?: { url: string; legenda: string }[];
   // comparativo de mercado (anúncios parecidos) e a rentabilidade de aluguel do bairro
   comparaveis?: Comparavel[];
+  alugueis?: Comparavel[]; // imóveis parecidos PARA ALUGAR (quanto se cobra de aluguel por perto)
   mercado?: Mercado | null;
 };
-export type Comparavel = { fonte: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; m2: number | null; renda: number | null; foto: string | null; situacao: string };
-export type Mercado = { bairro: string; mes: string; anuncios: number; comRenda: number; rendaP25: number | null; rendaP50: number | null; rendaP75: number | null; m2Medio: number | null; m2P25: number | null; m2P75: number | null };
+export type Comparavel = { fonte: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; m2: number | null; renda: number | null; foto: string | null; situacao: string; aluguel?: number | null; condominio?: number | null };
+export type Mercado = { bairro: string; mes: string; anuncios: number; comRenda: number; rendaP25: number | null; rendaP50: number | null; rendaP75: number | null; m2Medio: number | null; m2P25: number | null; m2P75: number | null; paraAlugar?: number; aluguelP25?: number | null; aluguelP50?: number | null; aluguelP75?: number | null; aluguelMedio?: number | null; aluguelM2?: number | null };
 export type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
 export type TabelaEmp = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
 /** fotos escolhidas + imagens das plantas (as duas precisam ser preparadas para o PDF) */
-export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[]), ...((o.extras || []).map((x) => x.imagem).filter((u) => u && /^https?:/.test(u)) as string[])];
+export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[]), ...(o.mostrarAlugueis === false ? [] : ((a?.alugueis || []).map((x) => x.foto).filter(Boolean) as string[])), ...((o.extras || []).map((x) => x.imagem).filter((u) => u && /^https?:/.test(u)) as string[])];
 
 export type Opcoes = {
   cliente: string; // "Preparado para…"
@@ -68,6 +69,7 @@ export type Opcoes = {
   tema?: string; // id do tema do PDF
   perfis?: Perfil[]; // cenários de valorização + aluguel (conservador, moderado, arrojado)
   extras?: Extra[]; // o que o corretor quis acrescentar: notícia da região, manchete, texto, imagem
+  mostrarAlugueis?: boolean; // página "Comparativo de aluguel" no material (padrão: ligada quando há anúncios)
   corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
 
@@ -122,7 +124,7 @@ export function perfisDoMercado(a: Anuncio): Perfil[] {
   const m = a.mercado;
   const tem = !!(m?.rendaP25 && m.rendaP50 && m.rendaP75);
   const rendas = tem ? [m!.rendaP25!, m!.rendaP50!, m!.rendaP75!].map((y) => Math.round(y * 10000) / 100) : [0.8, 1, 1.2];
-  const fonte = tem ? `${m!.comRenda} anúncios parecidos em ${m!.bairro} e região` : "estimativa (sem anúncios parecidos suficientes)";
+  const fonte = tem ? `${m!.comRenda} anúncios parecidos ${noLugar(m!.bairro)} e na região` : "estimativa (sem anúncios parecidos suficientes)";
   return PERFIS_PADRAO.map((p, i) => ({ ...p, aluguelPct: rendas[i], fonteAluguel: fonte }));
 }
 
@@ -208,14 +210,33 @@ export function salvarCorretor(o: Opcoes) {
 
 const primeiroNome = (n: string) => String(n || "").trim().split(/\s+/)[0] || "";
 
+// ---- concordância: "na Vila Nair", "no Brooklin", "em Moema"; "este studio", "esta casa"
+const FEMININOS = /^(vila|chácara|chacara|saúde|saude|mooca|lapa|bela vista|liberdade|penha|aclimação|aclimacao|consolação|consolacao|república|republica|barra funda|pompeia|pompéia|freguesia|granja|cidade|água|agua|casa verde|praça|praca|serra|aldeia|ponte|estância|estancia|fazenda|lagoa|nova|vargem|chácaras|colônia|colonia|mata)\b/i;
+const MASCULINOS = /^(jardim|jardins|alto|parque|campo|morro|bairro|itaim|brooklin|butantã|butanta|ipiranga|tatuapé|tatuape|morumbi|paraíso|paraiso|pacaembu|sumaré|sumare|sumarezinho|cambuci|belém|belem|brás|bras|bom retiro|jabaquara|centro|planalto|real|limão|limao|tucuruvi|mandaqui|ibirapuera|aeroporto|socorro|grajaú|grajau|jaguaré|jaguare|rio|sacomã|sacoma|capão|capao|cursino|pari|canindé|caninde|tremembé|tremembe|horto|pq|jd|largo|conjunto|residencial|recanto|sítio|sitio|portal|bosque|vale|retiro|paraisópolis|paraisopolis)\b/i;
+/** "na Vila Nair", "no Brooklin", "nos Jardins", "em Moema" */
+export function noLugar(b: string): string {
+  const t = String(b || "").trim();
+  if (!t) return "";
+  if (/^jardins\b/i.test(t)) return `nos ${t}`;
+  if (FEMININOS.test(t)) return `na ${t}`;
+  if (MASCULINOS.test(t)) return `no ${t}`;
+  return `em ${t}`;
+}
+const tipoFeminino = (t: string) => /^(casa|cobertura|kitnet|kitnete|kitchenette|sala|loja|unidade|garden house|chácara|chacara)\b/i.test(String(t || "").trim());
+/** "este studio" / "esta casa" */
+export const esteTipo = (t: string) => `${tipoFeminino(t) ? "esta" : "este"} ${(t || "imóvel").toLowerCase()}`;
+/** "do Studio na Vila Nair" / "da Casa no Brooklin" */
+const doTitulo = (t: string) => `${tipoFeminino(t) ? "da" : "do"} ${t}`;
+const plTxt = (n: number, um: string, varios: string) => `${n.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} ${Math.abs(n) < 2 ? um : varios}`;
+
 export function textoAbertura(a: Anuncio, cliente: string, objetivo: Opcoes["objetivo"]) {
   const nome = primeiroNome(cliente);
   const oi = nome ? `${nome}, s` : "S";
-  const onde = a.bairro ? ` em ${a.bairro}` : "";
-  const metro = a.pertoMetro ? ", perto do metrô" : "";
+  const onde = a.bairro ? ` ${noLugar(a.bairro)}` : "";
+  const metro = a.pertoMetro ? ", perto do metrô," : "";
   return objetivo === "moradia"
-    ? `${oi}eparei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} pensando no que você me contou para a sua moradia. Aqui estão as fotos, os custos do mês e como fica a compra com financiamento.`
-    : `${oi}eparei este ${(a.tipo || "imóvel").toLowerCase()}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei a conta do aluguel, da rentabilidade e de como fica a compra financiada.`;
+    ? `${oi}eparei ${esteTipo(a.tipo)}${onde}${metro} pensando no que você me contou sobre a sua moradia. Aqui estão as fotos, os custos mensais e como fica a compra com financiamento.`
+    : `${oi}eparei ${esteTipo(a.tipo)}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei as contas do aluguel, da rentabilidade e da compra financiada.`;
 }
 
 
@@ -266,9 +287,12 @@ export function completarLink(bruto: string): string {
   }
 }
 const TIPOS_NOME: Record<string, string> = { StudioOuKitchenette: "Studio", CasaCondominio: "Casa em condomínio", Apartamento: "Apartamento", Casa: "Casa", Cobertura: "Cobertura" };
-/** "StudioOuKitchenette 1 quarto em Paraíso" → "Studio em Paraíso" */
+/** "StudioOuKitchenette 1 quarto em Vila Nair" → "Studio na Vila Nair" */
 export function tituloLimpo(t: string): string {
-  return String(t || "").replace(/StudioOuKitchenette(\s+1\s+quartos?)?/g, "Studio").replace(/CasaCondominio/g, "Casa em condomínio");
+  return String(t || "")
+    .replace(/StudioOuKitchenette(\s+1\s+quartos?)?/g, "Studio")
+    .replace(/CasaCondominio/g, "Casa em condomínio")
+    .replace(/\s(?:em|no|na|nos|nas)\s+([A-ZÀ-Ú][^,·|]*)$/, (_, b) => ` ${noLugar(b.trim())}`);
 }
 
 export async function lerAnuncio(link: string): Promise<Anuncio> {
@@ -295,6 +319,8 @@ export async function juntarComparaveis(d: Anuncio) {
     ]);
     if (r?.data?.ok) {
       d.comparaveis = (r.data.comparaveis || []).map((x: Comparavel) => ({ ...x, titulo: tituloLimpo(x.titulo) }));
+      // aluguel: os que têm foto primeiro
+      d.alugueis = ((r.data.alugueis || []) as Comparavel[]).map((x) => ({ ...x, titulo: tituloLimpo(x.titulo) })).sort((x, y) => Number(!!y.foto) - Number(!!x.foto));
       d.mercado = r.data.mercado || null;
     }
   } catch { /* sem comparativo: segue sem ele */ }
@@ -526,7 +552,7 @@ export function pedirMinhaFoto(telefone?: string): Promise<string | null> {
 const esc = (t: unknown) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
 const p2 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}%`;
 const p1 = (v: number) => `${(Number.isFinite(v) ? v : 0).toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 })}%`;
-const anos = (v: number) => (Number.isFinite(v) && v > 0 ? `${v.toLocaleString("pt-BR", { maximumFractionDigits: 1 })} anos` : "—");
+const anos = (v: number) => (Number.isFinite(v) && v > 0 ? plTxt(Math.round(v * 10) / 10, "ano", "anos") : "—");
 const plural = (n: number | null, um: string, varios: string) => (n == null ? "" : `${n} ${n === 1 ? um : varios}`);
 const k = (v: number) => (Math.abs(v) >= 1e6 ? `${(v / 1e6).toLocaleString("pt-BR", { maximumFractionDigits: 2 })} mi` : Math.abs(v) >= 1e3 ? `${Math.round(v / 1e3).toLocaleString("pt-BR")} mil` : `${Math.round(v)}`);
 const urlCss = (u: string) => `url(&quot;${esc(String(u).replace(/"/g, "%22"))}&quot;)`;
@@ -628,7 +654,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const heroFinal = resto.length >= 4 ? tirar((u) => !ehRetrato(u)) || tirar(() => true) : capa;
   const legenda = (u: string) => a.fotos.find((f) => f.url === u)?.legenda || "";
   const local = [a.bairro, a.cidade && a.uf ? `${a.cidade} – ${a.uf}` : a.cidade].filter(Boolean).join(" · ");
-  const titulo = a.titulo || [a.tipo, a.bairro].filter(Boolean).join(" em ") || "Imóvel selecionado";
+  const titulo = tituloLimpo(a.titulo) || (a.tipo ? `${a.tipo}${a.bairro ? ` ${noLugar(a.bairro)}` : ""}` : "") || "Imóvel selecionado";
   const hoje = new Date().toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" });
   const inv = c.investimento, fin = c.financiamento;
   const grupos = PERTO_ORDEM.map((t) => ({ t: t || "Outros", itens: a.perto.filter((p) => (p.tipo || "") === t) })).filter((g) => g.itens.length);
@@ -719,7 +745,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   ].filter(([, , v]) => v);
   const lista = (itens: string[]) => (itens.length ? `<ul class="checks">${itens.map((t) => `<li>${ic("check", AMBAR, 15)}<span>${esc(t)}</span></li>`).join("")}</ul>` : `<p class="cinza">—</p>`);
   const imovelHtml = pagina(
-    `${secao("O imóvel", `${esc(a.tipo || "Imóvel")}${a.bairro ? ` em ${esc(a.bairro)}` : ""}`)}
+    `${secao("O imóvel", `${esc(a.tipo || "Imóvel")}${a.bairro ? ` ${esc(noLugar(a.bairro))}` : ""}`)}
      <div class="ficha">${ficha.map(([i, r, v]) => `<div><span class="bola">${ic(i, AZUL, 22)}</span><b>${esc(v)}</b><span>${esc(r)}</span></div>`).join("")}</div>
      ${a.descricao ? `<blockquote>${esc(limparDescricao(a.descricao))}</blockquote>` : ""}
      <div class="duas">
@@ -747,7 +773,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
              <div class="n-grande"><span>Valor médio das unidades</span><b>${brl0(tb.precoMedio)}</b><small>tabela de ${esc(tb.mes)}</small></div>
              <div><span>Preço médio por m²</span><b>${brl0(tb.m2Medio)}</b><small>área privativa</small></div>
              <div><span>Faixa de valores</span><b>${k(tb.precoMin)} a ${k(tb.precoMax)}</b><small>preço de tabela</small></div>
-             <div class="n-escuro"><span>Disponíveis</span><b>${tb.disponiveis}</b><small>unidades</small></div>
+             <div class="n-escuro"><span>Disponíveis</span><b>${tb.disponiveis}</b><small>${tb.disponiveis === 1 ? "unidade" : "unidades"}</small></div>
            </div>` : ""}
            <table class="tab-plantas">
              <thead><tr><th>Planta</th><th>Metragem</th><th>A partir de</th><th>Valor médio</th><th>Por m²</th><th>Disp.</th></tr></thead>
@@ -803,7 +829,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
      <h3>Para onde vai o dinheiro · total ${brl0(inv.totalInvestido)}</h3>
      ${composicao(a, c, o)}
      <div class="faixa-info">Para render <b>${p2(o.refMensal)} ao mês</b> líquido, o aluguel precisaria ser de <b>${brl0(inv.aluguelParaRef)}</b>.</div>
-     ${a.mercado?.rendaP50 ? `<div class="faixa-info verde">No mercado de ${esc(a.mercado.bairro)}, imóveis parecidos rendem de <b>${p2(a.mercado.rendaP25! * 100)}</b> a <b>${p2(a.mercado.rendaP75! * 100)}</b> ao mês de aluguel bruto (mediana <b>${p2(a.mercado.rendaP50 * 100)}</b>), em ${a.mercado.comRenda} anúncios de ${esc(a.mercado.mes)}.</div>` : ""}
+     ${a.mercado?.rendaP50 ? `<div class="faixa-info verde">${esc(noLugar(a.mercado.bairro)).replace(/^./, (l) => l.toUpperCase())}, imóveis parecidos rendem de <b>${p2(a.mercado.rendaP25! * 100)}</b> a <b>${p2(a.mercado.rendaP75! * 100)}</b> ao mês em aluguel bruto (mediana de <b>${p2(a.mercado.rendaP50 * 100)}</b>), segundo ${a.mercado.comRenda} anúncios de ${esc(a.mercado.mes)}.</div>` : ""}
      <p class="nota">Valores de referência${o.aluguelEstimado ? "; sem aluguel no anúncio, a conta usa a referência de 1% ao mês sobre o valor" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
     "",
     true,
@@ -828,7 +854,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     <div class="perfil" style="--cor:${CORES_PERFIL[k]}">
       <div class="pf-topo"><i></i><b>${esc(p.nome)}</b></div>
       <div class="pf-aluguel"><span>Aluguel</span><b>${brl0(p.aluguelMes)}</b><small>${p.aluguelPct ? `${p2(p.aluguelPct)} ao mês · ` : ""}${p.aluguelPct && p.aluguelPct >= DADOS_MERCADO.referencia ? "acima" : "abaixo"} da referência de 1%</small></div>
-      <div class="pf-prem">Valoriza ${String(p.valorizacao).replace(".", ",")}% a.a. · aluguel +${String(p.reajuste).replace(".", ",")}% a.a. · ${String(p.vacancia).replace(".", ",")} ${p.vacancia === 1 ? "mês vazio" : "meses vazios"}/ano</div>
+      <div class="pf-prem">Valoriza ${String(p.valorizacao).replace(".", ",")}% a.a. · aluguel +${String(p.reajuste).replace(".", ",")}% a.a. · ${plTxt(p.vacancia, "mês vazio", "meses vazios")} por ano</div>
       <div class="pf-bloco"><span>Em 5 anos</span>
         <div class="pf-l"><em>Imóvel vale</em><strong>${brl0(p.cinco.valor)}</strong></div>
         <div class="pf-l"><em>Aluguéis recebidos</em><strong>${brl0(p.cinco.alugueis)}</strong></div>
@@ -872,7 +898,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     </div>`;
   const compHtml = comp.length
     ? pagina(
-        `${secao("Comparativo de mercado", `Imóveis parecidos ${a.bairro ? `em ${esc(a.bairro)} e região` : "na região"}`)}
+        `${secao("Comparativo de mercado", `Imóveis parecidos à venda ${a.bairro ? `${esc(noLugar(a.bairro))} e na região` : "na região"}`)}
      <div class="numeros">
        <div class="n-grande"><span>Este imóvel</span><b>${m2Este ? brl0(m2Este) : "—"}</b><small>por m²</small></div>
        <div><span>Média dos parecidos</span><b>${a.mercado?.m2Medio ? brl0(a.mercado.m2Medio) : "—"}</b><small>por m²</small></div>
@@ -881,6 +907,38 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
      </div>
      <div class="cmps">${comp.map(cartaoComp).join("")}</div>
      <p class="nota">Anúncios públicos do QuintoAndar e da Órulo em ${esc(a.mercado?.mes || "")}, no mesmo perfil (região, tamanho e faixa de valor). Fotos dos próprios anúncios; valores pedidos, que podem mudar.</p>`,
+        "",
+        true,
+        false,
+      )
+    : "";
+
+  // ---- comparativo de aluguel: imóveis parecidos PARA ALUGAR (liga e desliga no editor)
+  const alug = o.mostrarAlugueis === false ? [] : (a.alugueis || []).slice(0, 6);
+  const mA = a.mercado;
+  const cartaoAlug = (x: Comparavel) => `
+    <div class="cmp">
+      <div class="cmp-foto" style="background-image:${x.foto ? urlCss(src(x.foto)) : "none"}"><span>${esc(x.fonte)} · para alugar</span></div>
+      <div class="cmp-txt">
+        <b>${esc(x.titulo)}</b>
+        <div class="cmp-l"><em>Aluguel</em><strong>${brl0(Number(x.aluguel) || 0)}/mês</strong></div>
+        <div class="cmp-l"><em>Área</em><strong>${x.area ? `${Math.round(x.area)} m²` : "—"}${x.vagas != null ? ` · ${Number(x.vagas) ? plural(Number(x.vagas), "vaga", "vagas") : "sem vaga"}` : ""}</strong></div>
+        <div class="cmp-l"><em>Por m²</em><strong>${x.m2 ? `${brl0(x.m2)}/mês` : "—"}</strong></div>
+        ${a.preco && x.aluguel ? `<div class="cmp-l"><em>Rende sobre este</em><strong>${p2((Number(x.aluguel) / a.preco) * 100)} a.m.</strong></div>` : ""}
+      </div>
+    </div>`;
+  const rendeMediana = a.preco && mA?.aluguelP50 ? (mA.aluguelP50 / a.preco) * 100 : 0;
+  const aluguelHtml = alug.length
+    ? pagina(
+        `${secao("Comparativo de aluguel", `Quanto se cobra de aluguel ${a.bairro ? esc(noLugar(a.bairro)) : "na região"}`)}
+     <div class="numeros">
+       <div class="n-grande"><span>Aluguel típico</span><b>${mA?.aluguelP50 ? brl0(mA.aluguelP50) : "—"}</b><small>por mês (mediana)</small></div>
+       <div><span>Faixa de mercado</span><b>${mA?.aluguelP25 && mA?.aluguelP75 ? `R$ ${(mA.aluguelP25 / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })}–${(mA.aluguelP75 / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil` : "—"}</b><small>por mês</small></div>
+       <div><span>Aluguel por m²</span><b>${mA?.aluguelM2 ? brl0(mA.aluguelM2) : "—"}</b><small>por mês</small></div>
+       <div class="n-escuro"><span>Rende sobre o valor</span><b>${rendeMediana ? p2(rendeMediana) : "—"}</b><small>ao mês, bruto</small></div>
+     </div>
+     <div class="cmps">${alug.map(cartaoAlug).join("")}</div>
+     <p class="nota">Anúncios públicos de aluguel do QuintoAndar em ${esc(mA?.mes || "")}, no mesmo perfil (região, tamanho e número de dormitórios)${mA?.paraAlugar ? `: ${mA.paraAlugar} ${mA.paraAlugar === 1 ? "anúncio encontrado" : "anúncios encontrados"}` : ""}. Valores pedidos pelos proprietários, sem contar condomínio e IPTU, e que podem mudar.</p>`,
         "",
         true,
         false,
@@ -912,7 +970,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   // ---- fechamento
   // botão do fim: abre a conversa no WhatsApp do corretor, já com a mensagem pronta
   const foneWA = telefoneWA(o.corretorFone);
-  const linkWA = foneWA.length >= 12 ? `https://wa.me/${foneWA}?text=${encodeURIComponent(`Olá${o.corretorNome ? `, ${primeiroNome(o.corretorNome)}` : ""}! Vi a apresentação ${a.titulo ? `do ${tituloLimpo(a.titulo)}` : "do imóvel"} e quero agendar uma visita.`)}` : "";
+  const linkWA = foneWA.length >= 12 ? `https://wa.me/${foneWA}?text=${encodeURIComponent(`Olá${o.corretorNome ? `, ${primeiroNome(o.corretorNome)}` : ""}! Vi a apresentação ${a.titulo ? doTitulo(tituloLimpo(a.titulo)) : "do imóvel"} e quero agendar uma visita.`)}` : "";
   const fimHtml = pagina(
     `<div class="fim-bg" style="background-image:${urlCss(src(heroFinal))}"></div><div class="fim-veu"></div><div class="moldura"></div>
      <div class="fim-txt">
@@ -941,10 +999,10 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     else gruposEx.push([x]);
   }
   const extrasHtml = gruposEx.map((g, gi) => pagina(
-    `${gi === 0 ? secao("Destaques", a.bairro ? `O que está acontecendo em ${esc(a.bairro)}` : "O que está acontecendo na região") : ""}<div class="exs">${g.map(cartaoExtra).join("")}</div>`,
+    `${gi === 0 ? secao("Destaques", a.bairro ? `O que está acontecendo ${esc(noLugar(a.bairro))}` : "O que está acontecendo na região") : ""}<div class="exs">${g.map(cartaoExtra).join("")}</div>`,
   )).join("");
 
-  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + extrasHtml + finHtml : extrasHtml + finHtml + compHtml + invHtml + perfisHtml;
+  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + aluguelHtml + extrasHtml + finHtml : extrasHtml + finHtml + compHtml + aluguelHtml + invHtml + perfisHtml;
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
