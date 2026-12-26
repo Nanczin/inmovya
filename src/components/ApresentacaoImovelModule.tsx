@@ -64,7 +64,11 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
   const [buscandoComp, setBuscandoComp] = useState(false);
   const [textoExtra, setTextoExtra] = useState("");
   const [lendoExtra, setLendoExtra] = useState(false);
-  const buscarComparaveis = async (base?: Anuncio | null) => {
+  // quando o corretor corrige os dados do imóvel, o material e as buscas acompanham
+  const chaveBusca = (x: Anuncio | null | undefined) => (x ? [x.bairro, x.cidade, x.preco, x.area, x.quartos, x.tipo].map((v) => String(v ?? "").trim().toLowerCase()).join("|") : "");
+  const ultimaBusca = useRef("");
+  const anteriorA = useRef<Anuncio | null>(null);
+  const buscarComparaveis = async (base?: Anuncio | null, silencioso = false) => {
     const alvo = base ?? a;
     if (!alvo?.bairro || !alvo.preco) return toast.error("Preencha o bairro e o valor para buscar imóveis parecidos.");
     setBuscandoComp(true);
@@ -73,6 +77,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
       setA((x) => (x ? { ...x, comparaveis: d.comparaveis || [], alugueis: d.alugueis || [], mercado: d.mercado || null } : x));
       setO((x) => (x ? { ...x, perfis: undefined } : x)); // os cenários passam a usar o aluguel dos parecidos
       const nV = d.comparaveis?.length || 0, nA = d.alugueis?.length || 0;
+      if (silencioso) return;
       if (nV || nA) toast.success(`Comparativo pronto: ${pl(nV, "imóvel à venda", "imóveis à venda")} e ${pl(nA, "para alugar", "para alugar")}.`);
       else toast.info("Não achei imóveis parecidos nessa faixa.");
     } finally {
@@ -154,13 +159,41 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
       setO(opcoesPadrao(dados, lead?.nome || "", "investimento"));
       setSalvaId(null);
       toast.success(`Li o anúncio: ${dados.titulo || "imóvel"} · ${dados.fotos.length} fotos`);
-      dados.avisos.forEach((x) => toast.info(x));
+      ultimaBusca.current = chaveBusca(dados);
+      anteriorA.current = dados;
     } catch (e: any) {
       toast.error(e?.message || "Não consegui ler o anúncio.");
     } finally {
       setLendo(false);
     }
   };
+
+  useEffect(() => {
+    if (!a) return;
+    const chave = chaveBusca(a);
+    if (!ultimaBusca.current || chave === ultimaBusca.current) return;
+    const t = setTimeout(async () => {
+      const antes = anteriorA.current;
+      ultimaBusca.current = chave;
+      anteriorA.current = a;
+      const mudouLugar = !antes || antes.bairro !== a.bairro || antes.cidade !== a.cidade;
+      // título e abertura gerados pelo sistema acompanham a correção (os escritos à mão ficam)
+      if (antes && mudouLugar && antes.bairro && a.bairro && a.titulo?.includes(antes.bairro)) setA((x) => (x ? { ...x, titulo: tituloLimpo(x.titulo.split(antes.bairro).join(a.bairro)) } : x));
+      if (antes && o) {
+        const autoAntes = textoAbertura(antes, o.cliente, o.objetivo);
+        if (o.abertura === autoAntes) setO((x) => (x ? { ...x, abertura: textoAbertura(a, x.cliente, x.objetivo) } : x));
+      }
+      // buscas refeitas com os dados novos
+      if (mudouLugar) {
+        const base = { ...a, centro: null, perto: [], pertoMetro: false };
+        setA((x) => (x ? { ...x, centro: null, perto: [], pertoMetro: false } : x));
+        pesquisarRegiao(base).then((d) => setA((x) => (x ? { ...x, centro: d.centro || null, perto: d.perto || [], pertoMetro: !!d.pertoMetro } : x)));
+      }
+      if (a.bairro && a.preco) buscarComparaveis(a, true);
+    }, 1500);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [a?.bairro, a?.cidade, a?.preco, a?.area, a?.quartos, a?.tipo]);
 
   const mudarA = (p: Partial<Anuncio>) => setA((x) => (x ? { ...x, ...p } : x));
   const mudarO = (p: Partial<Opcoes>) => setO((x) => (x ? { ...x, ...p } : x));
@@ -234,6 +267,8 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     setLink(s.link);
     setA(s.dados);
     const op = { ...opcoesPadrao(s.dados), ...s.opcoes };
+    ultimaBusca.current = chaveBusca(s.dados);
+    anteriorA.current = s.dados;
     // texto de abertura gerado pela versão antiga (concordância errada): refaz
     if (/eparei este .*(para a sua moradia|como opção de investimento)/.test(op.abertura || "") && / em [A-ZÀ-Ú]|perto do metrô como/.test(op.abertura || "")) op.abertura = textoAbertura(s.dados, op.cliente, op.objetivo);
     setO(op);

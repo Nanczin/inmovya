@@ -1406,7 +1406,7 @@ h3{font-size:11px;letter-spacing:.02em;text-transform:none;color:#5b6168;font-we
 .n-grande span,.n-grande small{color:#6b7178!important}
 .n-escuro b{color:${AMBAR}!important}
 /* cartões: uma só linguagem, borda fina, sem sombra */
-.ficha div,.bloco,.card-perto,.kpis div,.tres div,.perfil,.cmp,.ex,.grafico,.inv-topo,.resumo div,.planta-cheia,.tab-plantas{box-shadow:none!important;border-radius:1.5mm!important;border:1px solid #e7e9ec!important;background:#fff}
+.ficha div,.bloco,.card-perto,.kpis div,.tres div,.perfil,.cmp,.ex,.grafico,.inv-topo,.resumo div,.planta-cheia,.tab-plantas{box-shadow:none!important;border-radius:1.5mm!important;border:1px solid #e7e9ec!important;background-color:#fff}
 .kpis div,.resumo div{border-top:1px solid #e7e9ec!important}
 .inv-topo{background:#fff!important}
 /* ficha do imóvel */
