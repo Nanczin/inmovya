@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -83,11 +83,13 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     return leads.filter((l) => l.nome?.toLowerCase().includes(b) || (dig.length >= 4 && String(l.telefone || "").replace(/\D/g, "").includes(dig))).slice(0, 6);
   }, [leads, buscaLead]);
 
-  const ler = async () => {
-    if (!/^https?:\/\//i.test(link.trim())) return toast.error("Cole o link completo do anúncio (começa com https://).");
+  const ler = async (bruto?: string) => {
+    const url = completarLink(bruto ?? link);
+    if (url !== link) setLink(url);
+    if (!/^https?:\/\/\S+\.\S+/i.test(url)) return toast.error("Cole o link do anúncio (QuintoAndar, Órulo ou outro portal).");
     setLendo(true);
     try {
-      const dados = await lerAnuncio(link.trim());
+      const dados = await lerAnuncio(url);
       setA(dados);
       setO(opcoesPadrao(dados, lead?.nome || "", "investimento"));
       setSalvaId(null);
@@ -228,9 +230,9 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
         <div className="flex flex-col sm:flex-row gap-2">
           <div className="relative flex-1">
             <Link2 className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
-            <Input value={link} onChange={(e) => setLink(e.target.value)} onKeyDown={(e) => e.key === "Enter" && ler()} placeholder="https://www.quintoandar.com.br/imovel/…" className="pl-9" />
+            <Input value={link} onChange={(e) => setLink(e.target.value)} onBlur={() => link.trim() && setLink(completarLink(link))} onPaste={(e) => { const colado = e.clipboardData.getData("text"); if (!colado.trim()) return; e.preventDefault(); const url = completarLink(colado); setLink(url); if (/^https?:\/\/\S+\.\S+/i.test(url)) ler(url); }} onKeyDown={(e) => e.key === "Enter" && ler()} placeholder="Cole o link do QuintoAndar, da Órulo ou de outro portal" className="pl-9" />
           </div>
-          <Button onClick={ler} disabled={lendo || !link.trim()} className="gap-2">
+          <Button onClick={() => ler()} disabled={lendo || !link.trim()} className="gap-2">
             {lendo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Ler anúncio
           </Button>
         </div>
@@ -464,7 +466,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 <input type="checkbox" aria-label="Selecionar apresentação" className="h-4 w-4 shrink-0 accent-[#013459]" checked={marcadas.has(s.id)} onChange={() => alternarMarca(s.id)} />
                 {s.dados?.fotos?.[0] && <img src={s.opcoes?.fotosEscolhidas?.[0] || s.dados.fotos[0].url} alt="" className="w-14 h-10 object-cover rounded" />}
                 <button type="button" className="flex-1 text-left hover:underline min-w-0" onClick={() => abrirSalva(s)}>
-                  <span className="font-medium">{s.titulo || "Imóvel"}</span>
+                  <span className="font-medium">{tituloLimpo(s.titulo) || "Imóvel"}</span>
                   <span className="text-muted-foreground">
                     {s.opcoes?.cliente ? ` · ${s.opcoes.cliente}` : ""} · {new Date(s.updated_at).toLocaleDateString("pt-BR")}
                   </span>

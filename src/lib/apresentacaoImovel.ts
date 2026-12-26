@@ -185,6 +185,28 @@ export function limparDescricao(t: string): string {
   return out.replace(/\s{2,}/g, " ").trim();
 }
 
+/** Completa o link colado: tira espaços/texto em volta, põe https:// e limpa rastreio da Órulo (?rid=…&pos=…). */
+export function completarLink(bruto: string): string {
+  let t = String(bruto || "").trim();
+  const achado = t.match(/https?:\/\/\S+/i) || t.match(/(?:www\.)?[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com\.br|com|net|br)(?:\/\S*)?/i);
+  if (!achado) return t;
+  t = achado[0].replace(/[),.;]+$/, "");
+  if (!/^https?:\/\//i.test(t)) t = `https://${t}`;
+  try {
+    const u = new URL(t);
+    if (/orulo\.com\.br$/i.test(u.hostname)) { u.search = ""; u.hash = ""; if (!/^www\./i.test(u.hostname)) u.hostname = `www.${u.hostname}`; }
+    if (/quintoandar\.com\.br$/i.test(u.hostname) && !/^www\./i.test(u.hostname)) u.hostname = `www.${u.hostname}`;
+    return u.toString();
+  } catch {
+    return t;
+  }
+}
+const TIPOS_NOME: Record<string, string> = { StudioOuKitchenette: "Studio", CasaCondominio: "Casa em condomínio", Apartamento: "Apartamento", Casa: "Casa", Cobertura: "Cobertura" };
+/** "StudioOuKitchenette 1 quarto em Paraíso" → "Studio em Paraíso" */
+export function tituloLimpo(t: string): string {
+  return String(t || "").replace(/StudioOuKitchenette(\s+1\s+quartos?)?/g, "Studio").replace(/CasaCondominio/g, "Casa em condomínio");
+}
+
 export async function lerAnuncio(link: string): Promise<Anuncio> {
   const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { url: link } });
   if (error) throw new Error("O servidor não respondeu. Tente de novo em alguns segundos.");
@@ -193,6 +215,7 @@ export async function lerAnuncio(link: string): Promise<Anuncio> {
   // o QuintoAndar manda o tipo em código ("StudioOuKitchenette", "CasaCondominio"): vira nome normal
   const TIPOS: Record<string, string> = { StudioOuKitchenette: "Studio", CasaCondominio: "Casa em condomínio", Apartamento: "Apartamento", Casa: "Casa", Cobertura: "Cobertura" };
   if (d) d.descricao = limparDescricao(d.descricao || "");
+  if (d) d.titulo = tituloLimpo(d.titulo);
   if (d?.tipo) d.tipo = TIPOS[d.tipo] || d.tipo.replace(/([a-z])([A-Z])/g, "$1 $2");
   return d;
 }
