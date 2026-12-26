@@ -41,7 +41,7 @@ export type Mercado = { bairro: string; mes: string; anuncios: number; comRenda:
 export type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
 export type TabelaEmp = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
 /** fotos escolhidas + imagens das plantas (as duas precisam ser preparadas para o PDF) */
-export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[])];
+export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[]), ...((o.extras || []).map((x) => x.imagem).filter((u) => u && /^https?:/.test(u)) as string[])];
 
 export type Opcoes = {
   cliente: string; // "Preparado para…"
@@ -67,10 +67,39 @@ export type Opcoes = {
   corretorCreci: string;
   tema?: string; // id do tema do PDF
   perfis?: Perfil[]; // cenários de valorização + aluguel (conservador, moderado, arrojado)
+  extras?: Extra[]; // o que o corretor quis acrescentar: notícia da região, manchete, texto, imagem
   corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
 
 // valorizacao e reajuste: % a.a.; vacancia: meses vazios por ano; aluguelPct: aluguel bruto em % do preço ao mês
+export type Extra = { tipo: "noticia" | "texto" | "imagem"; titulo: string; resumo: string; fonte: string; data: string; imagem: string | null; link: string };
+/** Lê um link de notícia (ou texto/manchete colado) e devolve o bloco pronto para o material. */
+export async function lerExtra(texto: string): Promise<Extra> {
+  const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { extra: texto } });
+  if (error) throw new Error("O servidor não respondeu. Tente de novo.");
+  if (!data?.ok) throw new Error(data?.erro || "Não consegui ler isso.");
+  return data.extra as Extra;
+}
+/** Imagem enviada pelo corretor (print de notícia, mapa…): reduz para caber no material. */
+export function lerImagemExtra(arq: File): Promise<string> {
+  return new Promise((res, rej) => {
+    const url = URL.createObjectURL(arq);
+    const i = new Image();
+    i.onload = () => {
+      const esc = Math.min(1, 1400 / Math.max(i.width, i.height));
+      const cv = document.createElement("canvas");
+      cv.width = Math.round(i.width * esc); cv.height = Math.round(i.height * esc);
+      const g = cv.getContext("2d")!;
+      g.fillStyle = "#fff"; g.fillRect(0, 0, cv.width, cv.height);
+      g.drawImage(i, 0, 0, cv.width, cv.height);
+      URL.revokeObjectURL(url);
+      res(cv.toDataURL("image/jpeg", 0.85));
+    };
+    i.onerror = () => rej(new Error("Não consegui abrir essa imagem."));
+    i.src = url;
+  });
+}
+
 export type Perfil = { nome: string; valorizacao: number; reajuste: number; vacancia: number; aluguelPct?: number; fonteAluguel?: string };
 /** Dados de mercado usados nos cenários (atualizar quando sair um novo índice). */
 export const DADOS_MERCADO = {
@@ -897,7 +926,25 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     false,
   );
 
-  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + finHtml : finHtml + compHtml + invHtml + perfisHtml;
+  // ---- destaques: o que o corretor acrescentou (notícias da região, manchetes, textos, imagens)
+  const extras = (o.extras || []).filter((x) => x.titulo || x.imagem);
+  const cartaoExtra = (x: Extra) => x.tipo === "imagem"
+    ? `<div class="ex ex-img">${x.imagem ? `<div class="ex-foto-cheia" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}${x.titulo ? `<p class="ex-leg">${esc(x.titulo)}</p>` : ""}</div>`
+    : x.tipo === "texto"
+      ? `<div class="ex ex-txt"><div class="ex-aspas">“</div><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo)}</p>` : ""}</div>`
+      : `<div class="ex">${x.imagem ? `<div class="ex-foto" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}<div class="ex-corpo"><span class="ex-fonte">${esc(x.fonte || "Notícia")}${x.data ? ` · ${esc(x.data)}` : ""}</span><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo.length > 300 ? x.resumo.slice(0, 300) + "…" : x.resumo)}</p>` : ""}</div></div>`;
+  const gruposEx: Extra[][] = [];
+  for (const x of extras) {
+    const peso = x.tipo === "imagem" ? 2 : 1;
+    const ult = gruposEx[gruposEx.length - 1];
+    if (ult && ult.reduce((s2, y) => s2 + (y.tipo === "imagem" ? 2 : 1), 0) + peso <= 3) ult.push(x);
+    else gruposEx.push([x]);
+  }
+  const extrasHtml = gruposEx.map((g, gi) => pagina(
+    `${gi === 0 ? secao("Destaques", a.bairro ? `O que está acontecendo em ${esc(a.bairro)}` : "O que está acontecendo na região") : ""}<div class="exs">${g.map(cartaoExtra).join("")}</div>`,
+  )).join("");
+
+  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + extrasHtml + finHtml : extrasHtml + finHtml + compHtml + invHtml + perfisHtml;
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1003,6 +1050,18 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .numeros small{font-size:10px;color:#94a3b8}
 .n-grande{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)})!important;box-shadow:0 10px 24px ${rgba(T.p, 0.28)}!important;border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
 .nota.fontes{font-size:9px;line-height:1.35;margin-top:2.5mm}
+.exs{display:flex;flex-direction:column;gap:5mm;margin-top:5mm;flex:1 1 0;min-height:0}
+.ex{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04);display:flex;flex:0 0 auto;min-height:58mm}
+.ex-foto{width:42%;flex:none;background:#eef2f6 center/cover no-repeat}
+.ex-corpo{padding:5mm;display:flex;flex-direction:column;gap:2mm;justify-content:center}
+.ex-fonte{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${AMBAR}}
+.ex-corpo b{font-family:Georgia,serif;font-size:19px;line-height:1.2;color:${AZUL}}.ex-corpo p{font-size:12px;line-height:1.5;color:#475569;margin:0}
+.ex-txt{flex-direction:column;justify-content:center;min-height:0;padding:7mm 8mm;background:${rgba(T.d, 0.07)};border-color:${rgba(T.d, 0.25)}}
+.ex-aspas{font-family:Georgia,serif;font-size:54px;line-height:.6;color:${AMBAR};height:8mm}
+.ex-txt b{font-family:Georgia,serif;font-size:20px;line-height:1.25;color:${AZUL}}.ex-txt p{font-size:12.5px;line-height:1.55;color:#475569;margin:2mm 0 0}
+.ex-img{flex-direction:column;flex:1 1 0;min-height:90mm}
+.ex-foto-cheia{flex:1 1 0;min-height:0;background:#fff center/contain no-repeat}
+.ex-leg{font-size:11.5px;color:#475569;padding:2.5mm 4mm;margin:0;border-top:1px solid #eef2f6}
 .pf-aluguel{display:flex;flex-direction:column;background:${rgba(T.d, 0.08)};border-radius:3mm;padding:2.5mm 3mm;margin:2mm 0}
 .pf-aluguel span{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b}.pf-aluguel b{font-size:16px;color:${AZUL}}.pf-aluguel small{font-size:9.5px;color:#64748b}
 .cmps{display:grid;grid-template-columns:repeat(3,1fr);gap:3.5mm;margin-top:6mm}

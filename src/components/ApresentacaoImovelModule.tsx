@@ -8,9 +8,9 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
-import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
+import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, lerExtra, lerImagemExtra, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -58,6 +58,50 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
   const [salvaId, setSalvaId] = useState<string | null>(null);
   const [salvas, setSalvas] = useState<Salva[]>([]);
   const fotosProntas = useRef(new Map<string, FotoPronta>());
+  const [buscandoComp, setBuscandoComp] = useState(false);
+  const [textoExtra, setTextoExtra] = useState("");
+  const [lendoExtra, setLendoExtra] = useState(false);
+  const buscarComparaveis = async (base?: Anuncio | null) => {
+    const alvo = base ?? a;
+    if (!alvo?.bairro || !alvo.preco) return toast.error("Preencha o bairro e o valor para buscar imóveis parecidos.");
+    setBuscandoComp(true);
+    try {
+      const d = await juntarComparaveis({ ...alvo });
+      setA((x) => (x ? { ...x, comparaveis: d.comparaveis || [], mercado: d.mercado || null } : x));
+      setO((x) => (x ? { ...x, perfis: undefined } : x)); // os cenários passam a usar o aluguel dos parecidos
+      if (d.comparaveis?.length) toast.success(`${d.comparaveis.length} imóveis parecidos no comparativo.`);
+      else toast.info("Não achei imóveis parecidos nessa faixa.");
+    } finally {
+      setBuscandoComp(false);
+    }
+  };
+  const adicionarExtra = async () => {
+    const t = textoExtra.trim();
+    if (!t) return;
+    setLendoExtra(true);
+    try {
+      const x = await lerExtra(t);
+      setO((v) => (v ? { ...v, extras: [...(v.extras || []), x] } : v));
+      setTextoExtra("");
+      toast.success(x.tipo === "noticia" ? `Notícia adicionada: ${x.titulo.slice(0, 60)}` : "Texto adicionado ao material.");
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui adicionar.");
+    } finally {
+      setLendoExtra(false);
+    }
+  };
+  const adicionarImagemExtra = async (arq?: File | null) => {
+    if (!arq) return;
+    try {
+      const img = await lerImagemExtra(arq);
+      setO((v) => (v ? { ...v, extras: [...(v.extras || []), { tipo: "imagem", titulo: "", resumo: "", fonte: "", data: "", imagem: img, link: "" }] } : v));
+      toast.success("Imagem adicionada ao material.");
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui abrir a imagem.");
+    }
+  };
+  const mudarExtra = (i: number, p: Partial<Extra>) => setO((v) => (v ? { ...v, extras: (v.extras || []).map((x, k) => (k === i ? { ...x, ...p } : x)) } : v));
+  const tirarExtra = (i: number) => setO((v) => (v ? { ...v, extras: (v.extras || []).filter((_, k) => k !== i) } : v));
 
   const carregarSalvas = async () => {
     const { data } = await db.from("apresentacoes_imovel").select("*").order("updated_at", { ascending: false }).limit(20);
@@ -177,6 +221,8 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     setLeadId(s.lead_id);
     setSalvaId(s.id);
     window.scrollTo({ top: 0, behavior: "smooth" });
+    // apresentações feitas antes do comparativo: busca os imóveis parecidos agora
+    if (!s.dados?.comparaveis && s.dados?.bairro && s.dados?.preco) buscarComparaveis(s.dados);
   };
   const apagarSalva = async (id: string) => {
     if (!(await confirmar("Excluir esta apresentação? Ela some de vez."))) return;
@@ -301,6 +347,68 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
               <p className="text-xs text-muted-foreground">
                 {a.comodidades.length} itens do apartamento · {a.lazer.length} do condomínio · {a.perto.length} lugares perto{a.pertoMetro ? " · perto do metrô" : ""}
               </p>
+            </div>
+
+            <div className="rounded-xl border p-4 space-y-3">
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-semibold">Comparativo de mercado</h2>
+                <Button size="sm" variant="outline" className="h-7 text-xs" disabled={buscandoComp} onClick={() => buscarComparaveis()}>
+                  {buscandoComp ? <Loader2 className="w-3.5 h-3.5 mr-1 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5 mr-1" />} Buscar parecidos
+                </Button>
+              </div>
+              {buscandoComp ? (
+                <p className="text-xs text-muted-foreground">Procurando imóveis no mesmo perfil no QuintoAndar e na Órulo…</p>
+              ) : a.comparaveis?.length ? (
+                <>
+                  <p className="text-xs text-muted-foreground">
+                    {a.comparaveis.length} imóveis entram na página "Comparativo de mercado" do material
+                    {a.mercado?.rendaP50 ? ` · aluguel na região: ${(a.mercado.rendaP25! * 100).toFixed(2).replace(".", ",")}% a ${(a.mercado.rendaP75! * 100).toFixed(2).replace(".", ",")}% a.m. (${a.mercado.comRenda} anúncios)` : ""}.
+                  </p>
+                  <div className="grid grid-cols-3 gap-2">
+                    {a.comparaveis.map((x, i) => (
+                      <div key={i} className="relative rounded-lg border overflow-hidden text-[11px]">
+                        <div className="h-16 bg-muted bg-cover bg-center" style={x.foto ? { backgroundImage: `url("${x.foto}")` } : undefined} />
+                        <div className="p-1.5 leading-tight">
+                          <div className="font-medium truncate">{x.titulo}</div>
+                          <div className="text-muted-foreground">{brl0(x.preco)}{x.area ? ` · ${Math.round(x.area)} m²` : ""}</div>
+                          <div className="text-muted-foreground">{x.fonte}</div>
+                        </div>
+                        <button type="button" title="Tirar do material" className="absolute top-1 right-1 rounded-full bg-black/60 text-white p-0.5" onClick={() => mudarA({ comparaveis: a.comparaveis!.filter((_, k) => k !== i) })}>
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </>
+              ) : (
+                <p className="text-xs text-muted-foreground">Nenhum imóvel parecido ainda. Clique em "Buscar parecidos" (precisa do bairro e do valor).</p>
+              )}
+            </div>
+
+            <div className="rounded-xl border p-4 space-y-3">
+              <h2 className="font-semibold flex items-center gap-1.5"><Newspaper className="w-4 h-4" /> Adicionar ao material</h2>
+              <p className="text-xs text-muted-foreground">Cole o link de uma notícia sobre a região (metrô novo, obra, valorização…), uma manchete ou qualquer texto. O Inmovya lê e monta a página "Destaques" do material. Também dá para mandar uma imagem (print de jornal, mapa…).</p>
+              <Textarea value={textoExtra} onChange={(e) => setTextoExtra(e.target.value)} rows={2} placeholder="Ex.: https://g1.globo.com/… ou “Linha 17-Ouro do metrô começa a operar em 2027”" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) adicionarExtra(); }} />
+              <div className="flex gap-2">
+                <Button size="sm" onClick={adicionarExtra} disabled={lendoExtra || !textoExtra.trim()}>
+                  {lendoExtra ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Plus className="w-4 h-4 mr-1" />} Adicionar
+                </Button>
+                <label className="inline-flex items-center gap-1 text-sm border rounded-md px-3 h-9 cursor-pointer hover:bg-muted">
+                  <ImagePlus className="w-4 h-4" /> Enviar imagem
+                  <input type="file" accept="image/*" className="hidden" onChange={(e) => { adicionarImagemExtra(e.target.files?.[0]); e.target.value = ""; }} />
+                </label>
+              </div>
+              {(o.extras || []).map((x, i) => (
+                <div key={i} className="flex gap-2 rounded-lg border p-2">
+                  {x.imagem ? <div className="w-16 h-12 flex-none rounded bg-muted bg-cover bg-center" style={{ backgroundImage: `url("${x.imagem}")` }} /> : null}
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{x.tipo === "noticia" ? `${x.fonte || "Notícia"}${x.data ? ` · ${x.data}` : ""}` : x.tipo === "imagem" ? "Imagem" : "Texto"}</div>
+                    <Input value={x.titulo} onChange={(e) => mudarExtra(i, { titulo: e.target.value })} placeholder={x.tipo === "imagem" ? "Legenda (opcional)" : "Título"} className="h-8 text-sm" />
+                    {x.tipo !== "imagem" ? <Textarea value={x.resumo} onChange={(e) => mudarExtra(i, { resumo: e.target.value })} rows={2} placeholder="Resumo (opcional)" className="text-xs" /> : null}
+                  </div>
+                  <button type="button" title="Tirar" className="self-start text-muted-foreground hover:text-destructive" onClick={() => tirarExtra(i)}><Trash2 className="w-4 h-4" /></button>
+                </div>
+              ))}
             </div>
 
             <div className="rounded-xl border p-4 space-y-3">

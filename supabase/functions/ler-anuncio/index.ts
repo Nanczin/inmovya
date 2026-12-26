@@ -400,6 +400,51 @@ function hostProibido(host: string) {
   return /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[?::1\]?$)/i.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.endsWith(".internal") || host.endsWith(".local");
 }
 
+// ---------- "adicionar ao material": link de notícia, manchete ou texto que o corretor cola ----------
+async function extraMaterial(bruto: string) {
+  const texto = String(bruto || "").trim().slice(0, 4000);
+  const achou = texto.match(/https?:\/\/\S+/i);
+  if (!achou) {
+    const linhas = texto.split(/\n+/).map((l) => l.trim()).filter(Boolean);
+    return { tipo: "texto", titulo: (linhas[0] || "").slice(0, 160), resumo: linhas.slice(1).join(" ").slice(0, 600), fonte: "", data: "", imagem: null, link: "" };
+  }
+  const url = achou[0].replace(/[),.;]+$/, "");
+  let u: URL;
+  try { u = new URL(url); } catch { return { erro: "Link inválido." }; }
+  if (hostProibido(u.hostname)) return { erro: "Esse link não pode ser lido." };
+  const doSlug = decodeURIComponent(u.pathname.split("/").filter(Boolean).pop() || "").replace(/\.\w+$/, "").replace(/[-_]+/g, " ").replace(/\b\d{6,}\b/g, "").trim();
+  const site = u.hostname.replace(/^www\./, "");
+  try {
+    const r = await fetch(u.toString(), { headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "pt-BR,pt;q=0.9" }, redirect: "follow" });
+    const html = r.ok ? (await r.text()).slice(0, 2_000_000) : "";
+    const meta = (p: string) => {
+      const m = new RegExp(`<meta[^>]+(?:property|name|itemprop)=["']${p}["'][^>]*content=["']([^"']*)["']`, "i").exec(html) || new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name|itemprop)=["']${p}["']`, "i").exec(html);
+      return m ? limpaTexto(m[1]) : "";
+    };
+    let ld: any = {};
+    for (const m of html.matchAll(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi)) {
+      try {
+        const j = JSON.parse(m[1].trim());
+        const lista = [j, ...(Array.isArray(j) ? j : []), ...(j?.["@graph"] || [])].flat();
+        const art = lista.find((x: any) => /Article|NewsArticle|BlogPosting|Report/i.test(String(x?.["@type"] || "")));
+        if (art) { ld = art; break; }
+      } catch { /* bloco quebrado */ }
+    }
+    const titulo = limpaTexto(String(ld.headline || meta("og:title") || meta("twitter:title") || (html.match(/<title>([^<]*)<\/title>/i)?.[1] ?? "") || doSlug)).replace(/\s+[|\-–]\s+[^|\-–]{2,40}$/, "");
+    const resumo = limpaTexto(String(ld.description || meta("og:description") || meta("description") || "")).slice(0, 400);
+    const img = (() => { const i = ld.image; const v = typeof i === "string" ? i : Array.isArray(i) ? (typeof i[0] === "string" ? i[0] : i[0]?.url) : i?.url; return String(v || meta("og:image") || meta("twitter:image") || ""); })();
+    const imagem = /^https?:\/\//.test(img) ? img : img.startsWith("/") ? `${u.origin}${img}` : null;
+    const fonte = limpaTexto(String(ld.publisher?.name || meta("og:site_name") || site));
+    const dataBruta = String(ld.datePublished || meta("article:published_time") || meta("datePublished") || "");
+    const d = dataBruta ? new Date(dataBruta) : null;
+    const data = d && !isNaN(d.getTime()) ? `${String(d.getDate()).padStart(2, "0")}/${String(d.getMonth() + 1).padStart(2, "0")}/${d.getFullYear()}` : "";
+    if (!titulo) return { erro: "Não consegui ler esse link. Cole a manchete como texto." };
+    return { tipo: "noticia", titulo: titulo.slice(0, 200), resumo, fonte, data, imagem, link: u.toString() };
+  } catch {
+    return doSlug ? { tipo: "noticia", titulo: doSlug.slice(0, 200), resumo: "", fonte: site, data: "", imagem: null, link: u.toString() } : { erro: "Não consegui abrir esse link." };
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const responder = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -409,7 +454,7 @@ Deno.serve(async (req) => {
     // proxy de foto (para o PDF): só imagens de portais/CDNs conhecidos, devolvidas como data URL
     if (corpo?.proxy) {
       const pu = new URL(String(corpo.proxy));
-      if (!/^https:$/.test(pu.protocol) || !/(amazonaws\.com|cloudfront\.net|orulo\.com\.br|quintoandar\.com\.br|omobi|imgix\.net)$/i.test(pu.hostname)) return responder({ ok: false, erro: "host não permitido" }, 400);
+      if (!/^https?:$/.test(pu.protocol) || hostProibido(pu.hostname)) return responder({ ok: false, erro: "host não permitido" }, 400);
       const ri = await fetch(pu.toString(), { headers: { "User-Agent": UA } });
       const tipo = ri.headers.get("content-type") || "";
       if (!ri.ok || !/^image\//.test(tipo)) return responder({ ok: false, erro: `foto indisponível (${ri.status})` });
@@ -419,6 +464,8 @@ Deno.serve(async (req) => {
       for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
       return responder({ ok: true, dataUrl: `data:${tipo};base64,${btoa(bin)}` });
     }
+    // algo a mais para o material (notícia, manchete, texto)
+    if (corpo?.extra) { const r: any = await extraMaterial(String(corpo.extra)); return responder(r.erro ? { ok: false, erro: r.erro } : { ok: true, extra: r }); }
     // comparativo de mercado para a apresentação
     if (corpo?.comparaveis) return responder({ ok: true, ...(await comparaveis(corpo.comparaveis)) });
     let u: URL;
