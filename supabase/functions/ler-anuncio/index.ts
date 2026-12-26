@@ -538,6 +538,91 @@ Regras: português correto (concordância verbal e nominal); tom consultivo, sem
   }
 }
 
+// ---------- região: centro do bairro (para o mapa) e lugares próximos pesquisados no OpenStreetMap ----------
+// Só o bairro (nunca a rua): o mapa mostra a região e o endereço fica para a visita.
+const distM = (a: number, b: number, c: number, d: number) => { const R = 6371000, r = Math.PI / 180; const x = (d - b) * r * Math.cos(((a + c) / 2) * r), y = (c - a) * r; return Math.round(Math.sqrt(x * x + y * y) * R); };
+async function regiao(q: any) {
+  const bairro = String(q?.bairro || "").trim(), cidade = String(q?.cidade || "São Paulo").trim(), uf = String(q?.uf || "SP").trim();
+  if (!bairro) return { erro: "sem bairro" };
+  const ua = { "User-Agent": "Inmovya/1.0 (apresentacao de imoveis; contato via inmovya-main.vercel.app)", "Accept-Language": "pt-BR" };
+  // limita a busca à área da cidade (senão "Vila Nair, São Paulo" cai em outra cidade do estado)
+  const SP_CAIXA = { s: -24.01, n: -23.35, w: -46.83, e: -46.36 };
+  const nomin = async (params: string) => {
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=br&${params}`, { headers: ua });
+      const j: any = r.ok ? await r.json().catch(() => []) : [];
+      return j?.[0] || null;
+    } catch { return null; }
+  };
+  const photon = async (t: string, cx?: any) => {
+    try {
+      const bb = cx ? `&bbox=${cx.w},${cx.s},${cx.e},${cx.n}` : "";
+      const r = await fetch(`https://photon.komoot.io/api/?limit=1&lang=default&q=${encodeURIComponent(t)}${bb}`, { headers: ua });
+      const f: any = r.ok ? (await r.json().catch(() => null))?.features?.[0] : null;
+      return f ? { lat: Number(f.geometry.coordinates[1]), lon: Number(f.geometry.coordinates[0]), extent: f.properties?.extent } : null;
+    } catch { return null; }
+  };
+  let caixa: any = /^s[ãa]o paulo$/i.test(cidade) ? SP_CAIXA : null;
+  if (!caixa) {
+    const c1 = await nomin(`city=${encodeURIComponent(cidade)}&state=${encodeURIComponent(uf)}`);
+    if (c1?.boundingbox) caixa = { s: Number(c1.boundingbox[0]), n: Number(c1.boundingbox[1]), w: Number(c1.boundingbox[2]), e: Number(c1.boundingbox[3]) };
+    else { const c2 = await photon(`${cidade} ${uf} Brasil`); if (c2?.extent) caixa = { w: c2.extent[0], n: c2.extent[1], e: c2.extent[2], s: c2.extent[3] }; }
+  }
+  const dentro = (p: any) => !caixa || (p.lat >= caixa.s && p.lat <= caixa.n && p.lon >= caixa.w && p.lon <= caixa.e);
+  let centro: any = null;
+  const n1 = await nomin(`q=${encodeURIComponent(`${bairro}, ${cidade}`)}${caixa ? `&viewbox=${caixa.w},${caixa.n},${caixa.e},${caixa.s}&bounded=1` : ""}`);
+  if (n1) centro = { lat: Number(n1.lat), lon: Number(n1.lon) };
+  if (!centro || !dentro(centro)) {
+    const p1 = await photon(`${bairro} ${cidade}`, caixa);
+    centro = p1 && dentro(p1) ? { lat: p1.lat, lon: p1.lon } : null;
+  }
+  if (!centro) return { erro: "bairro não encontrado" };
+  const R = 1600;
+  const consulta = `[out:json][timeout:20];(
+    node(around:${R},${centro.lat},${centro.lon})["railway"="station"];
+    node(around:${R},${centro.lat},${centro.lon})["public_transport"="station"]["subway"="yes"];
+    nwr(around:${R},${centro.lat},${centro.lon})["shop"="mall"];
+    nwr(around:${R},${centro.lat},${centro.lon})["shop"="supermarket"]["name"];
+    nwr(around:${R},${centro.lat},${centro.lon})["leisure"="park"]["name"];
+    nwr(around:${R},${centro.lat},${centro.lon})["amenity"="hospital"]["name"];
+    nwr(around:${R},${centro.lat},${centro.lon})["amenity"="school"]["name"];
+    nwr(around:${R},${centro.lat},${centro.lon})["amenity"="university"]["name"];
+  );out center tags 400;`;
+  let elementos: any[] = [];
+  for (const host of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
+    try {
+      const r = await fetch(host, { method: "POST", headers: { ...ua, "Content-Type": "application/x-www-form-urlencoded" }, body: `data=${encodeURIComponent(consulta)}` });
+      if (r.ok) { elementos = (await r.json())?.elements || []; break; }
+    } catch { /* tenta o outro */ }
+  }
+  const tipoDe = (t: any) =>
+    t.railway === "station" || t.subway === "yes" ? "Metrô/trem"
+    : t.shop === "mall" ? "Shopping"
+    : t.shop === "supermarket" ? "Mercado"
+    : t.leisure === "park" ? "Parque"
+    : t.amenity === "hospital" ? "Hospital"
+    : t.amenity === "university" ? "Faculdade"
+    : t.amenity === "school" ? "Escola" : "";
+  const vistos = new Set<string>();
+  const lugares = elementos
+    .map((e) => {
+      const t = e.tags || {}, lat = e.lat ?? e.center?.lat, lon = e.lon ?? e.center?.lon;
+      let nome = String(t.name || "").trim();
+      const tipo = tipoDe(t);
+      if (!nome || !tipo || lat == null) return null;
+      if (tipo === "Metrô/trem" && !/^(esta[çc][ãa]o|metr[ôo])/i.test(nome)) nome = `Estação ${nome}`;
+      return { nome, tipo, m: distM(centro.lat, centro.lon, Number(lat), Number(lon)) };
+    })
+    .filter((x): x is { nome: string; tipo: string; m: number } => !!x)
+    .sort((a, b) => a.m - b.m)
+    .filter((x) => { const k = `${x.tipo}|${semAcento(x.nome)}`; if (vistos.has(k)) return false; vistos.add(k); return true; });
+  const MAX: Record<string, number> = { "Metrô/trem": 3, Shopping: 2, Mercado: 3, Parque: 2, Hospital: 2, Escola: 3, Faculdade: 2 };
+  const conta: Record<string, number> = {};
+  const perto = lugares.filter((x) => (conta[x.tipo] = (conta[x.tipo] || 0) + 1) <= (MAX[x.tipo] || 2)).map(({ nome, tipo }) => ({ nome, tipo }));
+  const metro = lugares.find((x) => x.tipo === "Metrô/trem");
+  return { centro, perto, pertoMetro: !!metro && metro.m <= 1200 };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const responder = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -566,6 +651,8 @@ Deno.serve(async (req) => {
     }
     // só o contexto (imagem enviada, ou "refazer contexto")
     if (corpo?.contexto) return responder({ ok: true, ...(await contextoIA(req, corpo.contexto.extra || {}, corpo.contexto.imovel || {})) });
+    // região: centro do bairro + lugares próximos (quando o anúncio não traz)
+    if (corpo?.regiao) { const r: any = await regiao(corpo.regiao); return responder(r.erro ? { ok: false, erro: r.erro } : { ok: true, ...r }); }
     // comparativo de mercado para a apresentação
     if (corpo?.comparaveis) return responder({ ok: true, ...(await comparaveis(corpo.comparaveis)) });
     let u: URL;

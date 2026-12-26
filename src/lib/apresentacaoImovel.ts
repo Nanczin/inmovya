@@ -34,6 +34,7 @@ export type Anuncio = {
   plantas?: { url: string; legenda: string }[];
   // comparativo de mercado (anúncios parecidos) e a rentabilidade de aluguel do bairro
   comparaveis?: Comparavel[];
+  centro?: { lat: number; lon: number } | null; // centro do BAIRRO (nunca o endereço): para o mapa da região
   alugueis?: Comparavel[]; // imóveis parecidos PARA ALUGAR (quanto se cobra de aluguel por perto)
   mercado?: Mercado | null;
 };
@@ -147,7 +148,7 @@ export function perfisDoMercado(a: Anuncio): Perfil[] {
   const m = a.mercado;
   const tem = !!(m?.rendaP25 && m.rendaP50 && m.rendaP75);
   const rendas = tem ? [m!.rendaP25!, m!.rendaP50!, m!.rendaP75!].map((y) => Math.round(y * 10000) / 100) : [0.8, 1, 1.2];
-  const fonte = tem ? `${m!.comRenda} anúncios parecidos ${noLugar(m!.bairro)} e na região` : "estimativa (sem anúncios parecidos suficientes)";
+  const fonte = tem ? `${m!.comRenda} imóveis parecidos ${noLugar(m!.bairro)} e na região` : "referências de mercado para imóveis desse perfil";
   return PERFIS_PADRAO.map((p, i) => ({ ...p, aluguelPct: rendas[i], fonteAluguel: fonte }));
 }
 
@@ -328,7 +329,72 @@ export async function lerAnuncio(link: string): Promise<Anuncio> {
   if (d) d.descricao = limparDescricao(d.descricao || "");
   if (d) d.titulo = tituloLimpo(d.titulo);
   if (d?.tipo) d.tipo = TIPOS[d.tipo] || d.tipo.replace(/([a-z])([A-Z])/g, "$1 $2");
-  if (d) await juntarComparaveis(d);
+  if (d) await Promise.all([juntarComparaveis(d), pesquisarRegiao(d)]);
+  return d;
+}
+
+/** Pesquisa a região do bairro (no navegador, direto no OpenStreetMap): centro do bairro (para o mapa) e,
+ *  se o anúncio não trouxe, os lugares próximos. Só aceita o bairro se o nome bater — nunca põe um lugar errado. */
+const semAc = (t: string) => String(t || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().trim();
+const CAIXA_SP = { s: -24.01, n: -23.35, w: -46.83, e: -46.36 };
+async function centroDoBairro(bairro: string, cidade: string, uf: string) {
+  const alvo = semAc(bairro);
+  const bate = (nome: string) => { const n = semAc(nome); return n === alvo || n === `bairro ${alvo}` || n.replace(/^(vila|jardim|parque) /, "") === alvo.replace(/^(vila|jardim|parque) /, "") && n.split(" ")[0] === alvo.split(" ")[0]; };
+  const sp = /^s[ãa]o paulo$/i.test(cidade);
+  const cx = sp ? CAIXA_SP : null;
+  try {
+    const u = `https://nominatim.openstreetmap.org/search?format=jsonv2&limit=8&countrycodes=br&accept-language=pt-BR&q=${encodeURIComponent(`${bairro}, ${cidade}, ${uf}`)}${cx ? `&viewbox=${cx.w},${cx.n},${cx.e},${cx.s}&bounded=1` : ""}`;
+    const r = await fetch(u, { headers: { Accept: "application/json" } });
+    const lista: any[] = r.ok ? await r.json() : [];
+    const ok = lista.find((x) => (x.category === "place" || x.category === "boundary" || x.class === "place" || x.class === "boundary") && bate(x.name || ""));
+    if (ok) return { lat: Number(ok.lat), lon: Number(ok.lon) };
+  } catch { /* tenta o outro */ }
+  try {
+    const bb = cx ? `&bbox=${cx.w},${cx.s},${cx.e},${cx.n}` : "";
+    const r = await fetch(`https://photon.komoot.io/api/?limit=8&q=${encodeURIComponent(`${bairro} ${cidade}`)}${bb}`);
+    const fs: any[] = r.ok ? (await r.json())?.features || [] : [];
+    const ok = fs.find((f) => ["place", "boundary"].includes(f.properties?.osm_key) && bate(f.properties?.name || "") && (!cidade || semAc(f.properties?.city || cidade) === semAc(cidade)));
+    if (ok) return { lat: Number(ok.geometry.coordinates[1]), lon: Number(ok.geometry.coordinates[0]) };
+  } catch { /* sem centro */ }
+  return null;
+}
+async function lugaresPerto(c: { lat: number; lon: number }) {
+  const R = 1500, at = `(around:${R},${c.lat},${c.lon})`;
+  const q = `[out:json][timeout:20];(node${at}["railway"="station"];node${at}["public_transport"="station"]["subway"="yes"];nwr${at}["shop"="mall"]["name"];nwr${at}["shop"="supermarket"]["name"];nwr${at}["leisure"="park"]["name"];nwr${at}["amenity"="hospital"]["name"];nwr${at}["amenity"="university"]["name"];);out center tags 300;`;
+  for (const host of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
+    try {
+      const r = await fetch(host, { method: "POST", body: `data=${encodeURIComponent(q)}`, headers: { "Content-Type": "application/x-www-form-urlencoded" } });
+      if (!r.ok) continue;
+      const els: any[] = (await r.json())?.elements || [];
+      const tipo = (t: any) => (t.railway === "station" || t.subway === "yes" ? "Metrô/trem" : t.shop === "mall" ? "Shopping" : t.shop === "supermarket" ? "Mercado" : t.leisure === "park" ? "Parque" : t.amenity === "hospital" ? "Hospital" : t.amenity === "university" ? "Faculdade" : "");
+      const dist = (la: number, lo: number) => Math.hypot((la - c.lat) * 111000, (lo - c.lon) * 111000 * Math.cos((c.lat * Math.PI) / 180));
+      const vistos = new Set<string>(), conta: Record<string, number> = {};
+      const MAX: Record<string, number> = { "Metrô/trem": 3, Shopping: 2, Mercado: 2, Parque: 2, Hospital: 2, Faculdade: 2 };
+      const todos = els
+        .map((e) => ({ nome: String(e.tags?.name || "").trim(), tipo: tipo(e.tags || {}), m: dist(e.lat ?? e.center?.lat, e.lon ?? e.center?.lon) }))
+        .filter((x) => x.nome && x.tipo && Number.isFinite(x.m))
+        .sort((a, b) => a.m - b.m);
+      const perto = todos
+        .filter((x) => { const k = `${x.tipo}|${semAc(x.nome)}`; if (vistos.has(k)) return false; vistos.add(k); return (conta[x.tipo] = (conta[x.tipo] || 0) + 1) <= (MAX[x.tipo] || 2); })
+        .map((x) => ({ nome: x.tipo === "Metrô/trem" && !/^(esta[çc][ãa]o|metr[ôo])/i.test(x.nome) ? `Estação ${x.nome}` : x.nome, tipo: x.tipo }));
+      const metro = todos.find((x) => x.tipo === "Metrô/trem");
+      return { perto, pertoMetro: !!metro && metro.m <= 1200 };
+    } catch { /* tenta o outro */ }
+  }
+  return { perto: [], pertoMetro: false };
+}
+export async function pesquisarRegiao(d: Anuncio) {
+  if (!d?.bairro) return d;
+  try {
+    const centro = await centroDoBairro(d.bairro, d.cidade || "São Paulo", d.uf || "SP");
+    if (!centro) return d;
+    d.centro = centro;
+    if (!d.perto?.length) {
+      const r = await lugaresPerto(centro);
+      if (r.perto.length) d.perto = r.perto;
+      if (!d.pertoMetro && r.pertoMetro) d.pertoMetro = true;
+    }
+  } catch { /* segue sem */ }
   return d;
 }
 
@@ -687,7 +753,8 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   const deitadas = fotos.slice(1).filter((u) => !ehRetrato(u));
   const paraFaixa = deitadas.length ? deitadas : fotos.length ? fotos : [];
   let nFaixa = 0;
-  const faixa = () => (paraFaixa.length ? `<div class="banda"><i style="background-image:${urlCss(src(paraFaixa[(nFaixa++ * 3 + 1) % paraFaixa.length]))}"></i></div>` : "");
+  // sem foto para "tapar buraco": o espaço que sobra fica em branco (a nota de rodapé desce para o pé da página)
+  const faixa = () => (paraFaixa.length && nFaixa < 0 ? `<div class="banda"><i style="background-image:${urlCss(src(paraFaixa[0]))}"></i></div>` : "");
   const pagina = (conteudo: string, classe = "", cabecalho = true, comFaixa = false) => {
     pag++;
     return `<section class="pagina ${classe}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>`;
@@ -703,19 +770,27 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     a.suites ? [ic("suite", "#fff"), `${a.suites}`, a.suites === 1 ? "suíte" : "suítes"] : null,
     a.vagas != null ? [ic("vaga", "#fff"), `${a.vagas}`, a.vagas === 1 ? "vaga" : "vagas"] : null,
   ].filter(Boolean) as string[][];
+  // capa como capa de livro: foto em cima, painel na cor do tema embaixo, título grande, "autor" = o corretor, lombada na lateral
+  const specsCapa = [
+    a.area ? `${a.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²` : "",
+    a.quartos != null && a.quartos > 0 ? plural(a.quartos, "quarto", "quartos") : "",
+    a.suites ? plural(a.suites, "suíte", "suítes") : "",
+    a.vagas != null ? (a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga") : "",
+  ].filter(Boolean);
+  const tamTitulo = titulo.length > 46 ? "t-p" : titulo.length > 30 ? "t-m" : "t-g";
   const capaHtml = pagina(
-    `<div class="capa-bg" style="background-image:${urlCss(src(capa))}"></div><div class="capa-veu"></div>
-     <div class="capa-top">${o.cliente ? `<span class="para">Preparado para ${esc(o.cliente)}</span>` : "<span></span>"}<span class="data">${esc(hoje)}</span></div>
-     <div class="moldura"></div>
-     <div class="capa-txt">
-       <div class="kicker"><span class="linha"></span>${ic("pin", AMBAR, 16)} ${esc(local)}</div>
-       <h1>${esc(titulo)}</h1>
-       <div class="vidro">
-         ${a.preco ? `<div class="preco"><small>Valor de venda</small>${brl0(a.preco)}</div>` : ""}
-         <div class="faixa">${destaques.map(([i, n, r]) => `<div>${i}<b>${esc(n)}</b><span>${esc(r)}</span></div>`).join("")}</div>
+    `<div class="livro-foto" style="background-image:${urlCss(src(capa))}"></div>
+     <div class="livro-topo">${o.cliente ? `<span>Preparado para ${esc(o.cliente)}</span>` : "<span></span>"}<span>${esc(hoje)}</span></div>
+     <div class="livro-lombada"></div>
+     <div class="livro-painel">
+       <div class="livro-local">${esc(local)}</div>
+       <h1 class="livro-titulo ${tamTitulo}">${esc(titulo)}</h1>
+       <div class="livro-pe">
+         <div class="livro-autor"><span>Uma seleção de</span><b>${esc(o.corretorNome || "")}</b></div>
+         <div class="livro-preco">${a.preco ? `<b>${brl0(a.preco)}</b>` : ""}${specsCapa.length ? `<span>${esc(specsCapa.join("  ·  "))}</span>` : ""}</div>
        </div>
      </div>`,
-    "capa",
+    "capa livro",
     false,
   );
 
@@ -815,21 +890,35 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   )).join("");
 
   // ---- valores + região
+  // mapa da região: só o bairro (círculo aproximado), nunca o endereço
+  const mapaHtml = (() => {
+    const ct = a.centro;
+    if (!ct || !Number.isFinite(ct.lat) || !Number.isFinite(ct.lon)) return "";
+    const z = 15, n = 2 ** z, rad = (ct.lat * Math.PI) / 180;
+    const xf = ((ct.lon + 180) / 360) * n, yf = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+    const tx = Math.floor(xf), ty = Math.floor(yf), fx = xf - tx, fy = yf - ty;
+    const tiles: string[] = [];
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = tx + dx, y = ty + dy, sub = "abcd"[(Math.abs(x + y)) % 4];
+      tiles.push(`<i style="left:calc(50% + ${((dx - fx) * 256).toFixed(1)}px);top:calc(50% + ${((dy - fy) * 256).toFixed(1)}px);background-image:url(&quot;https://${sub}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}@2x.png&quot;)"></i>`);
+    }
+    const mPorPx = (156543.03 * Math.cos(rad)) / n;
+    const raio = Math.round(500 / mPorPx);
+    return `<div class="mapa"><div class="mapa-in">${tiles.join("")}<span class="mapa-area" style="width:${raio * 2}px;height:${raio * 2}px"></span><span class="mapa-rot">${esc(a.bairro)}</span><span class="mapa-cred">© OpenStreetMap · © CARTO</span></div></div>`;
+  })();
+  const temLocal = grupos.length || mapaHtml || a.pertoMetro;
   const regiaoHtml = pagina(
     `${secao("Valores", "Quanto custa")}
      <div class="numeros">
        <div class="n-grande"><span>Valor de venda</span><b>${a.preco ? brl0(a.preco) : "—"}</b>${a.preco && a.area ? `<small>${brl0(a.preco / a.area)} por m²</small>` : ""}</div>
-       <div><span>Condomínio</span><b>${a.condominio ? brl0(a.condominio) : "—"}</b><small>por mês</small></div>
-       <div><span>IPTU</span><b>${a.iptu ? brl0(a.iptu) : "—"}</b><small>por mês</small></div>
-       <div class="n-escuro"><span>Custo fixo</span><b>${brl0(c.custoMes)}</b><small>por mês</small></div>
+       ${a.condominio ? `<div><span>Condomínio</span><b>${brl0(a.condominio)}</b><small>por mês</small></div>` : ""}
+       ${a.iptu ? `<div><span>IPTU</span><b>${brl0(a.iptu)}</b><small>por mês</small></div>` : ""}
+       ${c.custoMes ? `<div class="n-escuro"><span>Custo fixo</span><b>${brl0(c.custoMes)}</b><small>por mês</small></div>` : ""}
      </div>
-     ${secao("Localização", a.bairro ? esc(a.bairro) : "A região", true)}
-     ${a.pertoMetro ? `<div class="pilula">${ic("metro", "#0e7490", 18)} Perto do metrô</div>` : ""}
-     ${grupos.length ? `<div class="perto">${grupos.map((gr) => `<div class="card-perto"><div class="cp-t"><span class="emoji">${PERTO_ICONE[gr.t] || "📍"}</span>${esc(gr.t)}</div>${gr.itens.slice(0, 4).map((p) => `<div class="cp-i">${esc(p.nome)}</div>`).join("")}</div>`).join("")}</div>` : `<p class="cinza">O anúncio não trouxe os lugares próximos.</p>`}
-     <p class="nota">${ic("pin", "#94a3b8", 14)} O endereço completo é passado no agendamento da visita.</p>`,
-    "",
-    true,
-    true,
+     ${temLocal ? `${secao("Localização", a.bairro ? esc(a.bairro) : "A região", true)}
+     ${a.pertoMetro ? `<div class="pilula">${ic("metro", AZUL, 18)} Perto do metrô</div>` : ""}
+     ${grupos.length ? `<div class="perto">${grupos.map((gr) => `<div class="card-perto"><div class="cp-t">${esc(gr.t)}</div>${gr.itens.slice(0, 3).map((p) => `<div class="cp-i">${esc(p.nome)}</div>`).join("")}</div>`).join("")}</div>` : ""}
+     ${mapaHtml}` : ""}`,
   );
 
   // ---- investimento
@@ -853,7 +942,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
      ${composicao(a, c, o)}
      <div class="faixa-info">Para render <b>${p2(o.refMensal)} ao mês</b> líquido, o aluguel precisaria ser de <b>${brl0(inv.aluguelParaRef)}</b>.</div>
      ${a.mercado?.rendaP50 ? `<div class="faixa-info verde">${esc(noLugar(a.mercado.bairro)).replace(/^./, (l) => l.toUpperCase())}, imóveis parecidos rendem de <b>${p2(a.mercado.rendaP25! * 100)}</b> a <b>${p2(a.mercado.rendaP75! * 100)}</b> ao mês em aluguel bruto (mediana de <b>${p2(a.mercado.rendaP50 * 100)}</b>), segundo ${a.mercado.comRenda} anúncios de ${esc(a.mercado.mes)}.</div>` : ""}
-     <p class="nota">Valores de referência${o.aluguelEstimado ? "; sem aluguel no anúncio, a conta usa a referência de 1% ao mês sobre o valor" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
+     <p class="nota">Valores de referência${o.aluguelEstimado ? "; o aluguel considera a referência de 1% ao mês sobre o valor do imóvel" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
     "",
     true,
     true,
@@ -1403,6 +1492,39 @@ blockquote{background:none;border-left:2px solid ${AMBAR};border-radius:0;font-s
 .avatar.grande.foto{border:0;box-shadow:none}
 .contato strong{font-family:${T.titulo};font-weight:500;font-size:28px}
 .cta{border-radius:1mm;box-shadow:none;font-weight:700;font-size:13.5px;letter-spacing:.01em}
+
+/* mapa da região */
+.pagina>.mapa{flex:1 1 0!important;min-height:0;container-type:size;position:relative;margin-top:6mm}
+.mapa-in{position:absolute;inset:0;overflow:hidden;border-radius:1mm;background:#eef0f2;border:1px solid #e7e9ec}
+.mapa-in>i{position:absolute;width:256px;height:256px;background-size:256px 256px;background-repeat:no-repeat}
+.mapa-area{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border-radius:50%;background:${rgba(T.p, 0.1)};border:1.5px solid ${AZUL}}
+.mapa-rot{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);background:${AZUL};color:#fff;font-size:11px;font-weight:600;padding:1.2mm 3mm;border-radius:1mm;letter-spacing:.01em}
+.mapa-cred{position:absolute;right:2mm;bottom:1.5mm;font-size:7.5px;color:#6b7178;background:rgba(255,255,255,.8);padding:0 1.5mm}
+@container (max-height:45mm){.mapa-in{display:none}}
+.pagina>p.nota:nth-last-child(2){margin-top:auto;padding-top:6mm}
+.perto{grid-template-columns:repeat(3,1fr)}
+.perto .card-perto{border-right:1px solid #e7e9ec!important;padding:3.5mm 4mm!important}
+.perto .card-perto:nth-child(3n+1){padding-left:0!important}
+.perto .card-perto:nth-child(3n){border-right:0!important}
+
+/* ===== capa como capa de livro ===== */
+.capa.livro{background:${AZUL};padding:0}
+.capa.livro .rodape{display:none}
+.livro-foto{position:absolute;left:0;right:0;top:0;height:63%;background:#1e293b center/cover no-repeat}
+.livro-foto:after{content:"";position:absolute;inset:0;background:linear-gradient(180deg,rgba(0,0,0,.38) 0%,rgba(0,0,0,0) 22%,rgba(0,0,0,0) 72%,${rgba(T.p, 0.55)} 100%)}
+.livro-topo{position:absolute;z-index:2;top:13mm;left:22mm;right:16mm;display:flex;justify-content:space-between;font-size:11px;letter-spacing:.04em;color:rgba(255,255,255,.92)}
+.livro-topo span:first-child{border-bottom:1px solid ${AMBAR};padding-bottom:1.2mm}
+.livro-lombada{position:absolute;z-index:3;left:0;top:0;bottom:0;width:6mm;background:${AMBAR}}
+.livro-painel{position:absolute;left:0;right:0;bottom:0;height:37%;background:${AZUL};color:#fff;padding:0 16mm 16mm 22mm;display:flex;flex-direction:column}
+.livro-local{margin-top:-11mm;align-self:flex-start;background:${AMBAR};color:${T.textoSobreD};font-size:11.5px;font-weight:600;letter-spacing:.03em;padding:2.6mm 4mm;position:relative;z-index:2}
+.livro-titulo{font-family:${T.titulo};font-weight:500;color:#fff;letter-spacing:-.025em;line-height:.98;margin:7mm 0 0;max-width:165mm}
+.livro-titulo.t-g{font-size:72px}.livro-titulo.t-m{font-size:58px}.livro-titulo.t-p{font-size:46px}
+.livro-pe{margin-top:auto;display:flex;justify-content:space-between;align-items:flex-end;gap:8mm;border-top:1px solid rgba(255,255,255,.22);padding-top:5mm}
+.livro-autor span{display:block;font-size:10.5px;color:rgba(255,255,255,.65);letter-spacing:.03em;margin-bottom:1mm}
+.livro-autor b{font-family:${T.titulo};font-weight:500;font-size:21px;letter-spacing:.01em}
+.livro-preco{text-align:right}
+.livro-preco b{display:block;font-family:${T.titulo};font-weight:500;font-size:30px;color:#fff}
+.livro-preco span{display:block;font-size:11px;color:rgba(255,255,255,.75);margin-top:1mm;white-space:pre}
 </style></head><body>
 ${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${tabelaHtml}${plantasImgHtml}${regiaoHtml}${extrasRegiaoHtml}${miolo}${fimHtml}
 ${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>

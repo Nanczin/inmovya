@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, lerExtra, lerImagemExtra, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, pesquisarRegiao, lerExtra, lerImagemExtra, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -242,6 +242,8 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     window.scrollTo({ top: 0, behavior: "smooth" });
     // apresentações feitas antes do comparativo: busca os imóveis parecidos agora
     if (!s.dados?.alugueis && s.dados?.bairro && s.dados?.preco) buscarComparaveis(s.dados);
+    // apresentações antigas: pesquisa a região (mapa do bairro e lugares próximos que faltaram)
+    if (!s.dados?.centro && s.dados?.bairro) pesquisarRegiao({ ...s.dados }).then((d) => setA((x) => (x ? { ...x, centro: d.centro || null, perto: x.perto?.length ? x.perto : d.perto, pertoMetro: x.pertoMetro || d.pertoMetro } : x)));
   };
   const apagarSalva = async (id: string) => {
     if (!(await confirmar("Excluir esta apresentação? Ela some de vez."))) return;
