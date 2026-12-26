@@ -864,24 +864,74 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     ["andar", "Andar", a.andar ? a.andar.replace(/^entre o /, "") : ""],
   ].filter(([, , v]) => v);
   const lista = (itens: string[]) => (itens.length ? `<ul class="checks">${itens.map((t) => `<li>${ic("check", AMBAR, 15)}<span>${esc(t)}</span></li>`).join("")}</ul>` : `<p class="cinza">—</p>`);
+  // mapa da região: só o bairro (círculo aproximado), nunca o endereço
+  const mapaHtml = (() => {
+    const ct = a.centro;
+    if (!ct || !Number.isFinite(ct.lat) || !Number.isFinite(ct.lon)) return "";
+    const z = 15, n = 2 ** z, rad = (ct.lat * Math.PI) / 180;
+    const xf = ((ct.lon + 180) / 360) * n, yf = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
+    const tx = Math.floor(xf), ty = Math.floor(yf), fx = xf - tx, fy = yf - ty;
+    const tiles: string[] = [];
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -3; dx <= 3; dx++) {
+      const x = tx + dx, y = ty + dy, sub = "abcd"[(Math.abs(x + y)) % 4];
+      tiles.push(`<i style="left:calc(50% + ${((dx - fx) * 256).toFixed(1)}px);top:calc(50% + ${((dy - fy) * 256).toFixed(1)}px);background-image:url(&quot;https://${sub}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}@2x.png&quot;)"></i>`);
+    }
+    const mPorPx = (156543.03 * Math.cos(rad)) / n;
+    const raio = Math.round(500 / mPorPx);
+    return `<div class="mapa"><div class="mapa-in">${tiles.join("")}<span class="mapa-area" style="width:${raio * 2}px;height:${raio * 2}px"></span><span class="mapa-rot">${esc(a.bairro)}</span><span class="mapa-cred">© OpenStreetMap · © CARTO</span></div></div>`;
+  })();
+  const temLocal = !!(grupos.length || mapaHtml || a.pertoMetro);
+  // valores: o que o anúncio traz + dados de mercado já pesquisados (nada de "—")
+  const celulas: string[] = [];
+  if (a.preco) celulas.push(`<div class="n-grande"><span>Valor de venda</span><b>${brl0(a.preco)}</b>${a.area ? `<small>${brl0(a.preco / a.area)} por m²</small>` : ""}</div>`);
+  if (a.condominio) celulas.push(`<div><span>Condomínio</span><b>${brl0(a.condominio)}</b><small>por mês</small></div>`);
+  if (a.iptu) celulas.push(`<div><span>IPTU</span><b>${brl0(a.iptu)}</b><small>por mês</small></div>`);
+  if (a.condominio || a.iptu) celulas.push(`<div class="n-escuro"><span>Custo fixo</span><b>${brl0(c.custoMes)}</b><small>por mês</small></div>`);
+  if (celulas.length < 4 && a.mercado?.m2Medio) celulas.push(`<div><span>Média da região</span><b>${brl0(a.mercado.m2Medio)}</b><small>por m², imóveis parecidos</small></div>`);
+  if (celulas.length < 4 && a.mercado?.aluguelP50) celulas.push(`<div><span>Aluguel típico</span><b>${brl0(a.mercado.aluguelP50)}</b><small>por mês na região</small></div>`);
+  if (celulas.length < 4 && a.tabela?.precoMax && a.tabela.precoMax > (a.preco || 0)) celulas.push(`<div><span>Unidades até</span><b>${brl0(a.tabela.precoMax)}</b><small>tabela de ${esc(a.tabela.mes)}</small></div>`);
+  if (celulas.length < 4 && o.objetivo === "investimento" && o.aluguel) celulas.push(`<div class="n-escuro"><span>Aluguel de referência</span><b>${brl0(o.aluguel)}</b><small>por mês</small></div>`);
+  const valoresBloco = (mt: boolean) => (celulas.length ? `${secao("Valores", "Quanto custa", mt)}<div class="numeros n${celulas.length}">${celulas.join("")}</div>` : "");
+  const localBloco = temLocal
+    ? `${secao("Localização", a.bairro ? esc(a.bairro) : "A região", true)}
+     ${a.pertoMetro ? `<div class="pilula">${ic("metro", AZUL, 18)} Perto do metrô</div>` : ""}
+     ${grupos.length ? `<div class="perto">${grupos.map((gr) => `<div class="card-perto"><div class="cp-t">${esc(gr.t)}</div>${gr.itens.slice(0, 3).map((p) => `<div class="cp-i">${esc(p.nome)}</div>`).join("")}</div>`).join("")}</div>` : ""}`
+    : "";
+  // quanto cada parte ocupa (mm, aproximado) para não deixar página quase vazia
+  const linhasDesc = a.descricao ? Math.ceil(limparDescricao(a.descricao).length / 92) : 0;
+  const nItens = Math.max(Math.min(12, a.comodidades.length), Math.min(12, a.lazer.length));
+  const altImovel = 30 + 24 + (linhasDesc ? 10 + linhasDesc * 7 : 0) + (nItens ? 22 + nItens * 7.5 : 0);
+  const altValores = celulas.length ? 52 : 0;
+  const altLocal = temLocal ? 30 + (a.pertoMetro ? 9 : 0) + Math.ceil(grupos.length / 3) * 24 : 0;
+  const CABE = 246;
+  const tudoNoImovel = altImovel + altValores + altLocal + (mapaHtml ? 80 : 0) <= CABE;
+  const valoresNoImovel = tudoNoImovel || altImovel + altValores <= CABE;
   const imovelHtml = pagina(
     `${secao("O imóvel", `${esc(a.tipo || "Imóvel")}${a.bairro ? ` ${esc(noLugar(a.bairro))}` : ""}`)}
      <div class="ficha">${ficha.map(([i, r, v]) => `<div><span class="bola">${ic(i, AZUL, 22)}</span><b>${esc(v)}</b><span>${esc(r)}</span></div>`).join("")}</div>
      ${a.descricao ? `<blockquote>${esc(limparDescricao(a.descricao))}</blockquote>` : ""}
-     <div class="duas">
-       <div class="bloco"><h3>No apartamento</h3>${lista(a.comodidades.slice(0, 12))}</div>
-       <div class="bloco"><h3>No condomínio</h3>${lista(a.lazer.slice(0, 12))}</div>
-     </div>`,
-    "",
-    true,
-    true,
+     ${a.comodidades.length || a.lazer.length ? `<div class="duas">
+       ${a.comodidades.length ? `<div class="bloco"><h3>No apartamento</h3>${lista(a.comodidades.slice(0, 12))}</div>` : ""}
+       ${a.lazer.length ? `<div class="bloco"><h3>No condomínio</h3>${lista(a.lazer.slice(0, 12))}</div>` : ""}
+     </div>` : ""}
+     ${valoresNoImovel ? valoresBloco(true) : ""}
+     ${tudoNoImovel ? localBloco + mapaHtml : ""}`,
   );
+  // valores e localização numa página própria só quando não couberam na do imóvel
+  const regiaoHtml = tudoNoImovel
+    ? ""
+    : valoresNoImovel
+      ? temLocal ? pagina(`${localBloco.replace('class="secao mt"', 'class="secao"')}${mapaHtml}`) : ""
+      : pagina(`${valoresBloco(false)}${localBloco}${mapaHtml}`);
 
   // ---- plantas e valores (empreendimento da Órulo): tabela do mês completa + cada planta inteira
   const tb = a.tabela;
   const m2txt = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
   const faixaArea = (l: LinhaPlanta) => (Math.abs(l.areaMax - l.areaMin) < 0.5 ? m2txt(l.areaMin) : `${m2txt(l.areaMin)} a ${m2txt(l.areaMax)}`);
   const descPlanta = (l: LinhaPlanta) => (/studio/i.test(l.tipo) ? "Studio" : [l.quartos != null ? plural(l.quartos, "dorm.", "dorms.") : l.tipo, l.suites ? plural(l.suites, "suíte", "suítes") : "", l.vagas ? plural(l.vagas, "vaga", "vagas") : "sem vaga"].filter(Boolean).join(" · "));
+  // tabela curta: a primeira planta do projeto completa a página (em vez de espaço vazio)
+  const ultimasLinhas = tb && tb.plantas.length ? tb.plantas.length % 11 || 11 : 0;
+  const plantaNaTabela = tb && ultimasLinhas <= 6 && (a.plantas || []).length ? a.plantas![0] : null;
   const tabelaHtml = tb && tb.plantas.length
     ? (() => {
         const linhasPorPag = 11;
@@ -899,50 +949,17 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
              <thead><tr><th>Planta</th><th>Metragem</th><th>A partir de</th><th>Valor médio</th><th>Por m²</th><th>Disp.</th></tr></thead>
              <tbody>${ls.map((l) => `<tr><td><b>${esc(descPlanta(l))}</b>${l.banheiros ? `<small>${plural(l.banheiros, "banheiro", "banheiros")}</small>` : ""}</td><td>${faixaArea(l)}</td><td>${brl0(l.precoMin)}</td><td><b>${brl0(l.precoMedio)}</b></td><td>${brl0(l.precoMedio / ((l.areaMin + l.areaMax) / 2 || 1))}</td><td>${l.disponiveis}${l.total ? `<small>de ${l.total}</small>` : ""}</td></tr>`).join("")}</tbody>
            </table>
-           <p class="nota">Valores da tabela de ${esc(tb.mes)}, sujeitos a alteração pela incorporadora.</p>`,
-          "",
-          true,
-          true,
+           <p class="nota">Valores da tabela de ${esc(tb.mes)}, sujeitos a alteração pela incorporadora.</p>
+           ${pi === pags.length - 1 && plantaNaTabela ? `<h3>${esc(plantaNaTabela.legenda || "Planta")}</h3><div class="planta-cheia" style="background-image:${urlCss(src(plantaNaTabela.url))}"></div>` : ""}`,
         )).join("");
       })()
     : "";
   const nPl = (a.plantas || []).length;
-  const plantasImgHtml = (a.plantas || []).map((p, i) => pagina(
+  const plantasImgHtml = (a.plantas || []).filter((p) => p !== plantaNaTabela).map((p, j) => { const i = plantaNaTabela ? j + 1 : j; return pagina(
     `<h2 class="secao"><em>Planta ${i + 1} de ${nPl}</em>${esc(p.legenda || "Planta")}</h2><div class="planta-cheia" style="background-image:${urlCss(src(p.url))}"></div>`,
-  )).join("");
+  ); }).join("");
 
   // ---- valores + região
-  // mapa da região: só o bairro (círculo aproximado), nunca o endereço
-  const mapaHtml = (() => {
-    const ct = a.centro;
-    if (!ct || !Number.isFinite(ct.lat) || !Number.isFinite(ct.lon)) return "";
-    const z = 15, n = 2 ** z, rad = (ct.lat * Math.PI) / 180;
-    const xf = ((ct.lon + 180) / 360) * n, yf = ((1 - Math.log(Math.tan(rad) + 1 / Math.cos(rad)) / Math.PI) / 2) * n;
-    const tx = Math.floor(xf), ty = Math.floor(yf), fx = xf - tx, fy = yf - ty;
-    const tiles: string[] = [];
-    for (let dy = -2; dy <= 2; dy++) for (let dx = -3; dx <= 3; dx++) {
-      const x = tx + dx, y = ty + dy, sub = "abcd"[(Math.abs(x + y)) % 4];
-      tiles.push(`<i style="left:calc(50% + ${((dx - fx) * 256).toFixed(1)}px);top:calc(50% + ${((dy - fy) * 256).toFixed(1)}px);background-image:url(&quot;https://${sub}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}@2x.png&quot;)"></i>`);
-    }
-    const mPorPx = (156543.03 * Math.cos(rad)) / n;
-    const raio = Math.round(500 / mPorPx);
-    return `<div class="mapa"><div class="mapa-in">${tiles.join("")}<span class="mapa-area" style="width:${raio * 2}px;height:${raio * 2}px"></span><span class="mapa-rot">${esc(a.bairro)}</span><span class="mapa-cred">© OpenStreetMap · © CARTO</span></div></div>`;
-  })();
-  const temLocal = grupos.length || mapaHtml || a.pertoMetro;
-  const regiaoHtml = pagina(
-    `${secao("Valores", "Quanto custa")}
-     <div class="numeros">
-       <div class="n-grande"><span>Valor de venda</span><b>${a.preco ? brl0(a.preco) : "—"}</b>${a.preco && a.area ? `<small>${brl0(a.preco / a.area)} por m²</small>` : ""}</div>
-       ${a.condominio ? `<div><span>Condomínio</span><b>${brl0(a.condominio)}</b><small>por mês</small></div>` : ""}
-       ${a.iptu ? `<div><span>IPTU</span><b>${brl0(a.iptu)}</b><small>por mês</small></div>` : ""}
-       ${c.custoMes ? `<div class="n-escuro"><span>Custo fixo</span><b>${brl0(c.custoMes)}</b><small>por mês</small></div>` : ""}
-     </div>
-     ${temLocal ? `${secao("Localização", a.bairro ? esc(a.bairro) : "A região", true)}
-     ${a.pertoMetro ? `<div class="pilula">${ic("metro", AZUL, 18)} Perto do metrô</div>` : ""}
-     ${grupos.length ? `<div class="perto">${grupos.map((gr) => `<div class="card-perto"><div class="cp-t">${esc(gr.t)}</div>${gr.itens.slice(0, 3).map((p) => `<div class="cp-i">${esc(p.nome)}</div>`).join("")}</div>`).join("")}</div>` : ""}
-     ${mapaHtml}` : ""}`,
-  );
-
   // ---- investimento
   const invHtml = pagina(
     `${secao(o.objetivo === "moradia" ? "Se um dia quiser alugar" : "Investimento", "O que o imóvel rende")}
@@ -1524,6 +1541,7 @@ blockquote{background:none;border-left:2px solid ${AMBAR};border-radius:0;font-s
 .mapa-cred{position:absolute;right:2mm;bottom:1.5mm;font-size:7.5px;color:#6b7178;background:rgba(255,255,255,.8);padding:0 1.5mm}
 @container (max-height:45mm){.mapa-in{display:none}}
 .pagina>p.nota:nth-last-child(2){margin-top:auto;padding-top:6mm}
+.pagina>h3+.planta-cheia{margin-top:2mm}
 .perto{grid-template-columns:repeat(3,1fr)}
 .perto .card-perto{border-right:1px solid #e7e9ec!important;padding:3.5mm 4mm!important}
 .perto .card-perto:nth-child(3n+1){padding-left:0!important}
@@ -1547,8 +1565,11 @@ blockquote{background:none;border-left:2px solid ${AMBAR};border-radius:0;font-s
 .livro-preco{text-align:right}
 .livro-preco b{display:block;font-family:${T.titulo};font-weight:500;font-size:30px;color:#fff}
 .livro-preco span{display:block;font-size:11px;color:rgba(255,255,255,.75);margin-top:1mm;white-space:pre}
+
+.numeros.n1{grid-template-columns:1fr}.numeros.n2{grid-template-columns:1.4fr 1fr}.numeros.n3{grid-template-columns:1.4fr 1fr 1fr}
+.duas:has(>.bloco:only-child){grid-template-columns:1fr}
 </style></head><body>
-${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${tabelaHtml}${plantasImgHtml}${regiaoHtml}${extrasRegiaoHtml}${miolo}${fimHtml}
+${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${regiaoHtml}${tabelaHtml}${plantasImgHtml}${extrasRegiaoHtml}${miolo}${fimHtml}
 ${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>
 (function(){
   var urls=[].slice.call(document.querySelectorAll('[style*="background-image"]')).map(function(e){var m=/url\\(["']?([^"')]+)["']?\\)/.exec(e.style.backgroundImage);return m&&m[1]}).filter(Boolean);
