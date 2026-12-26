@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -766,6 +766,47 @@ function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache
   const [escrevendo, setEscrevendo] = useState<{ id: string; texto: string } | null>(null);
   const [novaEd, setNovaEd] = useState<PaginaNova | null>(null);
   const nomes = useRef(new Map<string, string>());
+  // modo edição: o corretor clica e escreve direto em qualquer página da prévia
+  const [editandoTudo, setEditandoTudo] = useState(false);
+  const quadro = useRef<HTMLIFrameElement>(null);
+  const htmlOriginal = useRef("");
+  const ligarEdicao = (ligar: boolean) => {
+    const doc = quadro.current?.contentDocument;
+    if (!doc) return;
+    doc.designMode = ligar ? "on" : "off";
+    if (ligar) {
+      const st = doc.createElement("style");
+      st.id = "estilo-edicao";
+      st.textContent = ".pagina{outline:2px dashed rgba(245,165,36,.6);outline-offset:-2px}.pagina:focus-within{outline-color:#f5a524}";
+      doc.head.appendChild(st);
+    } else doc.getElementById("estilo-edicao")?.remove();
+  };
+  const mioloDe = (sec: Element) => {
+    const c = sec.cloneNode(true) as HTMLElement;
+    c.querySelectorAll(":scope > header.topo, :scope > footer.rodape").forEach((x) => x.remove());
+    return c.innerHTML.trim();
+  };
+  const concluirEdicao = (salvar: boolean) => {
+    const doc = quadro.current?.contentDocument;
+    if (salvar && doc) {
+      const antes = new Map<string, string>();
+      new DOMParser().parseFromString(htmlOriginal.current, "text/html").querySelectorAll("section.pagina[data-id]").forEach((sec) => antes.set(sec.getAttribute("data-id")!, mioloDe(sec)));
+      const edicoes = { ...(o.edicoes || {}) };
+      let mudou = 0;
+      doc.querySelectorAll("section.pagina[data-id]").forEach((sec) => {
+        const id = sec.getAttribute("data-id")!;
+        if (id.startsWith("nova-")) return;
+        const agora = mioloDe(sec);
+        if (agora !== antes.get(id)) { edicoes[id] = guardarEdicao(agora, cache.current); mudou++; }
+      });
+      if (mudou) { onMudar({ edicoes }); toast.success(mudou === 1 ? "Página editada e salva no material." : `${mudou} páginas editadas e salvas no material.`); }
+      else toast.info("Nenhuma mudança nas páginas.");
+    }
+    ligarEdicao(false);
+    setEditandoTudo(false);
+    if (!salvar) setVersao((x) => x + 1); // volta ao que era
+  };
+  const desfazerEdicao = (id: string) => { const e = { ...(o.edicoes || {}) }; delete e[id]; onMudar({ edicoes: e }); };
   const [versao, setVersao] = useState(0);
   const [html, setHtml] = useState("");
   const [preparando, setPreparando] = useState(false);
@@ -797,7 +838,7 @@ function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache
 
   // monta a prévia com um pequeno atraso para não pesar enquanto digita
   useEffect(() => {
-    if (!mostrar) return;
+    if (!mostrar || editandoTudo) return;
     const t = setTimeout(() => {
       try {
         setHtml(htmlApresentacao(a, { ...o, corretorFoto: fotoManual() || ultimaFotoWhatsApp() || o.corretorFoto || null }, cache.current, { previa: true }));
@@ -806,7 +847,7 @@ function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache
       }
     }, 450);
     return () => clearTimeout(t);
-  }, [a, o, versao, cache, mostrar]);
+  }, [a, o, versao, cache, mostrar, editandoTudo]);
 
   useEffect(() => {
     const el = caixa.current;
@@ -855,7 +896,15 @@ function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache
           )}
         </h2>
         <div className="flex gap-2">
-          {!grande && (
+          {mostrar && html && (editandoTudo ? (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => concluirEdicao(false)}>Cancelar</Button>
+              <Button size="sm" className="gap-1.5" onClick={() => concluirEdicao(true)}><Check className="w-3.5 h-3.5" /> Concluir edição</Button>
+            </>
+          ) : (
+            <Button size="sm" variant="outline" className="gap-1.5" onClick={() => { setEditandoTudo(true); ligarEdicao(true); }}>Editar páginas</Button>
+          ))}
+          {!grande && !editandoTudo && (
             <Button size="sm" variant={aberta ? "outline" : "default"} className="gap-1.5" onClick={() => setAberta((v) => !v)}>
               <Eye className="w-3.5 h-3.5" /> {aberta ? "Fechar prévia" : "Abrir prévia"}
             </Button>
@@ -901,22 +950,30 @@ function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache
         })}
       </div>
 
+      {mostrar && editandoTudo && (
+        <div className="rounded-lg border border-amber-400/60 bg-amber-400/10 p-2 text-xs leading-relaxed">
+          <b>Modo edição.</b> Clique em qualquer texto de qualquer página e escreva. Para tirar algo, selecione e apague; para acrescentar, clique onde quer e digite (Enter abre uma linha nova). Ctrl+Z desfaz. No fim, clique em <b>Concluir edição</b>.
+        </div>
+      )}
       {mostrar ? (<>
       <div ref={caixa} className={`rounded-lg bg-slate-200 dark:bg-slate-800 overflow-y-auto overflow-x-hidden ${grande ? "flex-1" : ""}`} style={grande ? undefined : { height: alturaVisivel }}>
         {html ? (
           <div className="relative" style={{ width: LARG_PAG * escala, marginLeft: Math.max(0, (largura - LARG_PAG * escala) / 2) }}>
           <iframe
+            ref={quadro}
             title="Prévia da apresentação"
             srcDoc={html}
+            onLoad={() => { htmlOriginal.current = html; if (editandoTudo) ligarEdicao(true); }}
             sandbox="allow-same-origin"
             style={{ width: LARG_PAG, height: alturaDoc, border: 0, transform: `scale(${escala})`, transformOrigin: "top left", display: "block", marginBottom: -alturaDoc * (1 - escala) }}
           />
-          {paginas.map((pg, i) => {
+          {!editandoTudo && paginas.map((pg, i) => {
             const nova = (o.novas || []).find((n) => n.id === pg.id);
             const escuro = pg.id === "capa" || pg.id === "fim";
             return (
               <div key={pg.id} className="absolute flex flex-col items-end gap-1" style={{ top: i * PASSO * escala + 6, right: 33 * escala + 6 }}>
                 <div className="flex gap-1 rounded-md bg-black/70 backdrop-blur px-1 py-0.5 shadow">
+                  {o.edicoes?.[pg.id] && <button type="button" title="Voltar esta página ao texto automático" className="text-[11px] text-amber-300 px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => desfazerEdicao(pg.id)}>Editada · desfazer</button>}
                   {nova ? (
                     <>
                       <button type="button" className="text-[11px] text-white px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => setNovaEd({ ...nova })}>Editar</button>

@@ -72,6 +72,7 @@ export type Opcoes = {
   extras?: Extra[]; // o que o corretor quis acrescentar: notícia da região, manchete, texto, imagem
   // edição página por página (pela prévia)
   ocultas?: string[]; // páginas que o corretor tirou
+  edicoes?: Record<string, string>; // miolo de página editado à mão na prévia (fica no lugar do conteúdo gerado)
   notas?: Record<string, string>; // texto escrito pelo corretor numa página
   novas?: PaginaNova[]; // páginas criadas pelo corretor (entram depois da página indicada)
   mostrarComparaveis?: boolean; // página "Comparativo de mercado" (imóveis à venda) no material (padrão: ligada)
@@ -80,6 +81,15 @@ export type Opcoes = {
 };
 
 // valorizacao e reajuste: % a.a.; vacancia: meses vazios por ano; aluguelPct: aluguel bruto em % do preço ao mês
+/** Prepara o miolo de uma página editada para guardar: troca as fotos inteiras pelo endereço original e limpa scripts. */
+export function guardarEdicao(miolo: string, prontas: Map<string, FotoPronta>): string {
+  let t = String(miolo || "").replace(/<script[\s\S]*?<\/script>/gi, "").replace(/\son\w+="[^"]*"/gi, "");
+  prontas.forEach((f, u) => {
+    if (f.fundo) t = t.split(f.fundo).join(`__fundo__:${u}`);
+    if (f.src !== u) t = t.split(f.src).join(`__foto__:${u}`);
+  });
+  return t;
+}
 export type PaginaNova = { id: string; depois: string; titulo: string; texto: string; imagem?: string | null };
 export type Extra = { tipo: "noticia" | "texto" | "imagem"; titulo: string; resumo: string; fonte: string; data: string; imagem: string | null; link: string; secao?: "regiao" | "mercado"; contexto?: string };
 type ImovelCtx = { tipo?: string; bairro?: string; cidade?: string; objetivo?: string };
@@ -782,6 +792,15 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   let nFaixa = 0;
   // sem foto para "tapar buraco": o espaço que sobra fica em branco (a nota de rodapé desce para o pé da página)
   const faixa = () => (paraFaixa.length && nFaixa < 0 ? `<div class="banda"><i style="background-image:${urlCss(src(paraFaixa[0]))}"></i></div>` : "");
+  // as edições são guardadas com o endereço original das fotos (não com a foto inteira): aqui volta a foto preparada
+  const fotosDaEdicao = (h: string) => {
+    let t = h;
+    prontas?.forEach((f, u) => {
+      if (f.fundo) t = t.split(`__fundo__:${u}`).join(f.fundo);
+      if (f.src !== u) t = t.split(`__foto__:${u}`).join(f.src);
+    });
+    return t.replace(/__fundo__:(.*?)(?=&quot;|"|\))/g, "$1").replace(/__foto__:(.*?)(?=&quot;|"|\))/g, "$1");
+  };
   const contaIds: Record<string, number> = {};
   let ultimaBase = "", ultimoNome = "";
   const slug = (t: string) => semAc(t).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "pagina";
@@ -799,7 +818,10 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     if (ocultas.has(id)) return depois;
     pag++;
     const nota = o.notas?.[id]?.trim() && !/\b(capa|fim)\b/.test(classe) ? `<div class="nota-corretor">${o.notas[id].trim().split(/\n+/).map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : "";
-    return `<section class="pagina ${classe}" data-id="${esc(id)}" data-nome="${esc(nome)}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${nota}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>${depois}`;
+    // página editada à mão: o que o corretor deixou na prévia entra no lugar do conteúdo gerado
+    const editado = o.edicoes?.[id];
+    const miolo = editado ? fotosDaEdicao(editado) : `${conteudo}${nota}${comFaixa ? faixa() : ""}`;
+    return `<section class="pagina ${classe}${editado ? " editada" : ""}" data-id="${esc(id)}" data-nome="${esc(nome)}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${miolo}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>${depois}`;
   };
   // página criada pelo corretor: título, texto e (se quiser) uma imagem inteira
   const paginaNova = (n: PaginaNova): string => pagina(
