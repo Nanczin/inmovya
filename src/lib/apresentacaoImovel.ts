@@ -434,7 +434,7 @@ export function calcular(a: Anuncio, o: Opcoes): Contas {
 // ---------- PDF ----------
 export type Tema = { id: string; nome: string; p: string; d: string; claro: string; suave: string; suaveBorda: string; suaveTexto: string; titulo: string; fonteUrl: string; textoSobreD: string };
 export const TEMAS: Tema[] = [
-  { id: "azul", nome: "Azul Inmovya", p: "#013459", d: "#f5a524", claro: "#f6f8fb", suave: "#fff7e6", suaveBorda: "#fde3b0", suaveTexto: "#b45309", titulo: '"Playfair Display",Georgia,serif', fonteUrl: "family=Playfair+Display:wght@600;700;800", textoSobreD: "#1e293b" },
+  { id: "azul", nome: "Azul Inmovya", p: "#013459", d: "#c8963e", claro: "#f6f8fb", suave: "#fbf6ec", suaveBorda: "#ead9b8", suaveTexto: "#8a6420", titulo: '"Bodoni Moda","Playfair Display",Georgia,serif', fonteUrl: "family=Bodoni+Moda:opsz,wght@6..96,500;6..96,600", textoSobreD: "#1e293b" },
   { id: "noite", nome: "Preto e dourado", p: "#141414", d: "#c9a227", claro: "#f6f4ef", suave: "#faf6ea", suaveBorda: "#e9dcae", suaveTexto: "#8a6d12", titulo: '"Cormorant Garamond",Georgia,serif', fonteUrl: "family=Cormorant+Garamond:wght@600;700", textoSobreD: "#141414" },
   { id: "salvia", nome: "Verde sálvia", p: "#1f3d33", d: "#c08b5c", claro: "#f2f5f2", suave: "#f7efe6", suaveBorda: "#e6cdb2", suaveTexto: "#8a5a2f", titulo: '"DM Serif Display",Georgia,serif', fonteUrl: "family=DM+Serif+Display", textoSobreD: "#1f2a24" },
   { id: "terracota", nome: "Terracota", p: "#5b2a1d", d: "#e3894a", claro: "#fbf5f0", suave: "#fdf0e4", suaveBorda: "#f3c9a6", suaveTexto: "#9a4a17", titulo: '"Fraunces",Georgia,serif', fonteUrl: "family=Fraunces:opsz,wght@9..144,600;9..144,700", textoSobreD: "#2b130c" },
@@ -644,8 +644,8 @@ function anel(valor: number, ref: number) {
 function composicao(a: Anuncio, c: Contas, o: Opcoes) {
   const partes = [
     { r: "Imóvel", v: a.preco || 0, cor: AZUL },
-    { r: "ITBI + cartório", v: c.investimento.custosCompra, cor: "#60a5fa" },
-    { r: "Deixar pronto", v: o.reforma || 0, cor: AMBAR },
+    { r: "ITBI + cartório", v: c.investimento.custosCompra, cor: AMBAR },
+    { r: "Deixar pronto", v: o.reforma || 0, cor: "#9aa1a8" },
   ].filter((p) => p.v > 0);
   const tot = partes.reduce((s, p) => s + p.v, 0) || 1;
   return `<div class="pilha">${partes.map((p) => `<span style="width:${((100 * p.v) / tot).toFixed(2)}%;background:${p.cor}"></span>`).join("")}</div>
@@ -698,7 +698,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
 
   // ---- capa
   const destaques = [
-    a.area ? [ic("area", "#fff"), `${a.area}`, "m²"] : null,
+    a.area ? [ic("area", "#fff"), a.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 }), "m²"] : null,
     a.quartos != null ? [ic("quarto", "#fff"), `${a.quartos}`, a.quartos === 1 ? "quarto" : "quartos"] : null,
     a.suites ? [ic("suite", "#fff"), `${a.suites}`, a.suites === 1 ? "suíte" : "suítes"] : null,
     a.vagas != null ? [ic("vaga", "#fff"), `${a.vagas}`, a.vagas === 1 ? "vaga" : "vagas"] : null,
@@ -759,7 +759,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
 
   // ---- o imóvel
   const ficha = [
-    ["area", "Área útil", a.area ? `${a.area} m²` : ""],
+    ["area", "Área útil", a.area ? `${a.area.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²` : ""],
     ["quarto", "Quartos", a.quartos != null ? String(a.quartos) : ""],
     ["suite", "Suítes", a.suites ? String(a.suites) : ""],
     ["banho", "Banheiros", a.banheiros != null ? String(a.banheiros) : ""],
@@ -1054,7 +1054,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?${T.fonteUrl ? `${T.fonteUrl}&` : ""}family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?${T.fonteUrl ? `${T.fonteUrl}&` : ""}family=Manrope:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
 <style>
 @page{size:A4;margin:0}
 *{box-sizing:border-box}
@@ -1265,6 +1265,144 @@ a.cta{text-decoration:none;cursor:pointer}a.cta svg{flex:none}
 .contato b{font-size:16px;display:block}.contato span{display:block;font-size:12px;opacity:.8}
 .contato strong{display:block;font-size:26px;color:${AMBAR};margin-top:1mm}
 .fim .rodape{color:rgba(255,255,255,.55);border-top-color:rgba(255,255,255,.15)}
+
+/* ===== acabamento premium: papel branco, linhas finas, tipografia serifada nos números, uma cor de destaque ===== */
+body{font-family:Manrope,Inter,"Segoe UI",Arial,sans-serif;color:#1c2024;font-feature-settings:"tnum" 1,"lnum" 1}
+.pagina{background:#fff;padding:24mm 17mm 19mm}
+.topo{top:10mm;left:17mm;right:17mm;font-size:9px;letter-spacing:.04em;text-transform:none;color:#8a9097}
+.topo .ponto{display:none}
+.topo .num{width:auto;height:auto;border:0;border-radius:0;color:#8a9097;font-weight:600;font-size:9px;letter-spacing:.06em}
+.rodape{left:17mm;right:17mm;bottom:8mm;font-size:9px;color:#8a9097;border-top:1px solid #e7e9ec;padding-top:2.8mm;letter-spacing:.02em}
+.capa .rodape,.fim .rodape{left:19mm;right:19mm;bottom:12mm;border-top:0;padding-top:0}
+/* títulos de seção */
+.secao{font-size:33px;font-weight:500;letter-spacing:-.015em;line-height:1.08;margin:0 0 8mm;padding-bottom:0;border-bottom:0}
+.secao:after{display:none}
+.secao em{font-family:Manrope,Inter,sans-serif;font-size:11px;letter-spacing:.02em;text-transform:none;font-weight:600;color:${AMBAR};margin-bottom:2.5mm}
+.secao em i{display:none}
+h3{font-size:11px;letter-spacing:.02em;text-transform:none;color:#5b6168;font-weight:600;margin:8mm 0 3mm}
+.nota{font-size:9.5px;color:#8a9097;line-height:1.6}
+/* rótulos: frase normal, sem caixa alta */
+.numeros span,.kpis span,.tres span,.fin-cards span,.resumo span,.ficha span,.pf-bloco>span,.pf-aluguel span,.ex-porque em,.ex-fonte,.cp-t,.selo-t,.kicker,.preco small,.cmp-foto span,.tab-plantas th,.comp th{text-transform:none!important;letter-spacing:.01em!important}
+/* números: serifados, sem caixa em volta */
+.numeros{gap:0;border-top:1px solid #1c2024;padding-top:4mm}
+.numeros div{background:none!important;border:0!important;border-left:1px solid #e7e9ec!important;border-radius:0;box-shadow:none!important;padding:0 4mm}
+.numeros div:first-child{border-left:0!important;padding-left:0}
+.numeros span{font-size:10px;color:#6b7178;font-weight:500}
+.numeros b,.kpis b,.tres b,.fin-cards b,.resumo b,.ficha b{font-family:${T.titulo};font-weight:500;color:${AZUL};letter-spacing:-.01em}
+.numeros b{font-size:20px;margin:1.5mm 0 1mm}
+.numeros small{font-size:9.5px;color:#8a9097}
+.n-grande b{color:${AZUL}!important;font-size:26px!important}
+.n-grande span,.n-grande small{color:#6b7178!important}
+.n-escuro b{color:${AMBAR}!important}
+/* cartões: uma só linguagem, borda fina, sem sombra */
+.ficha div,.bloco,.card-perto,.kpis div,.tres div,.perfil,.cmp,.ex,.grafico,.inv-topo,.resumo div,.planta-cheia,.tab-plantas{box-shadow:none!important;border-radius:1.5mm!important;border:1px solid #e7e9ec!important;background:#fff}
+.kpis div,.resumo div{border-top:1px solid #e7e9ec!important}
+.inv-topo{background:#fff!important}
+/* ficha do imóvel */
+.ficha{display:flex!important;gap:0;border-top:1px solid #1c2024;border-bottom:1px solid #e7e9ec}
+.ficha>div{flex:1 1 0}
+.ficha div{border:0!important;border-left:1px solid #e7e9ec!important;border-radius:0!important;padding:4mm 4mm}
+.ficha div:first-child{border-left:0!important}
+.ficha .bola{background:none;width:auto;height:auto;margin-right:1mm}
+.ficha b{font-size:21px}
+blockquote{background:none;border-left:2px solid ${AMBAR};border-radius:0;font-style:normal;font-family:${T.titulo};font-size:17px;line-height:1.55;color:#2b3036;padding:1mm 0 1mm 6mm}
+.checks li{border-bottom:1px solid #f0f1f3}
+/* galeria */
+.mosaico figure{border-radius:1mm;box-shadow:none}
+.mosaico figure:after{border-radius:1mm;box-shadow:none;background:linear-gradient(180deg,transparent 70%,rgba(0,0,0,.35))}
+.mosaico figcaption{background:none;color:#fff;font-weight:500;font-size:10.5px;padding:0;border-radius:0;letter-spacing:.02em}
+.mosaico figcaption:before{display:none}
+/* faixa de foto do fim da página: de ponta a ponta, sem moldura */
+.banda>i{left:-17mm;right:-17mm;top:8mm;border-radius:0;box-shadow:none}
+/* capa */
+.capa-veu{background:linear-gradient(180deg,${rgba(T.p, 0.35)} 0%,${rgba(T.p, 0)} 20%,${rgba(T.p, 0)} 45%,${rgba(T.p, 0.88)} 80%,${AZUL} 100%)}
+.moldura{inset:8mm;border-radius:0;border-color:rgba(255,255,255,.22)}
+.capa-top{top:16mm;left:19mm;right:19mm;font-size:11px;letter-spacing:.03em}
+.para{background:none;color:#fff;padding:0 0 1.2mm;border-radius:0;border-bottom:1px solid ${AMBAR};font-weight:500;font-size:11px}
+.capa-txt{left:19mm;right:19mm;bottom:24mm}
+.kicker{font-size:12px;font-weight:500;color:rgba(255,255,255,.85)}
+.kicker .linha{width:10mm;height:1px}
+.kicker svg{display:none}
+.capa h1{font-size:52px;font-weight:500;letter-spacing:-.02em;line-height:1.04;margin:5mm 0 9mm;text-shadow:none}
+.vidro{background:none;border:0;border-top:1px solid rgba(255,255,255,.35);border-radius:0;box-shadow:none;padding:6mm 0 0;display:flex;align-items:flex-end;justify-content:space-between;gap:8mm}
+.preco{font-family:${T.titulo};font-weight:500;font-size:38px}
+.preco small{font-family:Manrope,Inter,sans-serif;font-size:11px;font-weight:500;opacity:.75;margin-bottom:1mm}
+.faixa{border:0;margin:0;padding:0;gap:6mm;flex:none}
+.faixa div{border:0;padding:0;flex:none;gap:5px}
+.faixa div svg{display:none}
+.faixa b{font-size:18px;font-weight:600}.faixa span{font-size:11px}
+/* carta */
+.carta-foto{border-radius:1mm;box-shadow:none}
+.carta.deitada .carta-foto{height:118mm;margin-right:0}
+.aspas{display:none}
+.selo-t{font-size:11px;font-weight:600}
+.grande{font-weight:500;font-size:40px;letter-spacing:-.015em}
+.lead{font-size:15px;line-height:1.75;color:#2b3036}
+.resumo{gap:0;border-top:1px solid #1c2024}
+.resumo div{border:0!important;border-bottom:1px solid #e7e9ec!important;border-radius:0!important;padding:3.5mm 0}
+.resumo div:nth-child(odd){padding-right:4mm;border-right:1px solid #e7e9ec!important}
+.resumo div:nth-child(even){padding-left:4mm}
+.resumo span{font-size:10px;color:#6b7178}
+.resumo b{font-size:21px}
+.corretor{border-top:0;padding-top:0}
+.avatar{font-weight:500}
+.avatar.foto{border:0;box-shadow:none}
+/* localização */
+.pilula{background:none;border:0;border-radius:0;padding:0;color:${AZUL};font-weight:600;font-size:12px}
+.emoji{display:none}
+.perto{gap:0;border-top:1px solid #1c2024}
+.card-perto{border:0!important;border-bottom:1px solid #e7e9ec!important;border-radius:0!important;padding:4mm 4mm 4mm 0}
+.perto .card-perto:nth-child(odd){border-right:1px solid #e7e9ec!important}
+.perto .card-perto:nth-child(even){padding-left:4mm}
+.cp-t{font-size:10.5px;font-weight:600;color:${AMBAR}}
+/* investimento */
+.kpis div{border-top:1px solid #e7e9ec!important}
+.kpis b{font-size:20px}
+.tres div{text-align:left}
+.tres b{font-size:22px}
+.pilha{height:3mm;border-radius:0}
+.faixa-info,.faixa-info.verde{background:none!important;color:#2b3036!important;border:0!important;border-left:2px solid ${AMBAR}!important;border-radius:0!important;box-shadow:none!important;padding:1.5mm 0 1.5mm 5mm;font-size:13px;line-height:1.6}
+.faixa-info b,.faixa-info.verde b{color:${AZUL}!important}
+/* cenários */
+.perfil{border-top:2px solid var(--cor)!important}
+.pf-aluguel{background:none;border-left:2px solid var(--cor);border-radius:0;padding:.5mm 0 .5mm 3mm}
+.pf-aluguel b{font-family:${T.titulo};font-weight:500;font-size:18px}
+.pf-rende{background:none;border-top:1px solid #e7e9ec;border-radius:0;padding:3mm 0 0}
+.pf-rende b{font-family:${T.titulo};font-weight:500;font-size:22px}
+/* comparativos */
+.cmp-foto span{background:#fff;color:#1c2024;font-weight:600;border-radius:0;font-size:9px}
+.cmp-txt{padding:3.5mm 3.5mm 3mm}
+.cmp-txt>b{font-family:${T.titulo};font-weight:500;font-size:13.5px;min-height:0;margin-bottom:2mm}
+.cmp-l{border-top:1px solid #f0f1f3}
+/* tabela */
+.tab-plantas{border:0!important;border-radius:0!important}
+.tab-plantas th{background:none;color:#6b7178;font-weight:600;border-bottom:1px solid #1c2024;padding:2.5mm 3mm 2.5mm 0;font-size:10px}
+.tab-plantas td{padding:3mm 3mm 3mm 0;border-top:0;border-bottom:1px solid #eceef0}
+.tab-plantas tr:nth-child(even) td{background:none}
+/* destaques */
+.ex-txt{background:#fff!important;border-color:#e7e9ec!important}
+.ex-aspas{display:none}
+.ex-corpo b,.ex-txt>b{font-family:${T.titulo}!important;font-weight:500}
+.ex-fonte{font-weight:600;font-size:10px}
+.ex-porque{background:none;border-left:2px solid ${AMBAR};border-radius:0;padding:.5mm 0 .5mm 4mm}
+.ex-porque em{font-size:10px;font-weight:600;color:${AMBAR}}
+/* financiamento */
+.fin-cards{gap:0;border-top:1px solid #1c2024;padding-top:4mm}
+.fin-cards div{background:none!important;border:0!important;box-shadow:none!important;border-radius:0;padding:0 5mm 0 0;color:#1c2024}
+.fin-cards div+div{border-left:1px solid #e7e9ec!important;padding-left:5mm}
+.fc-claro b{color:${AMBAR}!important}.fc-escuro b{color:${AZUL}!important}
+.fc-escuro span,.fc-escuro small{color:#6b7178!important}
+.fin-cards b{font-size:28px}
+.grafico{border:0!important;padding:2mm 0 0}
+.comp th{font-weight:600;font-size:10px}
+/* fechamento */
+.fim-veu{background:linear-gradient(180deg,${rgba(T.p, 0.2)},${rgba(T.p, 0.9)} 60%,${AZUL})}
+.fim-txt{left:19mm;right:19mm}
+.fim h2{font-weight:500;font-size:44px;letter-spacing:-.015em}
+.contato{background:none;border:0;border-top:1px solid rgba(255,255,255,.3);border-radius:0;box-shadow:none;padding:7mm 0 0}
+.avatar.grande.foto{border:0;box-shadow:none}
+.contato strong{font-family:${T.titulo};font-weight:500;font-size:28px}
+.cta{border-radius:1mm;box-shadow:none;font-weight:700;font-size:13.5px;letter-spacing:.01em}
 </style></head><body>
 ${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${tabelaHtml}${plantasImgHtml}${regiaoHtml}${extrasRegiaoHtml}${miolo}${fimHtml}
 ${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>
