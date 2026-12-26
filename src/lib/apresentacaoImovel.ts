@@ -470,6 +470,7 @@ const ICONE: Record<string, string> = {
 };
 const ic = (n: string, cor = AZUL, t = 22) => `<svg class="ic" width="${t}" height="${t}" viewBox="0 0 24 24" fill="none" stroke="${cor}" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${ICONE[n] || ""}</svg>`;
 
+const ICONE_WA = `<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2a8.2 8.2 0 0 1-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8s-.4-.1-.6.1-.7.8-.8 1-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.3-.4.7-1.3.1-.2 0-.3 0-.5l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 11.9 11.9 0 0 0 4.6 4c1.7.7 2.4.8 3.2.7a2.8 2.8 0 0 0 1.8-1.3 2.3 2.3 0 0 0 .2-1.3c-.1-.1-.3-.2-.5-.3Z"/></svg>`;
 const PERTO_ORDEM = ["Metrô/trem", "Shopping", "Mercado", "Parque", "Hospital", "Escola", "Faculdade", "Academia", ""];
 const PERTO_ICONE: Record<string, string> = { "Metrô/trem": "🚇", Shopping: "🛍️", Mercado: "🛒", Parque: "🌳", Hospital: "🏥", Escola: "🎒", Faculdade: "🎓", Academia: "🏋️", Outros: "📍" };
 
@@ -801,14 +802,17 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   );
 
   // ---- fechamento
+  // botão do fim: abre a conversa no WhatsApp do corretor, já com a mensagem pronta
+  const foneWA = telefoneWA(o.corretorFone);
+  const linkWA = foneWA.length >= 12 ? `https://wa.me/${foneWA}?text=${encodeURIComponent(`Olá${o.corretorNome ? `, ${primeiroNome(o.corretorNome)}` : ""}! Vi a apresentação ${a.titulo ? `do ${tituloLimpo(a.titulo)}` : "do imóvel"} e quero agendar uma visita.`)}` : "";
   const fimHtml = pagina(
     `<div class="fim-bg" style="background-image:${urlCss(src(heroFinal))}"></div><div class="fim-veu"></div><div class="moldura"></div>
      <div class="fim-txt">
        <div class="kicker">Próximo passo</div>
        <h2>Vamos conhecer pessoalmente?</h2>
-       <p>Me diga dois horários que funcionam para você nesta semana e eu já reservo a visita${o.cliente ? `, ${esc(primeiroNome(o.cliente))}` : ""}.</p>
-       <div class="contato">${o.corretorFoto ? `<div class="avatar grande foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar grande">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<span>${esc(o.corretorEmpresa)}</span>` : ""}${o.corretorCreci ? `<span>CRECI ${esc(o.corretorCreci)}</span>` : ""}<strong>${esc(o.corretorFone)}</strong></div></div>
-       <div class="cta">${ic("check", T.textoSobreD, 16)} Me chame para agendar a visita</div>
+       <p>Clique no botão abaixo e me chame no WhatsApp com dois horários que funcionam para você nesta semana: eu já reservo a visita${o.cliente ? `, ${esc(primeiroNome(o.cliente))}` : ""}.</p>
+       <div class="contato">${o.corretorFoto ? `<div class="avatar grande foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar grande">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<span>${esc(o.corretorEmpresa)}</span>` : ""}${o.corretorCreci ? `<span>CRECI ${esc(o.corretorCreci)}</span>` : ""}${linkWA ? `<a class="fone-link" href="${esc(linkWA)}" target="_blank" rel="noopener" data-link="${esc(linkWA)}"><strong>${esc(o.corretorFone)}</strong></a>` : `<strong>${esc(o.corretorFone)}</strong>`}</div></div>
+       ${linkWA ? `<a class="cta" href="${esc(linkWA)}" target="_blank" rel="noopener" data-link="${esc(linkWA)}">${ICONE_WA} Clique aqui para agendar a visita pelo WhatsApp</a><div class="cta-dica">Toque no botão: a conversa comigo abre direto no WhatsApp.</div>` : `<div class="cta">${ic("check", T.textoSobreD, 16)} Me chame para agendar a visita</div>`}
      </div>`,
     "fim",
     false,
@@ -991,6 +995,9 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .fim p{font-size:15px;line-height:1.6;max-width:150mm;opacity:.92}
 .contato{display:flex;gap:5mm;align-items:center;margin-top:9mm;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.2);border-radius:5mm;padding:6mm;box-shadow:0 20px 50px rgba(0,0,0,.25)}
 .cta{display:inline-flex;align-items:center;gap:8px;margin-top:6mm;background:${AMBAR};color:${T.textoSobreD};font-weight:800;font-size:14px;padding:3.5mm 7mm;border-radius:999px;box-shadow:0 10px 26px ${rgba(T.d, 0.35)}}
+a.cta{text-decoration:none;cursor:pointer}a.cta svg{flex:none}
+.cta-dica{margin-top:2.5mm;font-size:11.5px;opacity:.75}
+.fone-link{text-decoration:none;color:inherit}
 .contato b{font-size:16px;display:block}.contato span{display:block;font-size:12px;opacity:.8}
 .contato strong{display:block;font-size:26px;color:${AMBAR};margin-top:1mm}
 .fim .rodape{color:rgba(255,255,255,.55);border-top-color:rgba(255,255,255,.15)}

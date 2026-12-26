@@ -93,6 +93,13 @@ export async function gerarPdfApresentacao(a: Anuncio, o: Opcoes, aoAndar?: (t: 
       const jpg = await toJpeg(el, { quality: 0.85, pixelRatio: 1.6, backgroundColor: "#ffffff", width: el.offsetWidth, height: el.offsetHeight, cacheBust: false, skipAutoScale: true });
       if (i) pdf.addPage();
       pdf.addImage(jpg, "JPEG", 0, 0, 210, 297, undefined, "FAST");
+      // botões e telefone continuam clicáveis no PDF (abre o WhatsApp)
+      const base = el.getBoundingClientRect(), esc = 210 / (el.offsetWidth || 1);
+      el.querySelectorAll<HTMLElement>("[data-link]").forEach((b) => {
+        const r = b.getBoundingClientRect();
+        const url = b.getAttribute("data-link") || "";
+        if (url && r.width && r.height) pdf.link((r.left - base.left) * esc, (r.top - base.top) * esc, r.width * esc, r.height * esc, { url });
+      });
     }
     return pdf.output("blob");
   } finally {
