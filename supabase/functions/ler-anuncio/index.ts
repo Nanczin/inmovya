@@ -34,7 +34,12 @@ type Anuncio = {
   pertoMetro: boolean;
   mobiliado: boolean | null;
   avisos: string[];
+  // só empreendimentos (Órulo): tabela do mês e plantas do projeto
+  tabela?: Tabela | null;
+  plantas?: { url: string; legenda: string }[];
 };
+type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
+type Tabela = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
 
 const vazio = (fonte: string): Anuncio => ({
   fonte, titulo: "", tipo: "", bairro: "", cidade: "", uf: "", area: null, quartos: null, suites: null, banheiros: null,
@@ -188,6 +193,40 @@ function objetoEm(t: string, ancora: number): any {
   }
   return null;
 }
+const MESES = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const media = (v: number[]) => (v.length ? v.reduce((s, x) => s + x, 0) / v.length : 0);
+function montarTabela(unidades: any[], tip: any[]): Tabela | null {
+  const disp = unidades.filter((u) => u?.available !== false && !/vendid|reservad|indispon/i.test(String(u?.status || "")) && Number(u?.original_price) > 0 && Number(u?.private_area) > 0);
+  const porTip = new Map<string, any>(tip.map((t) => [String(t.id), t]));
+  let linhas: LinhaPlanta[] = [];
+  let datas: string[] = [];
+  if (disp.length) {
+    const grupos = new Map<string, any[]>();
+    for (const u of disp) {
+      const k = u.typology_id != null ? String(u.typology_id) : `${u.type}|${u.bedrooms}|${u.suites}|${u.parking}`;
+      (grupos.get(k) || grupos.set(k, []).get(k)!).push(u);
+      if (u.updated_at) datas.push(String(u.updated_at));
+    }
+    linhas = [...grupos.entries()].map(([k, us]) => {
+      const t = porTip.get(k) || {};
+      const precos = us.map((u) => Number(u.original_price)), areas = us.map((u) => Number(u.private_area));
+      return { tipo: String(us[0].type || t.type || "Apartamento"), quartos: us[0].bedrooms ?? t.bedrooms ?? null, suites: us[0].suites ?? t.suites ?? null, banheiros: us[0].bathrooms ?? t.bathrooms ?? null, vagas: us[0].parking ?? t.parking ?? null, areaMin: Math.min(...areas), areaMax: Math.max(...areas), precoMin: Math.min(...precos), precoMedio: Math.round(media(precos)), precoMax: Math.max(...precos), disponiveis: us.length, total: t.total_units ?? null };
+    });
+  } else {
+    // sem a lista de unidades: usa a unidade de referência de cada planta
+    linhas = tip.filter((t) => Number(t.original_price) > 0).map((t) => ({ tipo: String(t.type || "Apartamento"), quartos: t.bedrooms ?? null, suites: t.suites ?? null, banheiros: t.bathrooms ?? null, vagas: t.parking ?? null, areaMin: Number(t.private_area) || 0, areaMax: Number(t.private_area) || 0, precoMin: Number(t.original_price), precoMedio: Number(t.original_price), precoMax: Number(t.original_price), disponiveis: Number(t.stock) || 0, total: t.total_units ?? null }));
+    datas = tip.map((t) => String(t.updated_at || "")).filter(Boolean);
+  }
+  if (!linhas.length) return null;
+  linhas.sort((x, y) => x.areaMin - y.areaMin || x.precoMin - y.precoMin);
+  const base = disp.length ? disp : tip.filter((t) => Number(t.original_price) > 0);
+  const precos = base.map((u: any) => Number(u.original_price));
+  const m2 = base.map((u: any) => Number(u.original_price) / Number(u.private_area)).filter((x: number) => Number.isFinite(x));
+  const ultima = datas.map((d) => d.match(/(\d{2})\/(\d{2})\/(\d{4})/)).filter(Boolean).map((m) => `${m![3]}-${m![2]}`).sort().pop();
+  const agora = new Date();
+  const mes = ultima ? `${MESES[Number(ultima.slice(5)) - 1]} de ${ultima.slice(0, 4)}` : `${MESES[agora.getMonth()]} de ${agora.getFullYear()}`;
+  return { mes, disponiveis: disp.length || linhas.reduce((s, l) => s + l.disponiveis, 0), precoMedio: Math.round(media(precos)), m2Medio: Math.round(media(m2)), precoMin: Math.min(...precos), precoMax: Math.max(...precos), plantas: linhas };
+}
 async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
   const r = await fetch(`https://www.orulo.com.br/empreendimentos/${id}`, { headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "pt-BR,pt;q=0.9" } });
   if (!r.ok) return { erro: `A Órulo não abriu esse empreendimento (código ${r.status}).` };
@@ -217,9 +256,6 @@ async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
   a.iptu = num(b.min_urban_land_tax_value);
   a.aluguel = num(b.min_rental_price);
   a.descricao = semRua(limpaTexto(String(b.description || "")), b.address?.street ? String(b.address.street) : undefined).slice(0, 3000);
-  // tipologias (plantas à venda), do menor ao maior
-  const tipos = [...new Map(tip.filter((x) => Number(x.private_area) > 0).map((x) => [`${Math.round(Number(x.private_area))}-${x.bedrooms}`, x])).values()].sort((x: any, y: any) => Number(x.private_area) - Number(y.private_area));
-  if (tipos.length) a.descricao = `Plantas: ${tipos.slice(0, 8).map((x: any) => `${String(Math.round(Number(x.private_area) * 100) / 100).replace(".", ",")} m² (${/studio/i.test(String(x.type)) ? "studio" : `${x.bedrooms} dorm.${Number(x.suites) ? `, ${x.suites} suíte` : ""}${Number(x.parking) ? `, ${x.parking} vaga` : ""}`})`).join(" · ")}.${a.descricao ? `\n\n${a.descricao}` : ""}`;
   // fotos: a lista pública de imagens do empreendimento (a mesma que o site mostra)
   const fotos = new Map<string, string>();
   try {
@@ -231,8 +267,15 @@ async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
   try {
     const rp = await fetch(`https://www.orulo.com.br/api/portal/buildings/${id}/floor_plans?dimensions[]=1024x1024`, { headers: { "User-Agent": UA, Accept: "application/json", Referer: `https://www.orulo.com.br/empreendimentos/${id}` } });
     const jp: any = rp.ok ? await rp.json().catch(() => null) : null;
-    for (const x of (jp?.floor_plans || []) as any[]) if (x?.["1024x1024"]) fotos.set(String(x["1024x1024"]), `Planta: ${String(x.description || "").replace(/^\d{2,3}\s+/, "") || "unidade"}`);
+    a.plantas = ((jp?.floor_plans || []) as any[]).filter((x) => x?.["1024x1024"]).map((x) => ({ url: String(x["1024x1024"]), legenda: String(x.description || "").replace(/^\d{2,3}\s+/, "").trim() || "Planta" })).slice(0, 24);
   } catch { /* sem plantas */ }
+  // tabela do mês: todas as unidades disponíveis, pelo preço cheio (sem desconto)
+  try {
+    const ru = await fetch(`https://www.orulo.com.br/api/portal/v2/buildings/${id}/units`, { headers: { "User-Agent": UA, Accept: "application/json", Referer: `https://www.orulo.com.br/empreendimentos/${id}` } });
+    const ju: any = ru.ok ? await ru.json().catch(() => null) : null;
+    a.tabela = montarTabela(((ju?.units || []) as any[]), tip);
+  } catch { a.tabela = montarTabela([], tip); }
+  if (a.tabela?.precoMin) a.preco = a.tabela.precoMin;
   if (!fotos.size && b.default_image?.["1024x1024"]) fotos.set(String(b.default_image["1024x1024"]), String(b.default_image.description || ""));
   a.fotos = [...fotos].slice(0, 50).map(([url, legenda]) => ({ url, legenda }));
   const feats = [...(b.features || []), ...((b.building_features || []) as any[]).map((x) => x?.name), ...((b.unit_features || []) as any[]).map((x) => (typeof x === "string" ? x : x?.name))].map((x) => String(x || "")).filter(Boolean);
@@ -243,8 +286,9 @@ async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
   const etapa = String(b.stage || b.status || "");
   a.avisos = [
     `Empreendimento ${etapa ? `(${etapa}) ` : ""}da Órulo: valores "a partir de", da unidade mais barata, pelo preço cheio da tabela${b.opening_date ? ` · entrega ${String(b.opening_date).slice(3)}` : ""}.`,
+    a.tabela ? `Tabela de ${a.tabela.mes}: ${a.tabela.disponiveis} unidades disponíveis, ${a.tabela.plantas.length} plantas${a.plantas?.length ? ` e ${a.plantas.length} imagens de planta` : ""} (página "Plantas e valores" da apresentação).` : "",
     "Os valores da Órulo saem da tabela do mês e podem mudar: confira com a incorporadora antes de enviar.",
-  ];
+  ].filter(Boolean);
   return { dados: a };
 }
 

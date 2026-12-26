@@ -3,7 +3,7 @@
 // Regras do Estevão: sem link do anúncio, sem portal e sem rua; só o preço cheio; termina com pergunta.
 import { supabase } from "@/integrations/supabase/client";
 import { brl0 } from "@/lib/fluxoObra";
-import { calcular, htmlApresentacao, pedirMinhaFoto, prepararFotos, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { calcular, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const pn = (n?: string | null) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ""; };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -63,7 +63,7 @@ export async function gerarPdfApresentacao(a: Anuncio, o: Opcoes, aoAndar?: (t: 
   const [{ toJpeg }, { jsPDF }] = await Promise.all([import("html-to-image"), import("jspdf")]);
   aoAndar?.("Ajustando as fotos…");
   const [prontas, minhaFoto] = await Promise.all([
-    prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aoAndar?.(`Ajustando as fotos (${f} de ${t})…`)),
+    prepararFotos(urlsParaPreparar(a, o), (f, t) => aoAndar?.(`Ajustando as fotos (${f} de ${t})…`)),
     pedirMinhaFoto(o.corretorFone).catch(() => null),
   ]);
   const html = htmlApresentacao(a, { ...o, corretorFoto: minhaFoto || fotoManual() || ultimaFotoWhatsApp() || o.corretorFoto || null }, prontas, { previa: true })

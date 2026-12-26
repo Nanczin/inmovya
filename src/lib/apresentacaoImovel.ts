@@ -29,7 +29,14 @@ export type Anuncio = {
   pertoMetro: boolean;
   mobiliado: boolean | null;
   avisos: string[];
+  // só empreendimentos (Órulo): tabela do mês e imagens das plantas
+  tabela?: TabelaEmp | null;
+  plantas?: { url: string; legenda: string }[];
 };
+export type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
+export type TabelaEmp = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
+/** fotos escolhidas + imagens das plantas (as duas precisam ser preparadas para o PDF) */
+export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url))];
 
 export type Opcoes = {
   cliente: string; // "Preparado para…"
@@ -648,6 +655,40 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     true,
   );
 
+  // ---- plantas e valores (empreendimento da Órulo): tabela do mês completa + cada planta inteira
+  const tb = a.tabela;
+  const m2txt = (v: number) => `${v.toLocaleString("pt-BR", { maximumFractionDigits: 2 })} m²`;
+  const faixaArea = (l: LinhaPlanta) => (Math.abs(l.areaMax - l.areaMin) < 0.5 ? m2txt(l.areaMin) : `${m2txt(l.areaMin)} a ${m2txt(l.areaMax)}`);
+  const descPlanta = (l: LinhaPlanta) => (/studio/i.test(l.tipo) ? "Studio" : [l.quartos != null ? plural(l.quartos, "dorm.", "dorms.") : l.tipo, l.suites ? plural(l.suites, "suíte", "suítes") : "", l.vagas ? plural(l.vagas, "vaga", "vagas") : "sem vaga"].filter(Boolean).join(" · "));
+  const tabelaHtml = tb && tb.plantas.length
+    ? (() => {
+        const linhasPorPag = 11;
+        const pags: LinhaPlanta[][] = [];
+        for (let i = 0; i < tb.plantas.length; i += linhasPorPag) pags.push(tb.plantas.slice(i, i + linhasPorPag));
+        return pags.map((ls, pi) => pagina(
+          `${pi === 0 ? `${secao("Plantas e valores", `Tabela de ${esc(tb.mes)}`)}
+           <div class="numeros">
+             <div class="n-grande"><span>Valor médio das unidades</span><b>${brl0(tb.precoMedio)}</b><small>tabela de ${esc(tb.mes)}</small></div>
+             <div><span>Preço médio por m²</span><b>${brl0(tb.m2Medio)}</b><small>área privativa</small></div>
+             <div><span>Faixa de valores</span><b>${k(tb.precoMin)} a ${k(tb.precoMax)}</b><small>preço de tabela</small></div>
+             <div class="n-escuro"><span>Disponíveis</span><b>${tb.disponiveis}</b><small>unidades</small></div>
+           </div>` : ""}
+           <table class="tab-plantas">
+             <thead><tr><th>Planta</th><th>Metragem</th><th>A partir de</th><th>Valor médio</th><th>Por m²</th><th>Disp.</th></tr></thead>
+             <tbody>${ls.map((l) => `<tr><td><b>${esc(descPlanta(l))}</b>${l.banheiros ? `<small>${plural(l.banheiros, "banheiro", "banheiros")}</small>` : ""}</td><td>${faixaArea(l)}</td><td>${brl0(l.precoMin)}</td><td><b>${brl0(l.precoMedio)}</b></td><td>${brl0(l.precoMedio / ((l.areaMin + l.areaMax) / 2 || 1))}</td><td>${l.disponiveis}${l.total ? `<small>de ${l.total}</small>` : ""}</td></tr>`).join("")}</tbody>
+           </table>
+           <p class="nota">Valores da tabela de ${esc(tb.mes)}, sujeitos a alteração pela incorporadora.</p>`,
+          "",
+          true,
+          pi === pags.length - 1 && ls.length <= 6,
+        )).join("");
+      })()
+    : "";
+  const nPl = (a.plantas || []).length;
+  const plantasImgHtml = (a.plantas || []).map((p, i) => pagina(
+    `<h2 class="secao"><em>Planta ${i + 1} de ${nPl}</em>${esc(p.legenda || "Planta")}</h2><div class="planta-cheia" style="background-image:${urlCss(src(p.url))}"></div>`,
+  )).join("");
+
   // ---- valores + região
   const regiaoHtml = pagina(
     `${secao("Valores", "Quanto custa")}
@@ -878,6 +919,12 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .numeros b{display:block;font-size:17px;color:${AZUL};margin:1mm 0}
 .numeros small{font-size:10px;color:#94a3b8}
 .n-grande{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)})!important;box-shadow:0 10px 24px ${rgba(T.p, 0.28)}!important;border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
+.tab-plantas{width:100%;border-collapse:separate;border-spacing:0;margin-top:6mm;font-size:12px;background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden}
+.tab-plantas th{background:${AZUL};color:#fff;text-align:left;font-size:10px;text-transform:uppercase;letter-spacing:.06em;padding:3mm 3mm}
+.tab-plantas td{padding:3mm;border-top:1px solid #eef2f6;color:#334155;vertical-align:top}
+.tab-plantas tr:nth-child(even) td{background:#f8fafc}
+.tab-plantas td b{color:${AZUL}}.tab-plantas td small{display:block;font-size:9.5px;color:#94a3b8;margin-top:.5mm}
+.planta-cheia{flex:1 1 0;min-height:0;margin-top:5mm;border:1px solid #e8edf3;border-radius:4mm;background:#fff center/contain no-repeat;box-shadow:0 1px 2px rgba(15,23,42,.04)}
 .n-escuro{background:${T.suave};border-color:${T.suaveBorda}!important}.n-escuro b{color:${T.suaveTexto}!important}
 .pilula{align-self:flex-start;display:inline-flex;align-items:center;gap:6px;background:#ecfeff;color:#0e7490;border:1px solid #a5f3fc;border-radius:999px;padding:5px 12px;font-size:12px;font-weight:700;margin-bottom:4mm}
 .perto{display:grid;grid-template-columns:1fr 1fr;gap:3mm}
@@ -948,7 +995,7 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .contato strong{display:block;font-size:26px;color:${AMBAR};margin-top:1mm}
 .fim .rodape{color:rgba(255,255,255,.55);border-top-color:rgba(255,255,255,.15)}
 </style></head><body>
-${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${regiaoHtml}${miolo}${fimHtml}
+${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${tabelaHtml}${plantasImgHtml}${regiaoHtml}${miolo}${fimHtml}
 ${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>
 (function(){
   var urls=[].slice.call(document.querySelectorAll('[style*="background-image"]')).map(function(e){var m=/url\\(["']?([^"')]+)["']?\\)/.exec(e.style.backgroundImage);return m&&m[1]}).filter(Boolean);
@@ -975,7 +1022,7 @@ export async function abrirPdf(a: Anuncio, o: Opcoes, jaProntas?: Map<string, Fo
   w.document.close();
   const aviso = (t: string) => { try { const el = w.document.getElementById("p"); if (el) el.textContent = t; } catch { /* janela fechada */ } };
   const [prontas, minhaFoto] = await Promise.all([
-    o.fotosEscolhidas.every((u) => jaProntas?.has(u)) ? Promise.resolve(jaProntas!) : prepararFotos(o.fotosEscolhidas.filter(Boolean), (f, t) => aviso(`Ajustando as fotos (${f} de ${t})…`)),
+    urlsParaPreparar(a, o).every((u) => jaProntas?.has(u)) ? Promise.resolve(jaProntas!) : prepararFotos(urlsParaPreparar(a, o), (f, t) => aviso(`Ajustando as fotos (${f} de ${t})…`)),
     pedirMinhaFoto(o.corretorFone).catch(() => null),
   ]);
   if (w.closed) return true;

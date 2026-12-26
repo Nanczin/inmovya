@@ -10,7 +10,7 @@ import { Label } from "@/components/ui/label";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -552,7 +552,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
 
   // ajusta as fotos escolhidas (tira as faixas) só uma vez e guarda
   useEffect(() => {
-    const faltam = o.fotosEscolhidas.filter((u) => u && !cache.current.has(u));
+    const faltam = urlsParaPreparar(a, o).filter((u) => u && !cache.current.has(u));
     if (!faltam.length) return;
     let vivo = true;
     setPreparando(true);
@@ -566,7 +566,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
     return () => {
       vivo = false;
     };
-  }, [o.fotosEscolhidas, cache]);
+  }, [o.fotosEscolhidas, a.plantas, cache]);
 
   // monta a prévia com um pequeno atraso para não pesar enquanto digita
   useEffect(() => {
