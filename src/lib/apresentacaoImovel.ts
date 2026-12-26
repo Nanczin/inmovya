@@ -42,7 +42,7 @@ export type Mercado = { bairro: string; mes: string; anuncios: number; comRenda:
 export type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
 export type TabelaEmp = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
 /** fotos escolhidas + imagens das plantas (as duas precisam ser preparadas para o PDF) */
-export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[]), ...(o.mostrarAlugueis === false ? [] : ((a?.alugueis || []).map((x) => x.foto).filter(Boolean) as string[])), ...((o.extras || []).map((x) => x.imagem).filter((u) => u && /^https?:/.test(u)) as string[])];
+export const urlsParaPreparar = (a: Anuncio | null | undefined, o: Opcoes) => [...o.fotosEscolhidas.filter(Boolean), ...((a?.plantas || []).map((p) => p.url)), ...(o.mostrarComparaveis === false ? [] : ((a?.comparaveis || []).map((x) => x.foto).filter(Boolean) as string[])), ...(o.mostrarAlugueis === false ? [] : ((a?.alugueis || []).map((x) => x.foto).filter(Boolean) as string[])), ...((o.extras || []).map((x) => x.imagem).filter((u) => u && /^https?:/.test(u)) as string[])];
 
 export type Opcoes = {
   cliente: string; // "Preparado para…"
@@ -69,6 +69,7 @@ export type Opcoes = {
   tema?: string; // id do tema do PDF
   perfis?: Perfil[]; // cenários de valorização + aluguel (conservador, moderado, arrojado)
   extras?: Extra[]; // o que o corretor quis acrescentar: notícia da região, manchete, texto, imagem
+  mostrarComparaveis?: boolean; // página "Comparativo de mercado" (imóveis à venda) no material (padrão: ligada)
   mostrarAlugueis?: boolean; // página "Comparativo de aluguel" no material (padrão: ligada quando há anúncios)
   corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
@@ -883,7 +884,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     : "";
 
   // ---- comparativo: anúncios parecidos (fotos dos próprios anúncios, sem link nem endereço)
-  const comp = (a.comparaveis || []).slice(0, 6);
+  const comp = o.mostrarComparaveis === false ? [] : (a.comparaveis || []).slice(0, 6);
   const m2Este = a.preco && a.area ? a.preco / a.area : 0;
   const cartaoComp = (x: Comparavel) => `
     <div class="cmp">

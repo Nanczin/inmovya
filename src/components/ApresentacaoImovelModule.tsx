@@ -367,11 +367,15 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 <p className="text-xs text-muted-foreground">Procurando imóveis no mesmo perfil, à venda e para alugar, no QuintoAndar e na Órulo…</p>
               ) : a.comparaveis?.length ? (
                 <>
+                  <label className="flex items-center justify-between gap-2 cursor-pointer">
+                    <span className="text-sm font-medium">Comparativo de compra no material</span>
+                    <Switch checked={o.mostrarComparaveis !== false} onCheckedChange={(v) => mudarO({ mostrarComparaveis: v })} />
+                  </label>
                   <p className="text-xs text-muted-foreground">
-                    {a.comparaveis.length === 1 ? "1 imóvel entra" : `${a.comparaveis.length} imóveis entram`} na página "Comparativo de mercado" do material
+                    {o.mostrarComparaveis === false ? "Desligado: a página de imóveis à venda não entra no material" : a.comparaveis.length === 1 ? "1 imóvel à venda entra na página \"Comparativo de mercado\" do material" : `${a.comparaveis.length} imóveis à venda entram na página "Comparativo de mercado" do material`}
                     {a.mercado?.rendaP50 ? ` · aluguel na região: ${(a.mercado.rendaP25! * 100).toFixed(2).replace(".", ",")}% a ${(a.mercado.rendaP75! * 100).toFixed(2).replace(".", ",")}% a.m. (${a.mercado.comRenda} anúncios)` : ""}.
                   </p>
-                  <div className="grid grid-cols-3 gap-2">
+                  <div className={`grid grid-cols-3 gap-2 ${o.mostrarComparaveis === false ? "opacity-40" : ""}`}>
                     {a.comparaveis.map((x, i) => (
                       <div key={i} className="relative rounded-lg border overflow-hidden text-[11px]">
                         <div className="h-16 bg-muted bg-cover bg-center" style={x.foto ? { backgroundImage: `url("${x.foto}")` } : undefined} />
