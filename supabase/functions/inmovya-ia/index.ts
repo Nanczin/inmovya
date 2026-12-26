@@ -219,7 +219,7 @@ const TIPO_NOME: Record<string, string> = { StudioOuKitchenette: "Studio", Apart
 const brl = (n: number) => "R$ " + Math.round(n).toLocaleString("pt-BR");
 const mil = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(2).replace(".", ",").replace(/,?0+$/, "")} mi` : `${Math.round(n / 1000)} mil`);
 
-type Filtros = { ordenar?: string; regioes: string[]; ticket_min: number | null; ticket_max: number | null; dorms: number | null; vagas: number | null; area_min: number | null; area_max: number | null; tipo: string; objetivo: string; planta_ou_pronto: string; perto_de: string };
+type Filtros = { ordenar?: string; regioes: string[]; ticket_min: number | null; ticket_max: number | null; dorms: number | null; vagas: number | null; area_min: number | null; area_max: number | null; tipo: string; objetivo: string; planta_ou_pronto: string; perto_de: string; etapa: string; entrega_ate: string; construtora: string };
 
 function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: string[] } {
   const avisos: string[] = [];
@@ -249,8 +249,16 @@ function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: stri
     planta_ou_pronto: String(perfil?.planta_ou_pronto || ""),
     perto_de: String(extra.perto_de || ""),
     ordenar: String(extra.ordenar || ""),
+    etapa: "",
+    entrega_ate: /^\d{4}-\d{2}/.test(String(extra.entrega_ate || "")) ? String(extra.entrega_ate).slice(0, 7) : "",
+    construtora: String(extra.construtora || "").trim(),
   };
-  if (f.planta_ou_pronto === "planta") avisos.push("O lead prefere na planta: o QuintoAndar só tem imóveis prontos (usados ou novos). Use como comparação de preço do bairro.");
+  // situação do imóvel: pronto (novo ou usado), pronto_novo, usado, planta (lançamento ou em obra), lancamento, em_obra
+  const et = normal(String(extra.etapa || "")).replace(/[^a-z_ ]/g, "");
+  f.etapa = /lanc/.test(et) ? "lancamento" : /obra|constru/.test(et) ? "em_obra" : /planta/.test(et) ? "planta" : /usad/.test(et) ? "usado" : /novo/.test(et) ? "pronto_novo" : /pront/.test(et) ? "pronto" : "";
+  if (!f.etapa && f.planta_ou_pronto === "planta") f.etapa = "planta";
+  if (!f.etapa && f.planta_ou_pronto === "pronto") f.etapa = "pronto";
+  if (f.planta_ou_pronto === "planta" && !extra.etapa) avisos.push("O lead prefere na planta: o QuintoAndar só tem imóveis prontos (usados ou novos). Use como comparação de preço do bairro.");
   if (!f.ticket_max && !f.ordenar) avisos.push("Sem valor máximo nem entrada: a busca ficou ampla. Pergunte o ticket ao lead para acertar.");
   return { f, avisos };
 }
@@ -323,6 +331,7 @@ function pontuar(h: any, f: Filtros, pedidos: string[]) {
   return { s, naRegiao, motivos };
 }
 
+const ROTULO_ETAPA: Record<string, string> = { pronto: "pronto", pronto_novo: "pronto novo", usado: "usado", planta: "na planta / em obra", lancamento: "lançamento", em_obra: "em obra" };
 async function buscarQuintoAndar(perfil: any, extra: any = {}) {
   const { f, avisos } = montarFiltros(perfil, extra);
   const pedidos = f.regioes.map(norm);
@@ -379,7 +388,7 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
     }));
   if (usouVizinhos && ranqueados.some((x) => x.vizinho)) avisos.push("Poucas opções no bairro pedido: incluí bairros vizinhos (marcados).");
   if (!ranqueados.length) avisos.push("Nada passou nos filtros. Tente subir o valor máximo, tirar a vaga ou outro bairro.");
-  const resumo = [f.regioes.join(", ") || "São Paulo", f.tipo || "", f.dorms ? `${f.dorms} dorm.` : "", f.vagas ? `${f.vagas}+ vaga` : "", f.ticket_max ? `${f.ticket_min ? mil(f.ticket_min) + " a " : "até "}${mil(f.ticket_max)}` : "", f.area_min ? `${f.area_min}+ m²` : "", f.ordenar === "menor_preco" ? "mais baratos primeiro" : f.ordenar === "maior_preco" ? "mais caros primeiro" : f.ordenar === "maior_area" ? "maiores primeiro" : f.ordenar === "rentabilidade" ? "melhor aluguel primeiro" : ""].filter(Boolean).join(" · ");
+  const resumo = [f.regioes.join(", ") || "São Paulo", f.tipo || "", f.dorms ? `${f.dorms} dorm.` : "", f.vagas ? `${f.vagas}+ vaga` : "", f.ticket_max ? `${f.ticket_min ? mil(f.ticket_min) + " a " : "até "}${mil(f.ticket_max)}` : "", f.area_min ? `${f.area_min}+ m²` : "", f.ordenar === "menor_preco" ? "mais baratos primeiro" : f.ordenar === "maior_preco" ? "mais caros primeiro" : f.ordenar === "maior_area" ? "maiores primeiro" : f.ordenar === "rentabilidade" ? "melhor aluguel primeiro" : f.ordenar === "entrega" ? "entrega mais próxima primeiro" : "", ROTULO_ETAPA[f.etapa] || "", f.entrega_ate ? `entrega até ${f.entrega_ate.slice(5)}/${f.entrega_ate.slice(0, 4)}` : "", f.construtora ? `construtora ${f.construtora}` : ""].filter(Boolean).join(" · ");
   return { imoveis: ranqueados, avisos, filtros: { ...f, resumo }, analisados: achados.size };
 }
 
@@ -416,6 +425,8 @@ const NOMES_ORULO: Record<string, string[]> = {
   "jardim da hipica": ["Jardim Marajoara", "Santo Amaro"],
 };
 const bairrosVistosOrulo = new Set<string>();
+// "dd/mm/aaaa" da Órulo → "aaaa-mm" (para comparar datas de entrega)
+const entregaOrulo = (b: any) => { const m = String(b?.opening_date || "").match(/(\d{2})\/(\d{2})\/(\d{4})/); return m ? `${m[3]}-${m[2]}` : ""; };
 const FAIXAS_ORULO: [number, number][] = [[0, 350000], [350000, 500000], [500000, 700000], [700000, 1000000], [1000000, 1500000], [1500000, 2500000], [2500000, 5000000], [5000000, 0]];
 async function buscarOrulo(perfil: any, extra: any = {}) {
   const { f } = montarFiltros(perfil, extra);
@@ -423,6 +434,10 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
   if (f.tipo === "studio") { base.append("bedrooms[]", "1"); }
   else if (f.dorms) base.append("bedrooms[]", String(f.dorms));
   if (f.vagas) base.append("parking[]", String(f.vagas));
+  if (f.etapa === "pronto") { base.append("status[]", "ready"); base.append("status[]", "used"); }
+  else if (f.etapa === "pronto_novo") base.append("status[]", "ready");
+  else if (f.etapa === "usado") base.append("status[]", "used");
+  else if (f.etapa === "em_obra" || f.etapa === "planta" || f.etapa === "lancamento") base.append("status[]", "under_construction");
   const pedidos = f.regioes.map(norm);
   const casa = (area: string) => { const a = norm(area); return !!a && pedidos.some((r) => a.includes(r) || r.includes(a)); };
   const minP = f.ticket_min ? f.ticket_min * 0.85 : 0, maxP = f.ticket_max ? f.ticket_max * 1.03 : 0;
@@ -461,6 +476,14 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
     if (f.vagas && Number(b.max_parking ?? 0) < f.vagas) return false;
     if (f.area_min && Number(b.max_area || 0) < f.area_min) return false;
     if (f.area_max && Number(b.min_area || 9999) > f.area_max) return false;
+    const st = normal(`${b.status || ""} ${b.stage || ""}`);
+    if (f.etapa === "pronto" && !/pronto|usado/.test(st)) return false;
+    if (f.etapa === "pronto_novo" && !/pronto novo/.test(st)) return false;
+    if (f.etapa === "usado" && !/usado/.test(st)) return false;
+    if ((f.etapa === "planta" || f.etapa === "em_obra") && !/constru|lanc/.test(st)) return false;
+    if (f.etapa === "lancamento" && !/lanc/.test(st)) return false;
+    if (f.entrega_ate) { const e = entregaOrulo(b); if (!e || e > f.entrega_ate) return false; }
+    if (f.construtora) { const c = norm(f.construtora); const d = norm(`${b.developer?.name || ""} ${b.publisher?.name || ""}`); if (!d.includes(c) && !c.split(" ").every((w) => w.length < 3 || d.includes(w))) return false; }
     return true;
   };
   let bons = [...achados.values()].filter(passaOr);
@@ -492,6 +515,8 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
       porque: [etapa, b.developer?.name, b.opening_date ? `entrega ${String(b.opening_date).slice(3)}` : "", b.min_area && b.max_area && b.min_area !== b.max_area ? `${Math.round(b.min_area)} a ${Math.round(b.max_area)} m²` : "", b.min_bedrooms != null && b.max_bedrooms != null && b.min_bedrooms !== b.max_bedrooms ? `${b.min_bedrooms} a ${b.max_bedrooms} dorms.` : "", "a partir de"].filter(Boolean).join(" · "),
       empreendimento: true,
       etapa,
+      entrega: entregaOrulo(b),
+      construtora: String(b.developer?.name || ""),
     };
   });
   return { imoveis: lista, disclaimer };
@@ -501,20 +526,26 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
 async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, extra: any, fontes?: string[]) {
   const temOrulo = true; // busca pública do site da Órulo (não precisa de Client ID/Secret)
   const quer = (Array.isArray(fontes) && fontes.length ? fontes : ["quintoandar", "orulo"]).map((x) => normal(String(x)));
-  const usaQA = quer.some((x) => /quinto/.test(x));
+  const fx = montarFiltros(perfil, extra).f;
+  const soNovos = ["planta", "lancamento", "em_obra", "pronto_novo"].includes(fx.etapa) || !!fx.construtora || !!fx.entrega_ate;
+  const pediuQA = quer.some((x) => /quinto/.test(x));
+  const usaQA = pediuQA && !soNovos;
   const usaOR = quer.some((x) => /orulo/.test(x));
   const [qa, or] = await Promise.all([
     usaQA ? buscarQuintoAndar(perfil, extra) : Promise.resolve(null),
     usaOR && temOrulo ? buscarOrulo(perfil, extra).catch((e) => ({ erro: (e as Error).message })) : Promise.resolve(null),
   ]);
   const base: any = qa || { imoveis: [], avisos: [], filtros: { ...montarFiltros(perfil, extra).f, resumo: "" }, analisados: 0 };
+  if (!qa) base.filtros = { ...fx, resumo: [fx.regioes.join(", ") || "São Paulo", fx.dorms ? `${fx.dorms} dorm.` : "", fx.vagas ? `${fx.vagas}+ vaga` : "", fx.ticket_max ? `até ${mil(fx.ticket_max)}` : "", ROTULO_ETAPA[fx.etapa] || "", fx.entrega_ate ? `entrega até ${fx.entrega_ate.slice(5)}/${fx.entrega_ate.slice(0, 4)}` : "", fx.construtora ? `construtora ${fx.construtora}` : ""].filter(Boolean).join(" · ") };
   const avisos = [...(base.avisos || [])];
+  if (pediuQA && soNovos) avisos.push(`QuintoAndar ficou de fora: ${fx.construtora ? "ele não informa a construtora" : fx.entrega_ate ? "ele não tem data de entrega (só imóveis prontos)" : "ele só tem imóveis prontos"}. ${usaOR ? "Busquei só na Órulo." : "Marque Órulo em \"Buscar em\" para achar esses."}`);
   const lisOr: any[] = (or as any)?.imoveis || [];
   if ((or as any)?.erro) avisos.push(`Órulo: ${(or as any).erro}`);
   const f = base.filtros || {};
   if (f.ordenar === "menor_preco") lisOr.sort((a, b) => a.preco - b.preco);
   else if (f.ordenar === "maior_preco") lisOr.sort((a, b) => b.preco - a.preco);
   else if (f.ordenar === "maior_area") lisOr.sort((a, b) => (b.area || 0) - (a.area || 0));
+  else if (f.ordenar === "entrega") lisOr.sort((a, b) => String(a.entrega || "9999").localeCompare(String(b.entrega || "9999")));
   else lisOr.sort((a, b) => Number(a.vizinho) - Number(b.vizinho) || (f.ticket_max ? Math.abs(a.preco - f.ticket_max * 0.88) - Math.abs(b.preco - f.ticket_max * 0.88) : 0));
   const lqa: any[] = base.imoveis || [];
   // intercala as duas fontes (o melhor de cada uma primeiro)
@@ -546,7 +577,10 @@ Regras:
 - "1 dormitório"/"1 quarto" = dorms 1; "studio" = tipo studio.
 - Valores em reais inteiros ("450 mil" = 450000, "1,2 mi" = 1200000).
 - Se citar um lugar (metrô, avenida, shopping), coloque em perto_de e escolha os bairros onde ele fica.
-Responda: {"entendi":"1 frase dizendo o que você entendeu do pedido","regioes":["bairros"],"ticket_min":null,"ticket_max":null,"dorms":null,"vagas":0,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","ordenar":"menor_preco|maior_preco|maior_area|rentabilidade|","perto_de":""}` },
+- Situação (etapa): "pronto" (pronto para morar, novo ou usado), "pronto_novo" (pronto novo, nunca habitado), "usado", "planta" (na planta, lançamento ou em obra), "lancamento", "em_obra". Se não falar, deixe vazio.
+- Entrega: "entrega até 2027", "fica pronto em até 1 ano", "próximo de entregar"/"entrega próxima" (= até 12 meses) viram entrega_ate no formato AAAA-MM (hoje é ${new Date().toISOString().slice(0, 7)}); "entregando primeiro" = ordenar "entrega".
+- Construtora/incorporadora citada (Cyrela, Eztec, Even, Vitacon, Lavvi…): coloque em construtora.
+Responda: {"entendi":"1 frase dizendo o que você entendeu do pedido","regioes":["bairros"],"ticket_min":null,"ticket_max":null,"dorms":null,"vagas":0,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","ordenar":"menor_preco|maior_preco|maior_area|rentabilidade|entrega|","perto_de":"","etapa":"pronto|pronto_novo|usado|planta|lancamento|em_obra|","entrega_ate":"","construtora":""}` },
   ], 700);
   const j: any = r?.json && typeof r.json === "object" ? r.json : {};
   // garantia: "mais barato" sempre baixa o teto e ordena pelo preço, mesmo se a IA esquecer
@@ -566,7 +600,7 @@ async function filtrosDaConversa(chave: string, modelo: string, mensagens: any[]
   const ult = (mensagens || []).slice(-40).map((m: any) => `[${dia(m.hora)}] ${m.quem === "lead" ? "LEAD" : "CORRETOR"}: ${corta(String(m.texto || "").replace(/\s+/g, " "), 500)}`).join("\n");
   const r = await chamarGroq(chave, modelo, [
     { role: "system", content: "Você lê conversas de WhatsApp de um corretor de imóveis em São Paulo e descobre o imóvel que o cliente procura. Só vale o que o LEAD disse (o texto do CORRETOR é oferta, não é desejo do lead). Responda só JSON." },
-    { role: "user", content: `Perfil já anotado: ${JSON.stringify(perfil || {})}\nConversa:\n${ult || "(vazia)"}\n\nMensagens marcadas "[áudio transcrito]" ou "[áudio]" seguidas de texto são o que o LEAD falou em áudio: leve em conta igual ao texto. Responda: {"entendi":"de 2 a 4 frases, em linguagem simples, explicando para o corretor o que o lead pediu (objetivo, região, tamanho, valor, entrada, prazo) e o que ainda não disse; quando algo veio de um áudio, diga 'no áudio de dd/mm ele disse…'","evidencias":["até 4 frases curtas do próprio LEAD que mostram o pedido, com a data e se foi áudio"],"regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"entrada":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","planta_ou_pronto":"planta|pronto|tanto faz|","falta_saber":["o que ainda falta perguntar"]}. Valores em reais inteiros. Se o lead não disse, deixe null/vazio e use o perfil anotado.` },
+    { role: "user", content: `Perfil já anotado: ${JSON.stringify(perfil || {})}\nConversa:\n${ult || "(vazia)"}\n\nMensagens marcadas "[áudio transcrito]" ou "[áudio]" seguidas de texto são o que o LEAD falou em áudio: leve em conta igual ao texto. Responda: {"entendi":"de 2 a 4 frases, em linguagem simples, explicando para o corretor o que o lead pediu (objetivo, região, tamanho, valor, entrada, prazo) e o que ainda não disse; quando algo veio de um áudio, diga 'no áudio de dd/mm ele disse…'","evidencias":["até 4 frases curtas do próprio LEAD que mostram o pedido, com a data e se foi áudio"],"regioes":["bairros de SP"],"ticket_min":null,"ticket_max":null,"entrada":null,"dorms":null,"vagas":null,"area_min":null,"area_max":null,"tipo":"studio|apartamento|casa|","objetivo":"investimento|moradia|","planta_ou_pronto":"planta|pronto|tanto faz|","etapa":"pronto|pronto_novo|usado|planta|lancamento|em_obra|","entrega_ate":"AAAA-MM ou vazio (hoje é ${new Date().toISOString().slice(0, 7)}; 'entrega próxima' = até 12 meses)","construtora":"se o lead citou uma construtora","falta_saber":["o que ainda falta perguntar"]}. Valores em reais inteiros. Se o lead não disse, deixe null/vazio e use o perfil anotado.` },
   ], 900);
   return r?.json && typeof r.json === "object" ? r.json : null;
 }
@@ -603,7 +637,7 @@ const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
   { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
-  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar (prontos/usados) e no Órulo (lançamentos e empreendimentos) com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, nome: { type: "string", description: "nome do lead que vai receber (se n\u00e3o tiver o id)" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" }, fontes: { type: "array", items: { type: "string" }, description: "onde buscar: quintoandar (prontos/usados) e/ou orulo (lançamentos e empreendimentos). Vazio = o que o corretor marcou." } } } } },
+  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar (prontos/usados) e no Órulo (lançamentos e empreendimentos) com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Entende também situação (pronto, usado, na planta, em obra, lançamento), prazo de entrega e construtora. Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, nome: { type: "string", description: "nome do lead que vai receber (se n\u00e3o tiver o id)" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" }, etapa: { type: "string", description: "situação: pronto, pronto_novo, usado, planta, lancamento ou em_obra" }, entrega_ate: { type: "string", description: "entrega até AAAA-MM (ex.: próximo de entregar = hoje + 12 meses)" }, construtora: { type: "string", description: "nome da construtora/incorporadora" }, ordenar: { type: "string", description: "menor_preco, maior_preco, maior_area, rentabilidade ou entrega" }, fontes: { type: "array", items: { type: "string" }, description: "onde buscar: quintoandar (prontos/usados) e/ou orulo (lançamentos e empreendimentos). Vazio = o que o corretor marcou." } } } } },
   // ---- ações: o Copiloto também FAZ coisas no Inmovya (fica tudo no Histórico como "Copiloto") ----
   { type: "function", function: { name: "mudar_etapa", description: "Muda a etapa de um lead (20%, 50%, 70%, Fechado ou Perdido). A etiqueta do WhatsApp acompanha. Use quando o corretor pedir.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string", description: "se não tiver o id" }, etapa: { type: "string" }, motivo: { type: "string" } }, required: ["etapa"] } } },
   { type: "function", function: { name: "criar_tarefa", description: "Cria uma tarefa/lembrete na Agenda (com ou sem lead). quando = data e hora ISO no fuso de São Paulo (ex.: 2026-12-26T10:00:00-03:00).", parameters: { type: "object", properties: { titulo: { type: "string" }, quando: { type: "string" }, descricao: { type: "string" }, lead_id: { type: "string" }, nome: { type: "string" } }, required: ["titulo", "quando"] } } },
@@ -969,7 +1003,7 @@ Deno.serve(async (req) => {
         const limpo = Object.fromEntries(Object.entries(doPedido).filter(([, v]) => v !== null && v !== "" && !(Array.isArray(v) && !v.length)));
         const extra = { ...(lido || {}), ...limpo };
         const perfilNovo = { ...(corpo.perfil || {}) };
-        for (const k of ["regioes", "ticket_max", "entrada", "dorms", "vagas", "objetivo", "planta_ou_pronto"]) {
+        for (const k of ["regioes", "ticket_max", "entrada", "dorms", "vagas", "objetivo", "planta_ou_pronto", "construtora"]) {
           const v = (lido as any)?.[k];
           if (v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)) perfilNovo[k] = v;
         }
