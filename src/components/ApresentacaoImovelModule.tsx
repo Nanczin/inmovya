@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, pesquisarRegiao, lerExtra, lerImagemExtra, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -568,7 +568,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
             </div>
           </div>
 
-          <Previa a={a} o={o} cache={fotosProntas} onTema={(t) => mudarO({ tema: t })} />
+          <Previa a={a} o={o} cache={fotosProntas} onTema={(t) => mudarO({ tema: t })} onMudar={mudarO} />
 
           <div className="rounded-xl border p-4 space-y-3">
             <div className="flex flex-wrap items-baseline justify-between gap-2">
@@ -761,7 +761,11 @@ const rgbaHex = (hex: string, al: number) => {
 };
 
 /** Miniatura de capa em cada tema + prévia ao vivo da apresentação inteira. */
-function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.MutableRefObject<Map<string, FotoPronta>>; onTema: (t: string) => void }) {
+function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache: React.MutableRefObject<Map<string, FotoPronta>>; onTema: (t: string) => void; onMudar: (p: Partial<Opcoes>) => void }) {
+  // edição página por página: ocultar, escrever um texto, pôr uma página nova depois
+  const [escrevendo, setEscrevendo] = useState<{ id: string; texto: string } | null>(null);
+  const [novaEd, setNovaEd] = useState<PaginaNova | null>(null);
+  const nomes = useRef(new Map<string, string>());
   const [versao, setVersao] = useState(0);
   const [html, setHtml] = useState("");
   const [preparando, setPreparando] = useState(false);
@@ -818,6 +822,26 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
   // cada página A4 = 297 mm (1123 px) + 8 mm de espaço entre elas
   const alturaDoc = Math.ceil(((html.match(/<section class="pagina/g) || []).length || 1) * (1122.5 + 30.3) + 24);
   const alturaVisivel = grande ? window.innerHeight - 150 : 640;
+  const paginas = useMemo(() => [...html.matchAll(/<section class="pagina[^"]*" data-id="([^"]+)" data-nome="([^"]*)"/g)].map((m) => ({ id: m[1], nome: m[2].replace(/&amp;/g, "&").replace(/&quot;/g, '"') })), [html]);
+  paginas.forEach((p) => nomes.current.set(p.id, p.nome));
+  const PASSO = 1122.52 + 30.24; // página A4 + espaço entre páginas, em px
+  const ocultar = (id: string) => onMudar({ ocultas: [...new Set([...(o.ocultas || []), id])] });
+  const mostrarDeNovo = (id: string) => onMudar({ ocultas: (o.ocultas || []).filter((x) => x !== id) });
+  const salvarNota = () => {
+    if (!escrevendo) return;
+    const notas = { ...(o.notas || {}) };
+    if (escrevendo.texto.trim()) notas[escrevendo.id] = escrevendo.texto; else delete notas[escrevendo.id];
+    onMudar({ notas });
+    setEscrevendo(null);
+  };
+  const salvarNova = () => {
+    if (!novaEd) return;
+    if (!novaEd.titulo.trim() && !novaEd.texto.trim() && !novaEd.imagem) return setNovaEd(null);
+    const lista = o.novas || [];
+    onMudar({ novas: lista.some((n) => n.id === novaEd.id) ? lista.map((n) => (n.id === novaEd.id ? novaEd : n)) : [...lista, novaEd] });
+    setNovaEd(null);
+  };
+  const tirarNova = (id: string) => onMudar({ novas: (o.novas || []).filter((n) => n.id !== id && n.depois !== id).map((n) => n) });
 
   return (
     <div className={grande ? "fixed inset-0 z-50 bg-background/95 backdrop-blur p-4 md:p-6 flex flex-col gap-3" : "rounded-xl border p-4 space-y-3"}>
@@ -880,19 +904,81 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
       {mostrar ? (<>
       <div ref={caixa} className={`rounded-lg bg-slate-200 dark:bg-slate-800 overflow-y-auto overflow-x-hidden ${grande ? "flex-1" : ""}`} style={grande ? undefined : { height: alturaVisivel }}>
         {html ? (
+          <div className="relative" style={{ width: LARG_PAG * escala, marginLeft: Math.max(0, (largura - LARG_PAG * escala) / 2) }}>
           <iframe
             title="Prévia da apresentação"
             srcDoc={html}
             sandbox="allow-same-origin"
-            style={{ width: LARG_PAG, height: alturaDoc, border: 0, transform: `scale(${escala})`, transformOrigin: "top left", display: "block", marginBottom: -alturaDoc * (1 - escala), marginLeft: Math.max(0, (largura - LARG_PAG * escala) / 2) }}
+            style={{ width: LARG_PAG, height: alturaDoc, border: 0, transform: `scale(${escala})`, transformOrigin: "top left", display: "block", marginBottom: -alturaDoc * (1 - escala) }}
           />
+          {paginas.map((pg, i) => {
+            const nova = (o.novas || []).find((n) => n.id === pg.id);
+            const escuro = pg.id === "capa" || pg.id === "fim";
+            return (
+              <div key={pg.id} className="absolute flex flex-col items-end gap-1" style={{ top: i * PASSO * escala + 6, right: 33 * escala + 6 }}>
+                <div className="flex gap-1 rounded-md bg-black/70 backdrop-blur px-1 py-0.5 shadow">
+                  {nova ? (
+                    <>
+                      <button type="button" className="text-[11px] text-white px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => setNovaEd({ ...nova })}>Editar</button>
+                      <button type="button" className="text-[11px] text-white px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => tirarNova(nova.id)}>Excluir</button>
+                    </>
+                  ) : (
+                    <>
+                      {!escuro && <button type="button" title="Escrever um texto nesta página" className="text-[11px] text-white px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => setEscrevendo({ id: pg.id, texto: o.notas?.[pg.id] || "" })}>{o.notas?.[pg.id] ? "Editar texto" : "Escrever"}</button>}
+                      <button type="button" title="Tirar esta página do material" className="text-[11px] text-white px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => ocultar(pg.id)}>Ocultar</button>
+                    </>
+                  )}
+                  <button type="button" title="Adicionar uma página depois desta" className="text-[11px] text-white px-1.5 py-0.5 rounded hover:bg-white/20" onClick={() => setNovaEd({ id: `nova-${Date.now()}`, depois: pg.id, titulo: "", texto: "", imagem: null })}>+ Página</button>
+                </div>
+                {escrevendo?.id === pg.id && (
+                  <div className="w-72 rounded-lg border bg-background p-2 shadow-xl space-y-2">
+                    <div className="text-xs font-medium">Texto nesta página: {pg.nome}</div>
+                    <Textarea autoFocus value={escrevendo.texto} onChange={(e) => setEscrevendo({ ...escrevendo, texto: e.target.value })} rows={4} placeholder="Escreva o que quiser que o cliente leia nesta página" className="text-xs" />
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setEscrevendo(null)}>Cancelar</Button>
+                      <Button size="sm" className="h-7 text-xs" onClick={salvarNota}>Salvar</Button>
+                    </div>
+                  </div>
+                )}
+                {novaEd && (novaEd.depois === pg.id && !(o.novas || []).some((n) => n.id === novaEd.id) || novaEd.id === pg.id) && (
+                  <div className="w-80 rounded-lg border bg-background p-2 shadow-xl space-y-2">
+                    <div className="text-xs font-medium">{novaEd.id === pg.id ? "Editar página" : `Nova página depois de: ${pg.nome}`}</div>
+                    <Input value={novaEd.titulo} onChange={(e) => setNovaEd({ ...novaEd, titulo: e.target.value })} placeholder="Título da página" className="h-8 text-sm" />
+                    <Textarea value={novaEd.texto} onChange={(e) => setNovaEd({ ...novaEd, texto: e.target.value })} rows={4} placeholder="Texto (opcional)" className="text-xs" />
+                    <div className="flex items-center gap-2">
+                      <label className="inline-flex items-center gap-1 text-xs border rounded-md px-2 h-7 cursor-pointer hover:bg-muted">
+                        <ImagePlus className="w-3.5 h-3.5" /> {novaEd.imagem ? "Trocar imagem" : "Imagem (opcional)"}
+                        <input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) { try { const img = await lerImagemExtra(f); setNovaEd((x) => (x ? { ...x, imagem: img } : x)); } catch { toast.error("Não consegui abrir essa imagem."); } } }} />
+                      </label>
+                      {novaEd.imagem && <button type="button" className="text-xs text-muted-foreground hover:text-destructive" onClick={() => setNovaEd({ ...novaEd, imagem: null })}>tirar imagem</button>}
+                    </div>
+                    <div className="flex justify-end gap-1">
+                      <Button size="sm" variant="ghost" className="h-7 text-xs" onClick={() => setNovaEd(null)}>Cancelar</Button>
+                      <Button size="sm" className="h-7 text-xs" onClick={salvarNova}>Salvar página</Button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })}
+          </div>
         ) : (
           <div className="h-full flex items-center justify-center text-sm text-muted-foreground gap-2">
             <Loader2 className="w-4 h-4 animate-spin" /> Montando a prévia…
           </div>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">A prévia muda na hora conforme você troca tema, fotos, textos ou valores. O PDF sai igual a ela.</p>
+      {(o.ocultas || []).length > 0 && (
+        <div className="flex flex-wrap items-center gap-1.5 text-xs">
+          <span className="text-muted-foreground">Páginas ocultas:</span>
+          {(o.ocultas || []).map((id) => (
+            <button key={id} type="button" className="rounded-full border px-2 py-0.5 hover:bg-muted" title="Mostrar de novo" onClick={() => mostrarDeNovo(id)}>
+              {nomes.current.get(id) || id} · mostrar
+            </button>
+          ))}
+        </div>
+      )}
+      <p className="text-xs text-muted-foreground">Em cada página da prévia: <b>Escrever</b> põe um texto seu, <b>Ocultar</b> tira a página do material e <b>+ Página</b> cria uma página nova logo depois (título, texto e imagem). O PDF sai igual à prévia.</p>
       </>) : (
         <button type="button" onClick={() => setAberta(true)} className="w-full rounded-lg border border-dashed py-6 text-sm text-muted-foreground hover:bg-muted flex items-center justify-center gap-2">
           <Eye className="w-4 h-4" /> Clique para abrir a prévia da apresentação

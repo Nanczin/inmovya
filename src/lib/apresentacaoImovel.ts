@@ -70,12 +70,17 @@ export type Opcoes = {
   tema?: string; // id do tema do PDF
   perfis?: Perfil[]; // cenários de valorização + aluguel (conservador, moderado, arrojado)
   extras?: Extra[]; // o que o corretor quis acrescentar: notícia da região, manchete, texto, imagem
+  // edição página por página (pela prévia)
+  ocultas?: string[]; // páginas que o corretor tirou
+  notas?: Record<string, string>; // texto escrito pelo corretor numa página
+  novas?: PaginaNova[]; // páginas criadas pelo corretor (entram depois da página indicada)
   mostrarComparaveis?: boolean; // página "Comparativo de mercado" (imóveis à venda) no material (padrão: ligada)
   mostrarAlugueis?: boolean; // página "Comparativo de aluguel" no material (padrão: ligada quando há anúncios)
   corretorFoto?: string | null; // sua foto do WhatsApp (data URL), puxada na hora de gerar
 };
 
 // valorizacao e reajuste: % a.a.; vacancia: meses vazios por ano; aluguelPct: aluguel bruto em % do preço ao mês
+export type PaginaNova = { id: string; depois: string; titulo: string; texto: string; imagem?: string | null };
 export type Extra = { tipo: "noticia" | "texto" | "imagem"; titulo: string; resumo: string; fonte: string; data: string; imagem: string | null; link: string; secao?: "regiao" | "mercado"; contexto?: string };
 type ImovelCtx = { tipo?: string; bairro?: string; cidade?: string; objetivo?: string };
 export const imovelDoContexto = (a: Anuncio | null | undefined, o: Opcoes | null | undefined): ImovelCtx => ({ tipo: a?.tipo || "", bairro: a?.bairro || "", cidade: a?.cidade || "", objetivo: o?.objetivo || "investimento" });
@@ -777,10 +782,33 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   let nFaixa = 0;
   // sem foto para "tapar buraco": o espaço que sobra fica em branco (a nota de rodapé desce para o pé da página)
   const faixa = () => (paraFaixa.length && nFaixa < 0 ? `<div class="banda"><i style="background-image:${urlCss(src(paraFaixa[0]))}"></i></div>` : "");
-  const pagina = (conteudo: string, classe = "", cabecalho = true, comFaixa = false) => {
+  const contaIds: Record<string, number> = {};
+  let ultimaBase = "", ultimoNome = "";
+  const slug = (t: string) => semAc(t).replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "pagina";
+  const ocultas = new Set(o.ocultas || []);
+  const pagina = (conteudo: string, classe = "", cabecalho = true, comFaixa = false, idFixo?: string): string => {
+    // identificação estável de cada página (para ocultar, escrever ou pôr uma página nova depois dela)
+    const k = /<em>(?:<i>[^<]*<\/i>)?([^<]+)<\/em>([^<]*)/.exec(conteudo);
+    const base = idFixo || (/\bcapa\b/.test(classe) ? "capa" : /\bfim\b/.test(classe) ? "fim" : conteudo.includes('class="carta') ? "carta" : k ? slug(k[1]) : ultimaBase || "pagina");
+    contaIds[base] = (contaIds[base] || 0) + 1;
+    const id = idFixo || (contaIds[base] > 1 ? `${base}-${contaIds[base]}` : base);
+    const nome = /\bcapa\b/.test(classe) ? "Capa" : /\bfim\b/.test(classe) ? "Fechamento" : base === "carta" ? "Carta de abertura" : k ? `${k[1].trim()}${k[2].trim() ? `: ${k[2].trim()}` : ""}` : `${ultimoNome || "Página"} (continuação)`;
+    if (!idFixo && k) { ultimaBase = base; ultimoNome = nome; }
+    if (!idFixo && !k && !ultimaBase) { ultimaBase = base; ultimoNome = nome; }
+    const depois = (o.novas || []).filter((n) => n.depois === id).map((n) => paginaNova(n)).join("");
+    if (ocultas.has(id)) return depois;
     pag++;
-    return `<section class="pagina ${classe}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>`;
+    const nota = o.notas?.[id]?.trim() && !/\b(capa|fim)\b/.test(classe) ? `<div class="nota-corretor">${o.notas[id].trim().split(/\n+/).map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : "";
+    return `<section class="pagina ${classe}" data-id="${esc(id)}" data-nome="${esc(nome)}">${cabecalho ? `<header class="topo"><span><i class="ponto"></i>${esc(titulo)}</span><span class="num">${String(pag).padStart(2, "0")}</span></header>` : ""}${conteudo}${nota}${comFaixa ? faixa() : ""}<footer class="rodape"><span>${esc(assinatura)}</span><span>${esc(o.corretorFone)}</span></footer></section>${depois}`;
   };
+  // página criada pelo corretor: título, texto e (se quiser) uma imagem inteira
+  const paginaNova = (n: PaginaNova): string => pagina(
+    `${secao("Destaque", esc(n.titulo || "Sem título"))}${n.texto ? `<div class="pn-texto">${n.texto.split(/\n+/).map((l) => `<p>${esc(l)}</p>`).join("")}</div>` : ""}${n.imagem ? `<div class="planta-cheia pn-img" style="background-image:${urlCss(src(n.imagem))}"></div>` : ""}`,
+    "nova",
+    true,
+    false,
+    n.id,
+  );
   let nSecao = 0;
   const secao = (kicker: string, tituloSecao: string, mt = false) => `<h2 class="secao${mt ? " mt" : ""}"><em><i>${String(++nSecao).padStart(2, "0")}</i>${kicker}</em>${tituloSecao}</h2>`;
   const fig = (u: string, cls = "") => `<figure class="${cls}" style="${bg(u)}">${legenda(u) ? `<figcaption>${esc(legenda(u))}</figcaption>` : ""}</figure>`;
@@ -873,12 +901,12 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     const tx = Math.floor(xf), ty = Math.floor(yf), fx = xf - tx, fy = yf - ty;
     const tiles: string[] = [];
     for (let dy = -2; dy <= 2; dy++) for (let dx = -3; dx <= 3; dx++) {
-      const x = tx + dx, y = ty + dy, sub = "abcd"[(Math.abs(x + y)) % 4];
-      tiles.push(`<i style="left:calc(50% + ${((dx - fx) * 256).toFixed(1)}px);top:calc(50% + ${((dy - fy) * 256).toFixed(1)}px);background-image:url(&quot;https://${sub}.basemaps.cartocdn.com/light_all/${z}/${x}/${y}@2x.png&quot;)"></i>`);
+      const x = tx + dx, y = ty + dy;
+      tiles.push(`<i style="left:calc(50% + ${((dx - fx) * 256).toFixed(1)}px);top:calc(50% + ${((dy - fy) * 256).toFixed(1)}px);background-image:url(&quot;https://tile.openstreetmap.org/${z}/${x}/${y}.png&quot;)"></i>`);
     }
     const mPorPx = (156543.03 * Math.cos(rad)) / n;
     const raio = Math.round(500 / mPorPx);
-    return `<div class="mapa"><div class="mapa-in">${tiles.join("")}<span class="mapa-area" style="width:${raio * 2}px;height:${raio * 2}px"></span><span class="mapa-rot">${esc(a.bairro)}</span><span class="mapa-cred">© OpenStreetMap · © CARTO</span></div></div>`;
+    return `<div class="mapa"><div class="mapa-in">${tiles.join("")}<span class="mapa-area" style="width:${raio * 2}px;height:${raio * 2}px"></span><span class="mapa-rot">${esc(a.bairro)}</span><span class="mapa-cred">© colaboradores do OpenStreetMap</span></div></div>`;
   })();
   const temLocal = !!(grupos.length || mapaHtml || a.pertoMetro);
   // valores: o que o anúncio traz + dados de mercado já pesquisados (nada de "—")
@@ -1579,6 +1607,16 @@ blockquote{background:none;border-left:2px solid ${AMBAR};border-radius:0;font-s
 
 .numeros.n1{grid-template-columns:1fr}.numeros.n2{grid-template-columns:1.4fr 1fr}.numeros.n3{grid-template-columns:1.4fr 1fr 1fr}
 .duas:has(>.bloco:only-child){grid-template-columns:1fr}
+
+.mapa-in>i{filter:grayscale(1) contrast(.92) brightness(1.06)}
+/* comparativo com 2 ou 3 imóveis: cards deitados (o 1º largo em cima), nada de foto fina e comprida */
+.cmps.n2>.cmp{grid-column:span 6}
+.cmps.n3>.cmp:first-child{grid-column:span 6}.cmps.n3>.cmp:nth-child(n+2){grid-column:span 3}
+/* texto escrito pelo corretor e páginas novas */
+.nota-corretor{margin-top:6mm;border-left:2px solid ${AMBAR};padding:1mm 0 1mm 5mm}
+.nota-corretor p{margin:0 0 2mm;font-size:13.5px;line-height:1.65;color:#2b3036}
+.pn-texto p{margin:0 0 3.5mm;font-size:15px;line-height:1.75;color:#2b3036;max-width:160mm}
+.pagina>.pn-img{margin-top:6mm}
 </style></head><body>
 ${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${regiaoHtml}${tabelaHtml}${plantasImgHtml}${extrasRegiaoHtml}${miolo}${fimHtml}
 ${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>
