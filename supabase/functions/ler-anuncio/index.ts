@@ -490,6 +490,54 @@ async function extraMaterial(bruto: string) {
   }
 }
 
+// ---------- contexto do material adicional: por que essa notícia importa para ESTE imóvel ----------
+const REGIAO_RX = /metr[ôo]|linha \d|esta[çc][ãa]o|monotrilho|trem|corredor|ônibus|onibus|avenida|obra|parque|shopping|hospital|escola|faculdade|universidade|com[ée]rcio|restaurante|seguran[çc]a|mobilidade|infraestrutura|revitaliza|morar|bairro|vizinhan|lazer|museu|prefeitura|plano diretor|zoneamento/i;
+const MERCADO_RX = /pre[çc]o|valoriz|m²|metro quadrado|aluguel|loca[çc][ãa]o|rentab|investi|juros|selic|financiamento|lan[çc]amento|vendas|demanda|procura|fipezap|mercado imobili|incorporador|estoque|infla[çc][ãa]o|ipca/i;
+function contextoPadrao(x: any, im: any) {
+  const t = `${x?.titulo || ""} ${x?.resumo || ""}`;
+  const mercado = MERCADO_RX.test(t) && !(/metr[ôo]|esta[çc][ãa]o|linha \d/i.test(t));
+  const investe = im?.objetivo !== "moradia";
+  const ehMetro = /metr[ôo]|linha \d|esta[çc][ãa]o|monotrilho|trem/i.test(t);
+  const contexto = ehMetro
+    ? investe ? "Transporte sobre trilhos perto do imóvel costuma aumentar a procura por aluguel e sustentar a valorização da região." : "Mais transporte por perto significa deslocamentos mais rápidos no dia a dia e valoriza a região onde você vai morar."
+    : mercado
+      ? investe ? "Ajuda a entender o momento do mercado e reforça a conta de rentabilidade e valorização apresentada neste material." : "Mostra o momento do mercado e ajuda a entender por que este é um bom momento para comprar."
+      : investe ? "Uma região bem servida e em transformação atrai inquilinos e tende a valorizar o imóvel ao longo do tempo." : "Mostra como é o dia a dia por perto: estrutura, serviços e qualidade de vida para quem vai morar ali.";
+  return { secao: mercado ? "mercado" : "regiao", contexto };
+}
+async function contextoIA(req: Request, x: any, im: any) {
+  const base = contextoPadrao(x, im);
+  try {
+    const auth = req.headers.get("Authorization") || "";
+    const url = Deno.env.get("SUPABASE_URL"), anon = Deno.env.get("SUPABASE_ANON_KEY");
+    if (!auth || !url || !anon) return base;
+    const rc = await fetch(`${url}/rest/v1/ia_config?select=groq_key,modelo&limit=1`, { headers: { apikey: anon, Authorization: auth } });
+    const cfg: any = rc.ok ? (await rc.json())?.[0] : null;
+    const chave = String(cfg?.groq_key || "").trim();
+    if (!chave) return base;
+    const imovel = [im?.tipo || "imóvel", im?.bairro ? `no bairro ${im.bairro}` : "", im?.cidade ? `(${im.cidade})` : ""].filter(Boolean).join(" ");
+    const pedido = `Imóvel do material: ${imovel}. Objetivo do cliente: ${im?.objetivo === "moradia" ? "morar" : "investir (renda de aluguel e valorização)"}.
+Conteúdo que o corretor quer colocar no material:
+Título: ${String(x?.titulo || "").slice(0, 300)}
+Resumo: ${String(x?.resumo || "").slice(0, 700)}
+Fonte: ${String(x?.fonte || "")}
+
+Responda só com JSON: {"secao":"regiao" ou "mercado","contexto":"1 ou 2 frases, até 240 caracteres, falando com o cliente (você), explicando por que isso importa para ESTE imóvel e para o objetivo dele"}.
+Regras: português correto (concordância verbal e nominal); tom consultivo, sem exagero e sem promessa de resultado; NÃO invente números, datas, distâncias, nomes ou fatos que não estejam no título/resumo; se o conteúdo fala de um bairro vizinho ou maior, trate como "a região" sem dizer distância; "regiao" = localização, transporte, obras, serviços, comércio, qualidade de vida; "mercado" = preços, valorização, aluguel, demanda, juros, lançamentos.`;
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+      method: "POST",
+      headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: String(cfg?.modelo || "llama-3.3-70b-versatile"), temperature: 0.3, max_tokens: 300, response_format: { type: "json_object" }, messages: [{ role: "system", content: "Você é um corretor de imóveis sênior em São Paulo montando um material para o cliente. Responda só com JSON." }, { role: "user", content: pedido }] }),
+    });
+    if (!r.ok) return base;
+    const j: any = JSON.parse((await r.json())?.choices?.[0]?.message?.content || "{}");
+    const contexto = limpaTexto(String(j?.contexto || "")).slice(0, 300);
+    return { secao: j?.secao === "mercado" ? "mercado" : j?.secao === "regiao" ? "regiao" : base.secao, contexto: contexto || base.contexto, ia: !!contexto };
+  } catch {
+    return base;
+  }
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const responder = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
@@ -510,7 +558,14 @@ Deno.serve(async (req) => {
       return responder({ ok: true, dataUrl: `data:${tipo};base64,${btoa(bin)}` });
     }
     // algo a mais para o material (notícia, manchete, texto)
-    if (corpo?.extra) { const r: any = await extraMaterial(String(corpo.extra)); return responder(r.erro ? { ok: false, erro: r.erro } : { ok: true, extra: r }); }
+    if (corpo?.extra) {
+      const r: any = await extraMaterial(String(corpo.extra));
+      if (r.erro) return responder({ ok: false, erro: r.erro });
+      const cx = await contextoIA(req, r, corpo.imovel || {});
+      return responder({ ok: true, extra: { ...r, secao: cx.secao, contexto: cx.contexto } });
+    }
+    // só o contexto (imagem enviada, ou "refazer contexto")
+    if (corpo?.contexto) return responder({ ok: true, ...(await contextoIA(req, corpo.contexto.extra || {}, corpo.contexto.imovel || {})) });
     // comparativo de mercado para a apresentação
     if (corpo?.comparaveis) return responder({ ok: true, ...(await comparaveis(corpo.comparaveis)) });
     let u: URL;

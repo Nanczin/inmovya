@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, lerExtra, lerImagemExtra, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, lerExtra, lerImagemExtra, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -84,10 +84,10 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     if (!t) return;
     setLendoExtra(true);
     try {
-      const x = await lerExtra(t);
+      const x = await lerExtra(t, imovelDoContexto(a, o));
       setO((v) => (v ? { ...v, extras: [...(v.extras || []), x] } : v));
       setTextoExtra("");
-      toast.success(x.tipo === "noticia" ? `Notícia adicionada: ${x.titulo.slice(0, 60)}` : "Texto adicionado ao material.");
+      toast.success(`${x.tipo === "noticia" ? "Notícia adicionada" : "Texto adicionado"} na página ${x.secao === "mercado" ? '"Mercado"' : '"A região"'}, com o "por que isso importa".`);
     } catch (e: any) {
       toast.error(e?.message || "Não consegui adicionar.");
     } finally {
@@ -105,6 +105,18 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     }
   };
   const mudarExtra = (i: number, p: Partial<Extra>) => setO((v) => (v ? { ...v, extras: (v.extras || []).map((x, k) => (k === i ? { ...x, ...p } : x)) } : v));
+  const [refazendo, setRefazendo] = useState<number | null>(null);
+  const refazerContexto = async (i: number) => {
+    const x = o?.extras?.[i];
+    if (!x) return;
+    setRefazendo(i);
+    try {
+      const r = await contextoExtra(x, imovelDoContexto(a, o));
+      mudarExtra(i, r);
+    } finally {
+      setRefazendo(null);
+    }
+  };
   const tirarExtra = (i: number) => setO((v) => (v ? { ...v, extras: (v.extras || []).filter((_, k) => k !== i) } : v));
 
   const carregarSalvas = async () => {
@@ -433,7 +445,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
 
             <div className="rounded-xl border p-4 space-y-3">
               <h2 className="font-semibold flex items-center gap-1.5"><Newspaper className="w-4 h-4" /> Adicionar ao material</h2>
-              <p className="text-xs text-muted-foreground">Cole o link de uma notícia sobre a região (metrô novo, obra, valorização…), uma manchete ou qualquer texto. O Inmovya lê e monta a página "Destaques" do material. Também dá para mandar uma imagem (print de jornal, mapa…).</p>
+              <p className="text-xs text-muted-foreground">Cole o link de uma notícia sobre a região (metrô novo, obra, valorização…), uma manchete ou qualquer texto. O Inmovya lê, explica ao cliente por que aquilo importa para este imóvel e coloca no lugar certo: assuntos da região vão logo depois da localização; assuntos de mercado vão junto do investimento. Também dá para mandar uma imagem (print de jornal, mapa…).</p>
               <Textarea value={textoExtra} onChange={(e) => setTextoExtra(e.target.value)} rows={2} placeholder="Ex.: https://g1.globo.com/… ou “Linha 17-Ouro do metrô começa a operar em 2027”" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) adicionarExtra(); }} />
               <div className="flex gap-2">
                 <Button size="sm" onClick={adicionarExtra} disabled={lendoExtra || !textoExtra.trim()}>
@@ -451,6 +463,24 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                     <div className="text-[10px] uppercase tracking-wide text-muted-foreground">{x.tipo === "noticia" ? `${x.fonte || "Notícia"}${x.data ? ` · ${x.data}` : ""}` : x.tipo === "imagem" ? "Imagem" : "Texto"}</div>
                     <Input value={x.titulo} onChange={(e) => mudarExtra(i, { titulo: e.target.value })} placeholder={x.tipo === "imagem" ? "Legenda (opcional)" : "Título"} className="h-8 text-sm" />
                     {x.tipo !== "imagem" ? <Textarea value={x.resumo} onChange={(e) => mudarExtra(i, { resumo: e.target.value })} rows={2} placeholder="Resumo (opcional)" className="text-xs" /> : null}
+                    {(() => {
+                      const p = contextoPadraoExtra(x, o.objetivo);
+                      const secaoAtual = x.secao || p.secao;
+                      return (
+                        <>
+                          <div className="flex items-center gap-1.5 text-[11px]">
+                            <span className="text-muted-foreground">Entra em:</span>
+                            {(["regiao", "mercado"] as const).map((sx) => (
+                              <button key={sx} type="button" onClick={() => mudarExtra(i, { secao: sx })} className={`rounded-full border px-2 py-0.5 ${secaoAtual === sx ? "bg-[#013459] text-white border-[#013459]" : "hover:bg-muted"}`}>{sx === "regiao" ? "A região" : "Mercado"}</button>
+                            ))}
+                            <button type="button" className="ml-auto inline-flex items-center gap-1 text-muted-foreground hover:text-foreground disabled:opacity-50" disabled={refazendo === i} onClick={() => refazerContexto(i)} title="Escrever de novo o 'por que isso importa'">
+                              {refazendo === i ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} Refazer texto
+                            </button>
+                          </div>
+                          <Textarea value={x.contexto ?? p.contexto} onChange={(e) => mudarExtra(i, { contexto: e.target.value })} rows={2} placeholder="Por que isso importa para o cliente (aparece no material)" className="text-xs" />
+                        </>
+                      );
+                    })()}
                   </div>
                   <button type="button" title="Tirar" className="self-start text-muted-foreground hover:text-destructive" onClick={() => tirarExtra(i)}><Trash2 className="w-4 h-4" /></button>
                 </div>
@@ -699,6 +729,8 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
   const [html, setHtml] = useState("");
   const [preparando, setPreparando] = useState(false);
   const [grande, setGrande] = useState(false);
+  const [aberta, setAberta] = useState(false); // a prévia só aparece (e só é montada) quando o corretor pede
+  const mostrar = aberta || grande;
   const caixa = useRef<HTMLDivElement>(null);
   const [largura, setLargura] = useState(600);
   const capa = o.fotosEscolhidas[0] || a.fotos[0]?.url || "";
@@ -724,6 +756,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
 
   // monta a prévia com um pequeno atraso para não pesar enquanto digita
   useEffect(() => {
+    if (!mostrar) return;
     const t = setTimeout(() => {
       try {
         setHtml(htmlApresentacao(a, { ...o, corretorFoto: fotoManual() || ultimaFotoWhatsApp() || o.corretorFoto || null }, cache.current, { previa: true }));
@@ -732,7 +765,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
       }
     }, 450);
     return () => clearTimeout(t);
-  }, [a, o, versao, cache]);
+  }, [a, o, versao, cache, mostrar]);
 
   useEffect(() => {
     const el = caixa.current;
@@ -741,7 +774,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
     ro.observe(el);
     setLargura(el.clientWidth);
     return () => ro.disconnect();
-  }, [grande]);
+  }, [grande, mostrar]);
 
   const LARG_PAG = 860; // 210 mm + margens, em px
   const escala = Math.min(grande ? 1 : 0.56, largura / LARG_PAG);
@@ -760,9 +793,16 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
             </span>
           )}
         </h2>
-        <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setGrande((g) => !g)}>
-          {grande ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {grande ? "Fechar tela cheia" : "Tela cheia"}
-        </Button>
+        <div className="flex gap-2">
+          {!grande && (
+            <Button size="sm" variant={aberta ? "outline" : "default"} className="gap-1.5" onClick={() => setAberta((v) => !v)}>
+              <Eye className="w-3.5 h-3.5" /> {aberta ? "Fechar prévia" : "Abrir prévia"}
+            </Button>
+          )}
+          <Button size="sm" variant="outline" className="gap-1.5" onClick={() => setGrande((g) => !g)}>
+            {grande ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {grande ? "Fechar tela cheia" : "Tela cheia"}
+          </Button>
+        </div>
       </div>
 
       <div className="flex gap-3 overflow-x-auto pb-1">
@@ -800,6 +840,7 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
         })}
       </div>
 
+      {mostrar ? (<>
       <div ref={caixa} className={`rounded-lg bg-slate-200 dark:bg-slate-800 overflow-y-auto overflow-x-hidden ${grande ? "flex-1" : ""}`} style={grande ? undefined : { height: alturaVisivel }}>
         {html ? (
           <iframe
@@ -815,6 +856,11 @@ function Previa({ a, o, cache, onTema }: { a: Anuncio; o: Opcoes; cache: React.M
         )}
       </div>
       <p className="text-xs text-muted-foreground">A prévia muda na hora conforme você troca tema, fotos, textos ou valores. O PDF sai igual a ela.</p>
+      </>) : (
+        <button type="button" onClick={() => setAberta(true)} className="w-full rounded-lg border border-dashed py-6 text-sm text-muted-foreground hover:bg-muted flex items-center justify-center gap-2">
+          <Eye className="w-4 h-4" /> Clique para abrir a prévia da apresentação
+        </button>
+      )}
     </div>
   );
 }

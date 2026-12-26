@@ -75,13 +75,35 @@ export type Opcoes = {
 };
 
 // valorizacao e reajuste: % a.a.; vacancia: meses vazios por ano; aluguelPct: aluguel bruto em % do preço ao mês
-export type Extra = { tipo: "noticia" | "texto" | "imagem"; titulo: string; resumo: string; fonte: string; data: string; imagem: string | null; link: string };
-/** Lê um link de notícia (ou texto/manchete colado) e devolve o bloco pronto para o material. */
-export async function lerExtra(texto: string): Promise<Extra> {
-  const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { extra: texto } });
+export type Extra = { tipo: "noticia" | "texto" | "imagem"; titulo: string; resumo: string; fonte: string; data: string; imagem: string | null; link: string; secao?: "regiao" | "mercado"; contexto?: string };
+type ImovelCtx = { tipo?: string; bairro?: string; cidade?: string; objetivo?: string };
+export const imovelDoContexto = (a: Anuncio | null | undefined, o: Opcoes | null | undefined): ImovelCtx => ({ tipo: a?.tipo || "", bairro: a?.bairro || "", cidade: a?.cidade || "", objetivo: o?.objetivo || "investimento" });
+/** Lê um link de notícia (ou texto/manchete colado) e devolve o bloco pronto para o material, já com o "por que isso importa". */
+export async function lerExtra(texto: string, imovel?: ImovelCtx): Promise<Extra> {
+  const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { extra: texto, imovel } });
   if (error) throw new Error("O servidor não respondeu. Tente de novo.");
   if (!data?.ok) throw new Error(data?.erro || "Não consegui ler isso.");
   return data.extra as Extra;
+}
+/** Refaz (com a IA, se houver chave) o texto "por que isso importa" e a seção do material. */
+export async function contextoExtra(x: Extra, imovel: ImovelCtx): Promise<{ secao: "regiao" | "mercado"; contexto: string }> {
+  const { data } = await supabase.functions.invoke("ler-anuncio", { body: { contexto: { extra: { titulo: x.titulo, resumo: x.resumo, fonte: x.fonte }, imovel } } });
+  if (!data?.ok) return { secao: x.secao || "regiao", contexto: x.contexto || "" };
+  return { secao: data.secao === "mercado" ? "mercado" : "regiao", contexto: String(data.contexto || "") };
+}
+/** Para extras antigos (sem contexto salvo): seção e texto padrão, pelo assunto. */
+export function contextoPadraoExtra(x: Extra, objetivo: Opcoes["objetivo"]): { secao: "regiao" | "mercado"; contexto: string } {
+  const t = `${x.titulo} ${x.resumo}`;
+  const trilho = /metr[ôo]|linha \d|esta[çc][ãa]o|monotrilho|trem/i.test(t);
+  const mercado = !trilho && /pre[çc]o|valoriz|m²|metro quadrado|aluguel|loca[çc][ãa]o|rentab|investi|juros|selic|financiamento|lan[çc]amento|vendas|demanda|procura|fipezap|mercado imobili|incorporador|infla[çc][ãa]o|ipca/i.test(t);
+  const investe = objetivo !== "moradia";
+  if (x.tipo === "imagem" && !x.titulo) return { secao: "regiao", contexto: "" };
+  const contexto = trilho
+    ? investe ? "Transporte sobre trilhos perto do imóvel costuma aumentar a procura por aluguel e sustentar a valorização da região." : "Mais transporte por perto significa deslocamentos mais rápidos no dia a dia e valoriza a região onde você vai morar."
+    : mercado
+      ? investe ? "Ajuda a entender o momento do mercado e reforça a conta de rentabilidade e valorização apresentada neste material." : "Mostra o momento do mercado e ajuda a entender por que este é um bom momento para comprar."
+      : investe ? "Uma região bem servida e em transformação atrai inquilinos e tende a valorizar o imóvel ao longo do tempo." : "Mostra como é o dia a dia por perto: estrutura, serviços e qualidade de vida para quem vai morar ali.";
+  return { secao: mercado ? "mercado" : "regiao", contexto };
 }
 /** Imagem enviada pelo corretor (print de notícia, mapa…): reduz para caber no material. */
 export function lerImagemExtra(arq: File): Promise<string> {
@@ -985,28 +1007,50 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     false,
   );
 
-  // ---- destaques: o que o corretor acrescentou (notícias da região, manchetes, textos, imagens)
-  const extras = (o.extras || []).filter((x) => x.titulo || x.imagem);
+  // ---- destaques: o que o corretor acrescentou (notícias, manchetes, textos, imagens), cada um com o "por que isso importa"
+  // e no lugar certo do material: assuntos da região logo depois da localização; assuntos de mercado junto do investimento
+  const extras = (o.extras || []).filter((x) => x.titulo || x.imagem).map((x) => {
+    const p = contextoPadraoExtra(x, o.objetivo);
+    return { ...x, secao: x.secao || p.secao, contexto: x.contexto ?? p.contexto };
+  });
+  const porque = (x: Extra) => (x.contexto ? `<div class="ex-porque"><em>Por que isso importa</em><p>${esc(x.contexto)}</p></div>` : "");
   const cartaoExtra = (x: Extra) => x.tipo === "imagem"
-    ? `<div class="ex ex-img">${x.imagem ? `<div class="ex-foto-cheia" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}${x.titulo ? `<p class="ex-leg">${esc(x.titulo)}</p>` : ""}</div>`
+    ? `<div class="ex ex-img">${x.imagem ? `<div class="ex-foto-cheia" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}${x.titulo || x.contexto ? `<div class="ex-corpo">${x.titulo ? `<b class="ex-leg">${esc(x.titulo)}</b>` : ""}${porque(x)}</div>` : ""}</div>`
     : x.tipo === "texto"
-      ? `<div class="ex ex-txt"><div class="ex-aspas">“</div><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo)}</p>` : ""}</div>`
-      : `<div class="ex">${x.imagem ? `<div class="ex-foto" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}<div class="ex-corpo"><span class="ex-fonte">${esc(x.fonte || "Notícia")}${x.data ? ` · ${esc(x.data)}` : ""}</span><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo.length > 300 ? x.resumo.slice(0, 300) + "…" : x.resumo)}</p>` : ""}</div></div>`;
-  const gruposEx: Extra[][] = [];
-  for (const x of extras) {
-    const peso = x.tipo === "imagem" ? 2 : 1;
-    const ult = gruposEx[gruposEx.length - 1];
-    if (ult && ult.reduce((s2, y) => s2 + (y.tipo === "imagem" ? 2 : 1), 0) + peso <= 3) ult.push(x);
-    else gruposEx.push([x]);
-  }
-  const extrasHtml = gruposEx.map((g, gi) => pagina(
-    `${gi === 0 ? secao("Destaques", a.bairro ? `O que está acontecendo ${esc(noLugar(a.bairro))}` : "O que está acontecendo na região") : ""}<div class="exs">${g.map(cartaoExtra).join("")}</div>`,
-    "",
-    true,
-    true,
-  )).join("");
+      ? `<div class="ex ex-txt"><div class="ex-aspas">“</div><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo)}</p>` : ""}${porque(x)}</div>`
+      : `<div class="ex${x.imagem ? " com-foto" : " ex-txt"}">${x.imagem ? `<div class="ex-foto" style="background-image:${urlCss(src(x.imagem))}"></div>` : ""}<div class="ex-corpo"><span class="ex-fonte">${esc(x.fonte || "Notícia")}${x.data ? ` · ${esc(x.data)}` : ""}</span><b>${esc(x.titulo)}</b>${x.resumo ? `<p>${esc(x.resumo.length > 260 ? x.resumo.slice(0, 260) + "…" : x.resumo)}</p>` : ""}${porque(x)}</div></div>`;
+  const pesoEx = (x: Extra) => (x.tipo === "imagem" ? 2 : x.imagem ? 1.5 : 1);
+  const paginasExtras = (lista: Extra[], kicker: string, tituloSec: string, intro: string) => {
+    const grupos: Extra[][] = [];
+    for (const x of lista) {
+      const ult = grupos[grupos.length - 1];
+      if (ult && ult.reduce((t, y) => t + pesoEx(y), 0) + pesoEx(x) <= 3) ult.push(x);
+      else grupos.push([x]);
+    }
+    return grupos.map((g, gi) => {
+      // página só com textos: os cartões ficam do tamanho do texto e uma foto do imóvel completa o espaço
+      const soTexto = !g.some((x) => x.imagem);
+      return pagina(
+        `${gi === 0 ? `${secao(kicker, tituloSec)}<p class="pf-intro">${intro}</p>` : ""}<div class="exs${soTexto ? " so-texto" : ""}">${g.map(cartaoExtra).join("")}</div>`,
+        "",
+        true,
+        soTexto,
+      );
+    }).join("");
+  };
+  const exReg = extras.filter((x) => x.secao !== "mercado");
+  const exMerc = extras.filter((x) => x.secao === "mercado");
+  const umOuVarios = (n: number) => (n === 1 ? "este destaque" : "estes destaques");
+  const extrasRegiaoHtml = exReg.length
+    ? paginasExtras(exReg, "A região", a.bairro ? `O que acontece ${esc(noLugar(a.bairro))} e arredores` : "O que acontece na região",
+      `Separei ${umOuVarios(exReg.length)} sobre o entorno do imóvel. Em cada um, explico o que ele significa para ${o.objetivo === "moradia" ? "a sua rotina" : "o seu investimento"}.`)
+    : "";
+  const extrasMercadoHtml = exMerc.length
+    ? paginasExtras(exMerc, "Mercado", "O que o mercado está mostrando",
+      `${exMerc.length === 1 ? "Este destaque ajuda" : "Estes destaques ajudam"} a entender o momento do mercado e ${exMerc.length === 1 ? "reforça" : "reforçam"} as contas deste material.`)
+    : "";
 
-  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + aluguelHtml + extrasHtml + finHtml : extrasHtml + finHtml + compHtml + aluguelHtml + invHtml + perfisHtml;
+  const miolo = o.objetivo === "investimento" ? invHtml + perfisHtml + compHtml + aluguelHtml + extrasMercadoHtml + finHtml : finHtml + compHtml + aluguelHtml + extrasMercadoHtml + invHtml + perfisHtml;
 
   return `<!DOCTYPE html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(titulo)}${o.cliente ? ` – ${esc(o.cliente)}` : ""}</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -1114,19 +1158,24 @@ blockquote{margin:0 0 7mm;padding:5mm 6mm;border-left:4px solid ${AMBAR};backgro
 .numeros small{font-size:10px;color:#94a3b8}
 .n-grande{background:linear-gradient(140deg,${AZUL},${rgba(T.p, 0.82)})!important;box-shadow:0 10px 24px ${rgba(T.p, 0.28)}!important;border-color:${AZUL}!important}.n-grande span,.n-grande small{color:rgba(255,255,255,.7)!important}.n-grande b{color:#fff!important;font-size:21px!important}
 .nota.fontes{font-size:9px;line-height:1.35;margin-top:2.5mm}
-.exs{display:flex;flex-direction:column;gap:5mm;margin-top:5mm;min-height:0}
-.exs:has(.ex-img){flex:1 1 0!important}
-.ex{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04);display:flex;flex:0 0 auto;min-height:58mm}
-.ex-foto{width:42%;flex:none;background:#eef2f6 center/cover no-repeat}
-.ex-corpo{padding:5mm;display:flex;flex-direction:column;gap:2mm;justify-content:center}
+.exs{display:flex;flex-direction:column;gap:5mm;margin-top:4mm;flex:1 1 0!important;min-height:0}
+.ex{background:#fff;border:1px solid #e8edf3;border-radius:4mm;overflow:hidden;box-shadow:0 1px 2px rgba(15,23,42,.04);display:flex;flex-direction:column;flex:1 1 0;min-height:0}
+.ex.com-foto{flex-grow:1.6}
+.exs.so-texto{flex:none!important}.exs.so-texto>.ex{flex:none}
+.ex-foto{flex:1 1 0;min-height:38mm;background:#eef2f6 center/cover no-repeat}
+.ex-corpo{flex:none;padding:5mm 6mm;display:flex;flex-direction:column;gap:2mm}
 .ex-fonte{font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${AMBAR}}
 .ex-corpo b{font-family:Georgia,serif;font-size:19px;line-height:1.2;color:${AZUL}}.ex-corpo p{font-size:12px;line-height:1.5;color:#475569;margin:0}
-.ex-txt{flex-direction:column;justify-content:center;min-height:0;padding:7mm 8mm;background:${rgba(T.d, 0.07)};border-color:${rgba(T.d, 0.25)}}
+.ex-porque{margin-top:2mm;border-left:3px solid ${AMBAR};background:${rgba(T.d, 0.08)};border-radius:0 3mm 3mm 0;padding:2.5mm 3.5mm}
+.ex-porque em{display:block;font-style:normal;font-size:9.5px;font-weight:700;letter-spacing:.08em;text-transform:uppercase;color:${AZUL};margin-bottom:.8mm}
+.ex-porque p{font-size:12px!important;line-height:1.5;color:#334155!important;margin:0}
+.ex-txt{justify-content:center;padding:7mm 8mm;background:${rgba(T.d, 0.07)};border-color:${rgba(T.d, 0.25)}}
+.ex-txt .ex-corpo{padding:0}
 .ex-aspas{font-family:Georgia,serif;font-size:54px;line-height:.6;color:${AMBAR};height:8mm}
-.ex-txt b{font-family:Georgia,serif;font-size:20px;line-height:1.25;color:${AZUL}}.ex-txt p{font-size:12.5px;line-height:1.55;color:#475569;margin:2mm 0 0}
-.ex-img{flex-direction:column;flex:1 1 0;min-height:90mm}
-.ex-foto-cheia{flex:1 1 0;min-height:0;background:#fff center/contain no-repeat}
-.ex-leg{font-size:11.5px;color:#475569;padding:2.5mm 4mm;margin:0;border-top:1px solid #eef2f6}
+.ex-txt>b{font-family:Georgia,serif;font-size:20px;line-height:1.25;color:${AZUL}}.ex-txt>p{font-size:12.5px;line-height:1.55;color:#475569;margin:2mm 0 0}
+.ex-img{flex-grow:2}
+.ex-foto-cheia{flex:1 1 0;min-height:50mm;background:#fff center/contain no-repeat}
+.ex-leg{font-family:inherit!important;font-size:13px!important;color:#0f172a!important}
 .pf-aluguel{display:flex;flex-direction:column;background:${rgba(T.d, 0.08)};border-radius:3mm;padding:2.5mm 3mm;margin:2mm 0}
 .pf-aluguel span{font-size:9.5px;text-transform:uppercase;letter-spacing:.08em;color:#64748b}.pf-aluguel b{font-size:16px;color:${AZUL}}.pf-aluguel small{font-size:9.5px;color:#64748b}
 .cmps{display:grid;grid-template-columns:repeat(6,1fr);grid-auto-rows:1fr;gap:3.5mm;margin-top:6mm;flex:1 1 0!important;min-height:0}
@@ -1217,7 +1266,7 @@ a.cta{text-decoration:none;cursor:pointer}a.cta svg{flex:none}
 .contato strong{display:block;font-size:26px;color:${AMBAR};margin-top:1mm}
 .fim .rodape{color:rgba(255,255,255,.55);border-top-color:rgba(255,255,255,.15)}
 </style></head><body>
-${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${tabelaHtml}${plantasImgHtml}${regiaoHtml}${miolo}${fimHtml}
+${capaHtml}${cartaHtml}${paginasGaleria.join("")}${imovelHtml}${tabelaHtml}${plantasImgHtml}${regiaoHtml}${extrasRegiaoHtml}${miolo}${fimHtml}
 ${extra.previa ? `<style>body{background:#e2e8f0}.pagina{margin:0 auto 8mm}</style></body></html>` : `<script>
 (function(){
   var urls=[].slice.call(document.querySelectorAll('[style*="background-image"]')).map(function(e){var m=/url\\(["']?([^"')]+)["']?\\)/.exec(e.style.backgroundImage);return m&&m[1]}).filter(Boolean);
