@@ -217,6 +217,9 @@ async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
   a.iptu = num(b.min_urban_land_tax_value);
   a.aluguel = num(b.min_rental_price);
   a.descricao = semRua(limpaTexto(String(b.description || "")), b.address?.street ? String(b.address.street) : undefined).slice(0, 3000);
+  // tipologias (plantas à venda), do menor ao maior
+  const tipos = [...new Map(tip.filter((x) => Number(x.private_area) > 0).map((x) => [`${Math.round(Number(x.private_area))}-${x.bedrooms}`, x])).values()].sort((x: any, y: any) => Number(x.private_area) - Number(y.private_area));
+  if (tipos.length) a.descricao = `Plantas: ${tipos.slice(0, 8).map((x: any) => `${String(Math.round(Number(x.private_area) * 100) / 100).replace(".", ",")} m² (${/studio/i.test(String(x.type)) ? "studio" : `${x.bedrooms} dorm.${Number(x.suites) ? `, ${x.suites} suíte` : ""}${Number(x.parking) ? `, ${x.parking} vaga` : ""}`})`).join(" · ")}.${a.descricao ? `\n\n${a.descricao}` : ""}`;
   // fotos: a lista pública de imagens do empreendimento (a mesma que o site mostra)
   const fotos = new Map<string, string>();
   try {
@@ -224,8 +227,14 @@ async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
     const ji: any = ri.ok ? await ri.json().catch(() => null) : null;
     for (const x of (ji?.images || []) as any[]) if (x?.["1024x1024"]) fotos.set(String(x["1024x1024"]), String(x.description || "").replace(/^\d{2,3}\s+/, ""));
   } catch { /* segue só com a foto principal */ }
+  // plantas (implantação, pavimento tipo, plantas das unidades) também entram, no fim
+  try {
+    const rp = await fetch(`https://www.orulo.com.br/api/portal/buildings/${id}/floor_plans?dimensions[]=1024x1024`, { headers: { "User-Agent": UA, Accept: "application/json", Referer: `https://www.orulo.com.br/empreendimentos/${id}` } });
+    const jp: any = rp.ok ? await rp.json().catch(() => null) : null;
+    for (const x of (jp?.floor_plans || []) as any[]) if (x?.["1024x1024"]) fotos.set(String(x["1024x1024"]), `Planta: ${String(x.description || "").replace(/^\d{2,3}\s+/, "") || "unidade"}`);
+  } catch { /* sem plantas */ }
   if (!fotos.size && b.default_image?.["1024x1024"]) fotos.set(String(b.default_image["1024x1024"]), String(b.default_image.description || ""));
-  a.fotos = [...fotos].slice(0, 40).map(([url, legenda]) => ({ url, legenda }));
+  a.fotos = [...fotos].slice(0, 50).map(([url, legenda]) => ({ url, legenda }));
   const feats = [...(b.features || []), ...((b.building_features || []) as any[]).map((x) => x?.name), ...((b.unit_features || []) as any[]).map((x) => (typeof x === "string" ? x : x?.name))].map((x) => String(x || "")).filter(Boolean);
   const unicos = [...new Set(feats)];
   a.lazer = unicos.filter((x) => /piscina|academia|fitness|sal[aã]o|churrasq|playground|brinquedo|quadra|sauna|spa|coworking|rooftop|gourmet|pet|bicic|jogos|cinema|lavander|jardim|solarium/i.test(x)).slice(0, 14);
