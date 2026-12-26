@@ -358,6 +358,14 @@ export async function prepararFotos(urls: string[], aoProgresso?: (feitas: numbe
       let pronta: FotoPronta | null = null;
       const comCors = (await carregarImg(grande, true)) || (grande !== u ? await carregarImg(u, true) : null);
       if (comCors) pronta = recortar(comCors);
+      if (!pronta && !u.startsWith("data:")) {
+        // portal sem CORS (ex.: fotos da Órulo): busca a foto pelo servidor do Inmovya
+        try {
+          const { data } = await supabase.functions.invoke("ler-anuncio", { body: { proxy: grande } });
+          const viaProxy = data?.dataUrl ? await carregarImg(data.dataUrl, false) : null;
+          if (viaProxy) pronta = recortar(viaProxy);
+        } catch { /* segue */ }
+      }
       if (!pronta) {
         const semCors = (await carregarImg(grande, false)) || (await carregarImg(u, false));
         if (semCors) pronta = { src: semCors.src, w: semCors.naturalWidth, h: semCors.naturalHeight, orient: orientDe(semCors.naturalWidth, semCors.naturalHeight) };

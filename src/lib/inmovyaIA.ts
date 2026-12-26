@@ -12,9 +12,21 @@ import { conversaParaIA } from "@/lib/midiaIA";
 const db = supabase as any;
 const dbIA = supabaseComOrigem("ia") as any;
 
-export type IAConfig = { groq_key: string | null; modelo: string; ligada: boolean; intervalo_min: number; ultima_rodada: string | null; ultima_rodada_resumo: any };
+export type IAConfig = { orulo_client_id?: string | null; orulo_client_secret?: string | null; groq_key: string | null; modelo: string; ligada: boolean; intervalo_min: number; ultima_rodada: string | null; ultima_rodada_resumo: any };
 export type Perfil = { objetivo?: string; dorms?: number | null; vagas?: number | null; regioes?: string[]; ticket_max?: number | null; entrada?: number | null; planta_ou_pronto?: string; prazo?: string };
-export type Imovel = { fonte: string; id: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; condominio_iptu: number | null; aluguel: number | null; rentabilidade: number | null; foto: string | null; link: string; vizinho?: boolean; porque?: string; ideal?: boolean; porque_ia?: string };
+export type Imovel = { fonte: string; id: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; condominio_iptu: number | null; aluguel: number | null; rentabilidade: number | null; foto: string | null; link: string; vizinho?: boolean; porque?: string; ideal?: boolean; porque_ia?: string; empreendimento?: boolean; etapa?: string };
+
+// onde buscar imóveis: QuintoAndar (prontos/usados) e/ou Órulo (lançamentos e empreendimentos)
+export type FonteBusca = "quintoandar" | "orulo";
+const CHAVE_FONTES = "inmovya.busca.fontes";
+export function getFontes(): FonteBusca[] {
+  try { const v = JSON.parse(localStorage.getItem(CHAVE_FONTES) || "null"); if (Array.isArray(v) && v.length) return v; } catch { /* ok */ }
+  return ["quintoandar", "orulo"];
+}
+export function setFontes(f: FonteBusca[]) {
+  try { localStorage.setItem(CHAVE_FONTES, JSON.stringify(f.length ? f : ["quintoandar"])); } catch { /* ok */ }
+  window.dispatchEvent(new CustomEvent("inmovya:fontes"));
+}
 export type LeadIA = {
   lead_id: string;
   telefone: string | null;
@@ -61,7 +73,7 @@ export const testarChave = (chave?: string) => chamar("testar", chave ? { chave 
 export type ResultadoBusca = { imoveis: Imovel[]; avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; perfil?: Perfil; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } };
 /** Busca no QuintoAndar pelo perfil; `pedido` (texto livre) refina: "studio até 450 mil perto do metrô". */
 export async function buscarImoveisDetalhado(perfil: Perfil, pedido = "", anteriores: Imovel[] = []): Promise<ResultadoBusca> {
-  const r = await chamar("buscar", { perfil, pedido, anteriores: anteriores.slice(0, 8).map((x) => ({ titulo: x.titulo, preco: x.preco, area: x.area, vagas: x.vagas })) });
+  const r = await chamar("buscar", { perfil, pedido, fontes: getFontes(), anteriores: anteriores.slice(0, 8).map((x) => ({ titulo: x.titulo, preco: x.preco, area: x.area, vagas: x.vagas })) });
   if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
   return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "", entendi_pedido: r.entendi_pedido || "" };
 }
@@ -85,7 +97,7 @@ export async function buscarIdealPelaConversa(leadId: string, telefone: string |
   if (!conversa?.length) throw new Error("Não achei a conversa desse lead. Ligue o OpenWA ou abra o WhatsApp Web neste computador.");
   const doLead = (conversa || []).filter((m: any) => m.quem === "lead");
   const lido = { mensagens: (conversa || []).length, audios: doLead.filter((m: any) => /^\[(áudio|vídeo)/i.test(m.texto) && String(m.texto).length > 12).length, fotos: doLead.filter((m: any) => /^\[foto/i.test(m.texto) && String(m.texto).length > 12).length, fonte };
-  const r = await chamar("buscar", { perfil, pedido, conversa, anteriores: anteriores.slice(0, 8).map((x) => ({ titulo: x.titulo, preco: x.preco, area: x.area, vagas: x.vagas })) });
+  const r = await chamar("buscar", { perfil, pedido, conversa, fontes: getFontes(), anteriores: anteriores.slice(0, 8).map((x) => ({ titulo: x.titulo, preco: x.preco, area: x.area, vagas: x.vagas })) });
   if (!r?.ok) throw new Error(r?.erro || "Não consegui buscar imóveis.");
   return { imoveis: r.imoveis || [], avisos: r.avisos || [], resumo: r.filtros?.resumo || "", entendi_pedido: r.entendi_pedido || "", entendi: r.entendi || "", evidencias: r.evidencias || [], falta_saber: r.falta_saber || [], perfil: r.perfil, lido };
 }

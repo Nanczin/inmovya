@@ -16,6 +16,8 @@ import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
 import { confirmar } from "@/lib/confirmar";
 import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
+import { FontesBusca } from "@/components/FontesBusca";
+import { getFontes } from "@/lib/inmovyaIA";
 import { brl0 } from "@/lib/fluxoObra";
 
 type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar" | "imoveis"; imoveis?: any[]; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
@@ -296,7 +298,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
         // o Copiloto precisa da hora de agora (rotina do dia): vai junto com a última pergunta
         const agoraSP = new Date().toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
         const comHora = historico.map((m: any, i: number) => (i === historico.length - 1 && m.role === "user" ? { ...m, content: `${m.content}\n\n(agora: ${agoraSP})` } : m));
-        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: comHora, conversas, conversas_tentadas: tentadas } });
+        const { data, error } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "conversar", mensagens: comHora, conversas, conversas_tentadas: tentadas, fontes: getFontes() } });
         if (error) throw new Error("O servidor da Inmovya IA não respondeu. Tente de novo.");
         r = data;
         // o Copiloto pediu para ler conversas: lê aqui no computador (OpenWA, ouvindo áudios e vendo fotos) e manda de volta
@@ -504,6 +506,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                 <div ref={fim} />
               </div>
               <div className={`border-t py-3 space-y-2 ${cheia ? "px-[max(0.75rem,calc((100%-56rem)/2))]" : "px-3"}`}>
+                <FontesBusca />
                 <div className="flex gap-2 items-end">
                   <Textarea
                     value={texto}

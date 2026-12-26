@@ -29,7 +29,7 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   if (a.mobiliado === true) extra.push("mobiliado");
   if (a.pertoMetro) extra.push("perto do metrô");
   linhas.push(`🚗 ${extra.join(" · ")}`);
-  if (a.preco) linhas.push(`💰 Valor: *${brl0(a.preco)}*`);
+  if (a.preco) linhas.push(`💰 Valor: ${/órulo/i.test(a.fonte || "") ? "a partir de " : ""}*${brl0(a.preco)}*`);
   const custos: string[] = [];
   if (a.condominio) custos.push(`condomínio ${brl0(a.condominio)}`);
   if (a.iptu) custos.push(`IPTU ${brl0(a.iptu)}`);

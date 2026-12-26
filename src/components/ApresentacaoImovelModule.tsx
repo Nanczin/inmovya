@@ -195,6 +195,26 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     carregarSalvas();
   };
 
+  // seleção para excluir várias de uma vez
+  const [marcadas, setMarcadas] = useState<Set<string>>(new Set());
+  const alternarMarca = (id: string) => setMarcadas((m) => { const n = new Set(m); n.has(id) ? n.delete(id) : n.add(id); return n; });
+  const todasMarcadas = salvas.length > 0 && salvas.every((x) => marcadas.has(x.id));
+  const apagarMarcadas = async () => {
+    const ids = salvas.filter((x) => marcadas.has(x.id)).map((x) => x.id);
+    if (!ids.length) return;
+    if (!(await confirmar(`Excluir ${ids.length === 1 ? "1 apresentação" : `${ids.length} apresentações`}? Elas somem de vez.`))) return;
+    setSalvas((l) => l.filter((x) => !ids.includes(x.id)));
+    setMarcadas(new Set());
+    const { error, count } = await db.from("apresentacoes_imovel").delete({ count: "exact" }).in("id", ids);
+    if (error || !count) {
+      toast.error("Não consegui excluir" + (error ? `: ${error.message}` : "."));
+      return carregarSalvas();
+    }
+    if (salvaId && ids.includes(salvaId)) { setSalvaId(null); setA(null); setO(null); setLink(""); }
+    toast.success(`${count === 1 ? "1 apresentação excluída" : `${count} apresentações excluídas`}.`);
+    carregarSalvas();
+  };
+
   const c = a && o ? calcular(a, o) : null;
 
   return (
@@ -426,10 +446,22 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
 
       {salvas.length > 0 && (
         <div className="rounded-xl border p-4">
-          <h2 className="font-semibold mb-2">Apresentações salvas</h2>
+          <div className="flex flex-wrap items-center gap-3 mb-2">
+            <h2 className="font-semibold">Apresentações salvas ({salvas.length})</h2>
+            <label className="ml-auto flex items-center gap-1.5 text-xs cursor-pointer select-none">
+              <input type="checkbox" className="h-4 w-4 accent-[#013459]" checked={todasMarcadas} onChange={() => setMarcadas(todasMarcadas ? new Set() : new Set(salvas.map((x) => x.id)))} />
+              Selecionar todas
+            </label>
+            {marcadas.size > 0 && (
+              <Button size="sm" variant="outline" className="h-7 gap-1 text-red-600 border-red-300 hover:bg-red-50 dark:hover:bg-red-950/30" onClick={apagarMarcadas}>
+                <Trash2 className="w-3.5 h-3.5" /> Excluir {marcadas.size === 1 ? "1 selecionada" : `${marcadas.size} selecionadas`}
+              </Button>
+            )}
+          </div>
           <ul className="divide-y">
             {salvas.map((s) => (
-              <li key={s.id} className="flex items-center gap-3 py-2 text-sm">
+              <li key={s.id} className={`flex items-center gap-3 py-2 text-sm ${marcadas.has(s.id) ? "bg-red-500/5" : ""}`}>
+                <input type="checkbox" aria-label="Selecionar apresentação" className="h-4 w-4 shrink-0 accent-[#013459]" checked={marcadas.has(s.id)} onChange={() => alternarMarca(s.id)} />
                 {s.dados?.fotos?.[0] && <img src={s.opcoes?.fotosEscolhidas?.[0] || s.dados.fotos[0].url} alt="" className="w-14 h-10 object-cover rounded" />}
                 <button type="button" className="flex-1 text-left hover:underline min-w-0" onClick={() => abrirSalva(s)}>
                   <span className="font-medium">{s.titulo || "Imóvel"}</span>

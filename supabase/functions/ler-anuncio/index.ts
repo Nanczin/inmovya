@@ -7,6 +7,7 @@ const CORS = {
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-inmovya-origem",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
+import { createClient } from "jsr:@supabase/supabase-js@2";
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36";
 
 type Anuncio = {
@@ -168,6 +169,62 @@ function generico(html: string, host: string, avisos: string[]): Anuncio {
   return a;
 }
 
+
+// Órulo: lê o empreendimento pela API, com as credenciais da imobiliária guardadas no Inmovya
+async function orulo(id: string, auth: string): Promise<{ dados?: Anuncio; erro?: string }> {
+  const sb = createClient(Deno.env.get("SUPABASE_URL")!, Deno.env.get("SUPABASE_ANON_KEY")!, { global: { headers: { Authorization: auth } } });
+  const { data: u } = await sb.auth.getUser();
+  if (!u?.user) return { erro: "Faça login no Inmovya." };
+  const { data: cfg } = await sb.from("ia_config").select("orulo_client_id, orulo_client_secret, orulo_token, orulo_token_em").maybeSingle();
+  if (!cfg?.orulo_client_id || !cfg?.orulo_client_secret) return { erro: "Para ler empreendimentos do Órulo, conecte a Órulo na tela Inmovya IA (Client ID e Secret)." };
+  const token = async (renovar: boolean) => {
+    if (!renovar && cfg.orulo_token && cfg.orulo_token_em && Date.now() - new Date(cfg.orulo_token_em).getTime() < 20 * 86400e3) return cfg.orulo_token as string;
+    const r = await fetch("https://www.orulo.com.br/oauth/token", { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: String(cfg.orulo_client_id).trim(), client_secret: String(cfg.orulo_client_secret).trim(), grant_type: "client_credentials" }) });
+    const j = await r.json().catch(() => null);
+    if (!r.ok || !j?.access_token) throw new Error(`A Órulo não aceitou as credenciais (${r.status}).`);
+    cfg.orulo_token = j.access_token;
+    await sb.from("ia_config").update({ orulo_token: j.access_token, orulo_token_em: new Date().toISOString() }).eq("user_id", u.user.id);
+    return j.access_token as string;
+  };
+  const get = async (caminho: string) => {
+    for (const renovar of [false, true]) {
+      const r = await fetch(`https://www.orulo.com.br${caminho}`, { headers: { Authorization: `Bearer ${await token(renovar)}`, Accept: "application/json" } });
+      if (r.status === 401 && !renovar) continue;
+      const j = await r.json().catch(() => null);
+      if (!r.ok) throw new Error(`Órulo respondeu ${r.status}: ${j?.error_message || "sem detalhe"}`);
+      return j;
+    }
+  };
+  const [b, im]: any[] = await Promise.all([get(`/api/v2/buildings/${id}`), get(`/api/v2/buildings/${id}/images?dimensions[]=1024x1024&dimensions[]=520x280`).catch(() => null)]);
+  const a = vazio("Órulo");
+  a.titulo = String(b?.name || "Empreendimento");
+  a.tipo = String((b?.types || [])[0] || (b?.min_bedrooms === 0 ? "Studio" : "Apartamento"));
+  a.bairro = String(b?.address?.area || "");
+  a.cidade = String(b?.address?.city || "");
+  a.uf = String(b?.address?.state || "");
+  a.area = num(b?.min_area);
+  a.quartos = num(b?.min_bedrooms);
+  a.suites = num(b?.min_suites);
+  a.banheiros = num(b?.min_bathrooms);
+  a.vagas = num(b?.min_parking);
+  a.preco = num(b?.min_price);
+  a.condominio = num(b?.min_condominium_value);
+  a.aluguel = num(b?.min_rental_price);
+  a.descricao = semRua(limpaTexto(String(b?.description || "")), b?.address?.street ? String(b.address.street) : undefined).slice(0, 3000);
+  a.fotos = ((im?.images || []) as any[]).map((x) => ({ url: String(x?.["1024x1024"] || x?.["520x280"] || x?.url || ""), legenda: String(x?.description || "") })).filter((x) => x.url);
+  if (!a.fotos.length && b?.default_image) a.fotos = [{ url: String(b.default_image["1024x1024"] || b.default_image["520x280"] || ""), legenda: String(b.default_image.description || "") }].filter((x) => x.url);
+  const feats = ((b?.features || []) as any[]).map((x) => String(typeof x === "string" ? x : x?.name || x?.description || "")).filter(Boolean);
+  a.lazer = feats.filter((x) => /piscina|academia|fitness|sal[aã]o|churrasq|playground|brinquedo|quadra|sauna|spa|coworking|rooftop|gourmet|pet|bicic|jogos|cinema|lavander/i.test(x)).slice(0, 14);
+  a.comodidades = feats.filter((x) => !a.lazer.includes(x)).slice(0, 14);
+  a.pertoMetro = /metr[ôo]/i.test(`${a.descricao} ${feats.join(" ")}`);
+  const etapa = String(b?.stage || b?.status || "");
+  a.avisos = [
+    `Empreendimento ${etapa ? `(${etapa}) ` : ""}da Órulo: valores "a partir de", da unidade mais barata${b?.opening_date ? ` · entrega ${b.opening_date}` : ""}.`,
+    ...(Array.isArray(b?.disclaimer?.paragraphs) ? [b.disclaimer.paragraphs.join(" ")] : []),
+  ];
+  return { dados: a };
+}
+
 function hostProibido(host: string) {
   return /^(localhost|127\.|10\.|192\.168\.|169\.254\.|0\.|\[?::1\]?$)/i.test(host) || /^172\.(1[6-9]|2\d|3[01])\./.test(host) || host.endsWith(".internal") || host.endsWith(".local");
 }
@@ -176,7 +233,21 @@ Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   const responder = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...CORS, "Content-Type": "application/json" } });
   try {
-    const { url } = await req.json();
+    const corpo = await req.json();
+    const { url } = corpo;
+    // proxy de foto (para o PDF): só imagens de portais/CDNs conhecidos, devolvidas como data URL
+    if (corpo?.proxy) {
+      const pu = new URL(String(corpo.proxy));
+      if (!/^https:$/.test(pu.protocol) || !/(amazonaws\.com|cloudfront\.net|orulo\.com\.br|quintoandar\.com\.br|omobi|imgix\.net)$/i.test(pu.hostname)) return responder({ ok: false, erro: "host não permitido" }, 400);
+      const ri = await fetch(pu.toString(), { headers: { "User-Agent": UA } });
+      const tipo = ri.headers.get("content-type") || "";
+      if (!ri.ok || !/^image\//.test(tipo)) return responder({ ok: false, erro: `foto indisponível (${ri.status})` });
+      const buf = new Uint8Array(await ri.arrayBuffer());
+      if (buf.length > 8_000_000) return responder({ ok: false, erro: "foto grande demais" });
+      let bin = "";
+      for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+      return responder({ ok: true, dataUrl: `data:${tipo};base64,${btoa(bin)}` });
+    }
     let u: URL;
     try {
       u = new URL(String(url || "").trim());
@@ -184,6 +255,11 @@ Deno.serve(async (req) => {
       return responder({ ok: false, erro: "Link inválido. Copie o endereço completo do anúncio (começa com https://)." }, 400);
     }
     if (!/^https?:$/.test(u.protocol) || hostProibido(u.hostname)) return responder({ ok: false, erro: "Esse link não é de um anúncio." }, 400);
+    const mOr = /(^|\.)orulo\.com\.br$/.test(u.hostname) && u.pathname.match(/\/buildings\/(\d+)/);
+    if (mOr) {
+      const r = await orulo(mOr[1], req.headers.get("Authorization") || "");
+      return responder(r.dados ? { ok: true, dados: r.dados } : { ok: false, erro: r.erro });
+    }
     // QuintoAndar: o link do celular/compartilhar às vezes vem sem "/comprar" — tanto faz, a página traz os dados
     const r = await fetch(u.toString(), { headers: { "User-Agent": UA, Accept: "text/html,application/xhtml+xml", "Accept-Language": "pt-BR,pt;q=0.9" }, redirect: "follow" });
     if (!r.ok) return responder({ ok: false, erro: `O portal recusou a leitura (código ${r.status}). Tente de novo ou preencha à mão.` }, 200);

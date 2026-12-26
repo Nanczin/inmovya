@@ -383,6 +383,118 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
   return { imoveis: ranqueados, avisos, filtros: { ...f, resumo }, analisados: achados.size };
 }
 
+
+// ---------- Órulo: empreendimentos (lançamentos, em obra e prontos novos) com as credenciais da imobiliária ----------
+const ORULO = "https://www.orulo.com.br";
+async function tokenOrulo(sb: any, cfg: any, uid: string, renovar = false) {
+  if (!cfg?.orulo_client_id || !cfg?.orulo_client_secret) return null;
+  if (!renovar && cfg.orulo_token && cfg.orulo_token_em && Date.now() - new Date(cfg.orulo_token_em).getTime() < 20 * 86400e3) return String(cfg.orulo_token);
+  const r = await fetch(`${ORULO}/oauth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: String(cfg.orulo_client_id).trim(), client_secret: String(cfg.orulo_client_secret).trim(), grant_type: "client_credentials" }) });
+  const j = await r.json().catch(() => null);
+  if (!r.ok || !j?.access_token) throw new Error(`A Órulo não aceitou o Client ID/Secret (código ${r.status}${j?.error_description ? `: ${j.error_description}` : j?.error ? `: ${j.error}` : ""}).`);
+  cfg.orulo_token = j.access_token;
+  cfg.orulo_token_em = new Date().toISOString();
+  await sb.from("ia_config").update({ orulo_token: j.access_token, orulo_token_em: cfg.orulo_token_em }).eq("user_id", uid);
+  return String(j.access_token);
+}
+async function getOrulo(sb: any, cfg: any, uid: string, caminho: string, params?: URLSearchParams) {
+  for (const renovar of [false, true]) {
+    const t = await tokenOrulo(sb, cfg, uid, renovar);
+    if (!t) throw new Error("sem_credenciais");
+    const r = await fetch(`${ORULO}${caminho}${params ? `?${params}` : ""}`, { headers: { Authorization: `Bearer ${t}`, Accept: "application/json" } });
+    if (r.status === 401 && !renovar) continue;
+    const j = await r.json().catch(() => null);
+    if (!r.ok) throw new Error(`Órulo respondeu ${r.status}: ${j?.error_message || j?.error || "sem detalhe"}`);
+    return j;
+  }
+}
+const cacheBairrosOrulo = new Map<string, { lista: string[]; em: number }>();
+async function bairrosOrulo(sb: any, cfg: any, uid: string) {
+  const c = cacheBairrosOrulo.get(uid);
+  if (c && Date.now() - c.em < 6 * 3600e3) return c.lista;
+  const j: any = await getOrulo(sb, cfg, uid, "/api/v2/addresses/areas", new URLSearchParams({ state: "SP", city: "São Paulo" })).catch(() => null);
+  const lista: string[] = (j?.areas || j?.data || (Array.isArray(j) ? j : [])).map((x: any) => String(typeof x === "string" ? x : x?.name || x?.area || "")).filter(Boolean);
+  cacheBairrosOrulo.set(uid, { lista, em: Date.now() });
+  return lista;
+}
+async function buscarOrulo(sb: any, cfg: any, uid: string, perfil: any, extra: any = {}) {
+  const { f } = montarFiltros(perfil, extra);
+  const p = new URLSearchParams({ state: "SP", city: "São Paulo", results_per_page: "30" });
+  if (f.regioes.length) {
+    const nomes = await bairrosOrulo(sb, cfg, uid);
+    const pedidos = f.regioes.map(norm);
+    const viz = f.regioes.flatMap((r) => VIZINHOS[norm(r)] || []).map(norm);
+    const usar = nomes.filter((n) => pedidos.some((r) => norm(n).includes(r) || r.includes(norm(n))));
+    const comViz = usar.length < 2 ? nomes.filter((n) => viz.some((r) => norm(n).includes(r))) : [];
+    (usar.length ? [...usar, ...comViz] : f.regioes).slice(0, 12).forEach((n) => p.append("area[]", n));
+  }
+  if (f.tipo === "studio") { p.append("bedrooms[]", "0"); p.append("bedrooms[]", "1"); }
+  else if (f.dorms) p.append("bedrooms[]", String(f.dorms));
+  if (f.vagas) p.append("parking[]", `${f.vagas}+`);
+  if (f.ticket_max) p.append("max_price", String(Math.round(f.ticket_max * 1.03)));
+  if (f.ticket_min) p.append("min_price", String(Math.round(f.ticket_min * 0.85)));
+  const j: any = await getOrulo(sb, cfg, uid, "/api/v2/buildings", p);
+  const pedidos = f.regioes.map(norm);
+  const lista = (j?.buildings || []).filter((b: any) => Number(b.min_price) > 0).map((b: any) => {
+    const bairro = String(b.address?.area || "");
+    const preco = Number(b.min_price) || 0;
+    const aluguel = Number(b.min_rental_price) || null;
+    const etapa = String(b.stage || b.status || "");
+    const naRegiao = !pedidos.length || pedidos.some((r) => norm(bairro).includes(r) || r.includes(norm(bairro)));
+    const quartos = b.min_bedrooms ?? null;
+    return {
+      fonte: "Órulo",
+      id: `orulo-${b.id}`,
+      titulo: `${b.name}${bairro ? ` · ${bairro}` : ""}`,
+      bairro,
+      preco,
+      area: Number(b.min_area) || null,
+      quartos: quartos === null ? null : Number(quartos),
+      vagas: b.min_parking ?? null,
+      condominio_iptu: Number(b.min_condominium_value) || null,
+      aluguel,
+      rentabilidade: aluguel && preco ? aluguel / preco : null,
+      foto: b.default_image?.["520x280"] || b.default_image?.["1024x1024"] || b.default_image?.["200x140"] || null,
+      link: `${ORULO}/buildings/${b.id}`,
+      vizinho: !naRegiao,
+      porque: [etapa, b.developer?.name, b.min_area && b.max_area && b.min_area !== b.max_area ? `${Math.round(b.min_area)} a ${Math.round(b.max_area)} m²` : "", b.min_bedrooms != null && b.max_bedrooms != null && b.min_bedrooms !== b.max_bedrooms ? `${b.min_bedrooms} a ${b.max_bedrooms} dorms.` : "", "a partir de"].filter(Boolean).join(" · "),
+      empreendimento: true,
+      etapa,
+    };
+  });
+  const disclaimer = Array.isArray(j?.disclaimer?.paragraphs) ? j.disclaimer.paragraphs.join(" ") : "";
+  return { imoveis: lista, disclaimer };
+}
+
+/** Busca nas fontes escolhidas (QuintoAndar e/ou Órulo) e junta os resultados. */
+async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, extra: any, fontes?: string[]) {
+  const temOrulo = !!(cfg?.orulo_client_id && cfg?.orulo_client_secret);
+  const quer = (Array.isArray(fontes) && fontes.length ? fontes : ["quintoandar", ...(temOrulo ? ["orulo"] : [])]).map((x) => normal(String(x)));
+  const usaQA = quer.some((x) => /quinto/.test(x));
+  const usaOR = quer.some((x) => /orulo/.test(x));
+  const [qa, or] = await Promise.all([
+    usaQA ? buscarQuintoAndar(perfil, extra) : Promise.resolve(null),
+    usaOR && temOrulo ? buscarOrulo(sb, cfg, uid, perfil, extra).catch((e) => ({ erro: (e as Error).message })) : Promise.resolve(null),
+  ]);
+  const base: any = qa || { imoveis: [], avisos: [], filtros: { ...montarFiltros(perfil, extra).f, resumo: "" }, analisados: 0 };
+  const avisos = [...(base.avisos || [])];
+  if (usaOR && !temOrulo) avisos.push("Para buscar no Órulo, coloque o Client ID e o Secret da Órulo na tela Inmovya IA (Conectar Órulo).");
+  const lisOr: any[] = (or as any)?.imoveis || [];
+  if ((or as any)?.erro) avisos.push(`Órulo: ${(or as any).erro}`);
+  const f = base.filtros || {};
+  if (f.ordenar === "menor_preco") lisOr.sort((a, b) => a.preco - b.preco);
+  else if (f.ordenar === "maior_preco") lisOr.sort((a, b) => b.preco - a.preco);
+  else if (f.ordenar === "maior_area") lisOr.sort((a, b) => (b.area || 0) - (a.area || 0));
+  else lisOr.sort((a, b) => Number(a.vizinho) - Number(b.vizinho) || (f.ticket_max ? Math.abs(a.preco - f.ticket_max * 0.88) - Math.abs(b.preco - f.ticket_max * 0.88) : 0));
+  const lqa: any[] = base.imoveis || [];
+  // intercala as duas fontes (o melhor de cada uma primeiro)
+  const juntos: any[] = [];
+  for (let i = 0; i < Math.max(lqa.length, lisOr.length) && juntos.length < 12; i++) { if (lqa[i]) juntos.push(lqa[i]); if (lisOr[i] && juntos.length < 12) juntos.push(lisOr[i]); }
+  if (lisOr.length) avisos.push(`Órulo: empreendimentos com preço "a partir de" (unidade mais barata). ${(or as any)?.disclaimer || ""}`.trim());
+  const nomes = [usaQA ? "QuintoAndar" : "", usaOR && temOrulo ? "Órulo" : ""].filter(Boolean).join(" + ");
+  return { ...base, imoveis: juntos, avisos, filtros: { ...f, resumo: `${f.resumo || ""}${nomes ? ` · ${nomes}` : ""}`.replace(/^ · /, "") }, analisados: (base.analisados || 0) + lisOr.length };
+}
+
 // entende um pedido em texto livre ("algo mais barato", "studio até 450 mil com vaga em Pinheiros") e vira filtros
 async function filtrosDoPedido(chave: string, modelo: string, pedido: string, perfil: any, anteriores: any[] = []) {
   if (!pedido.trim() || !chave) return {};
@@ -461,7 +573,7 @@ const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
   { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
-  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis prontos à venda no QuintoAndar com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, nome: { type: "string", description: "nome do lead que vai receber (se n\u00e3o tiver o id)" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" } } } } },
+  { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar (prontos/usados) e no Órulo (lançamentos e empreendimentos) com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, nome: { type: "string", description: "nome do lead que vai receber (se n\u00e3o tiver o id)" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" }, fontes: { type: "array", items: { type: "string" }, description: "onde buscar: quintoandar (prontos/usados) e/ou orulo (lançamentos e empreendimentos). Vazio = o que o corretor marcou." } } } } },
   // ---- ações: o Copiloto também FAZ coisas no Inmovya (fica tudo no Histórico como "Copiloto") ----
   { type: "function", function: { name: "mudar_etapa", description: "Muda a etapa de um lead (20%, 50%, 70%, Fechado ou Perdido). A etiqueta do WhatsApp acompanha. Use quando o corretor pedir.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string", description: "se não tiver o id" }, etapa: { type: "string" }, motivo: { type: "string" } }, required: ["etapa"] } } },
   { type: "function", function: { name: "criar_tarefa", description: "Cria uma tarefa/lembrete na Agenda (com ou sem lead). quando = data e hora ISO no fuso de São Paulo (ex.: 2026-12-26T10:00:00-03:00).", parameters: { type: "object", properties: { titulo: { type: "string" }, quando: { type: "string" }, descricao: { type: "string" }, lead_id: { type: "string" }, nome: { type: "string" } }, required: ["titulo", "quando"] } } },
@@ -478,7 +590,7 @@ const FERRAMENTAS_BASE: any[] = [
 // a Groq confere o formato à risca e os modelos mandam null no que não usam: todo campo aceita null
 const FERRAMENTAS = FERRAMENTAS_BASE.map((t) => ({ ...t, function: { ...t.function, parameters: { ...t.function.parameters, properties: Object.fromEntries(Object.entries(t.function.parameters.properties || {}).map(([k, v]: any) => [k, { ...v, type: [v.type, "null"] }])) } } }));
 
-type Ctx = { uid: string; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[]; ultimaUser?: string; ultimaAssistente?: string };
+type Ctx = { uid: string; cfg?: any; fontes?: string[]; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[]; ultimaUser?: string; ultimaAssistente?: string };
 const PERMISSAO = /\b(sim|pode|podes|manda|mande|envia|envie|enviar|dispara|dispare|roda|rode|rodar|executa|execute|executar|autorizo|autorizado|confirmo|confirmado|ok|okay|vai|bora|fechou|beleza|claro|faz|fa[çc]a|liberado)\b/i;
 const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido"];
 // a intelig\u00eancia s\u00f3 olha os leads do funil: 20%, 50%, 70% (75% antigo) e quem est\u00e1 em esteira
@@ -609,7 +721,7 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
     case "buscar_imoveis": {
       let perfil: any = {};
       if (a?.lead_id) { const { data } = await sb.from("lead_ia").select("perfil").eq("lead_id", String(a.lead_id)).maybeSingle(); perfil = data?.perfil || {}; }
-      const r = await buscarQuintoAndar(perfil, a || {});
+      const r = await buscarImoveisFontes(sb, ctx?.cfg, ctx?.uid || "", perfil, a || {}, Array.isArray(a?.fontes) && a.fontes.length ? a.fontes : ctx?.fontes);
       let lead: any = null;
       if (a?.lead_id || a?.nome) { const q = await acharLead(sb, a); lead = q.lead || null; }
       if (r.imoveis.length) ctx?.ui.push({ tipo: "imoveis", lead_id: lead?.id || null, nome: lead?.nome || null, telefone: lead?.telefone || null, imoveis: r.imoveis });
@@ -756,7 +868,7 @@ VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, cri
 Para saber o que um lead falou ou pediu (inclusive em áudio ou foto), use ler_conversa — não adivinhe pela análise antiga.
 Ações que MANDAM MENSAGEM no WhatsApp (enviar mensagem a um lead, rodar esteiras) só com permissão do Estevão: 1) diga exatamente o que vai fazer (para quem, quantos leads, e o TEXTO exato da mensagem) e pergunte "Posso?"; 2) quando ele responder que sim/pode/manda, chame executar_com_permissao — e aí a ação acontece de verdade. Se ele já pediu de forma direta ("roda as esteiras", "pode rodar"), isso já é a permissão para rodar_esteiras. "Analisa os leads" e "confere as etiquetas" não mandam mensagem: execute direto com executar_com_permissao.
 Nunca use tabelas com | nas respostas: use listas curtas.
-Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem permissão, use preparar_mensagem (ele revisa e envia pelo botão); com permissão, executar_com_permissao. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa. Quando o corretor achar um im\u00f3vel para um lead, os cart\u00f5es dos im\u00f3veis j\u00e1 trazem o bot\u00e3o "Criar e enviar apresenta\u00e7\u00e3o" (gera o PDF e o texto com todas as especifica\u00e7\u00f5es e envia pelo WhatsApp depois que ele revisa): diga isso a ele; se ele citar o lead, passe lead_id ou nome em buscar_imoveis.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
+Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem permissão, use preparar_mensagem (ele revisa e envia pelo botão); com permissão, executar_com_permissao. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa. Quando o corretor achar um im\u00f3vel para um lead, os cart\u00f5es dos im\u00f3veis j\u00e1 trazem o bot\u00e3o "Criar e enviar apresenta\u00e7\u00e3o" (gera o PDF e o texto com todas as especifica\u00e7\u00f5es e envia pelo WhatsApp depois que ele revisa): diga isso a ele; se ele citar o lead, passe lead_id ou nome em buscar_imoveis. A busca de im\u00f3veis pode ser no QuintoAndar (prontos e usados) e no \u00d3rulo (lan\u00e7amentos, na planta e prontos novos): se ele pedir uma fonte s\u00f3 ("s\u00f3 no \u00f3rulo", "lan\u00e7amento", "na planta"), passe fontes; sen\u00e3o deixe vazio.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
   const usadas: string[] = [];
   let ultimoErro = "";
@@ -815,7 +927,7 @@ Deno.serve(async (req) => {
     const acao = String(corpo?.acao || "");
     registrarUso = async (modelo, uso, limites) => await sb.rpc("somar_uso_ia", { p_modelo: modelo, p_onde: acao === "conversar" ? "copiloto" : acao, p_entrada: uso.prompt_tokens || 0, p_saida: uso.completion_tokens || 0, p_limites: limites });
 
-    const { data: cfg } = await sb.from("ia_config").select("groq_key, modelo").maybeSingle();
+    const { data: cfg } = await sb.from("ia_config").select("groq_key, modelo, orulo_client_id, orulo_client_secret, orulo_token, orulo_token_em").maybeSingle();
     const chave = String(corpo?.chave || cfg?.groq_key || "").trim();
     const modelo = String(cfg?.modelo || "llama-3.3-70b-versatile");
 
@@ -831,12 +943,21 @@ Deno.serve(async (req) => {
           const v = (lido as any)?.[k];
           if (v !== null && v !== undefined && v !== "" && !(Array.isArray(v) && !v.length)) perfilNovo[k] = v;
         }
-        const r = await buscarQuintoAndar(perfilNovo, extra);
+        const r = await buscarImoveisFontes(sb, cfg, u.user.id, perfilNovo, extra, corpo.fontes);
         const imoveis = await escolherIdeais(chave, modelo, String(lido?.entendi || ""), r.filtros, r.imoveis).catch(() => r.imoveis);
         return responder({ ok: true, ...r, imoveis, entendi_pedido: doPedido?.entendi || "", entendi: lido?.entendi || "", evidencias: Array.isArray(lido?.evidencias) ? lido.evidencias.slice(0, 4) : [], falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
       }
       const extra: any = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil, corpo.anteriores).catch(() => ({})) : {};
-      return responder({ ok: true, ...(await buscarQuintoAndar(corpo.perfil || {}, extra)), entendi_pedido: extra?.entendi || "" });
+      return responder({ ok: true, ...(await buscarImoveisFontes(sb, cfg, u.user.id, corpo.perfil || {}, extra, corpo.fontes)), entendi_pedido: extra?.entendi || "" });
+    }
+    if (acao === "testar_orulo") {
+      try {
+        const j: any = await getOrulo(sb, { ...(cfg || {}), orulo_token: null }, u.user.id, "/api/v2/buildings", new URLSearchParams({ state: "SP", city: "São Paulo", results_per_page: "1" }));
+        return responder({ ok: true, total: j?.total || j?.buildings?.length || 0 });
+      } catch (e) {
+        const m = (e as Error).message;
+        return responder({ ok: false, erro: m === "sem_credenciais" ? "Coloque o Client ID e o Secret da Órulo." : m });
+      }
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 
@@ -860,7 +981,7 @@ Deno.serve(async (req) => {
       const ultimaUser = String([...hist].reverse().find((m: any) => m.role === "user")?.content || "").replace(/\(agora:[^)]*\)/, "");
       const idxU = hist.map((m: any) => m.role).lastIndexOf("user");
       const ultimaAssistente = String([...hist.slice(0, Math.max(0, idxU))].reverse().find((m: any) => m.role === "assistant")?.content || "");
-      const ctx: Ctx = { uid: u.user.id, feitas: [], ui: [], pedir: [], ultimaUser, ultimaAssistente, conversas: corpo.conversas && typeof corpo.conversas === "object" ? corpo.conversas : {}, tentadas: Array.isArray(corpo.conversas_tentadas) ? corpo.conversas_tentadas : [] };
+      const ctx: Ctx = { uid: u.user.id, cfg, fontes: Array.isArray(corpo.fontes) ? corpo.fontes : undefined, feitas: [], ui: [], pedir: [], ultimaUser, ultimaAssistente, conversas: corpo.conversas && typeof corpo.conversas === "object" ? corpo.conversas : {}, tentadas: Array.isArray(corpo.conversas_tentadas) ? corpo.conversas_tentadas : [] };
       const r: any = await conversar(sbW, chave, Array.isArray(corpo.mensagens) ? corpo.mensagens : [], ctx);
       if (r.precisa) return responder({ ok: true, precisa: r.precisa });
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera, feitas: ctx.feitas });
