@@ -189,7 +189,7 @@ const slug = (s: string) => s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").t
 const norm = (s: string) => slug(String(s || "")).replace(/-/g, " ");
 // bairros vizinhos (usados só quando o bairro pedido tem poucas opções)
 const VIZINHOS: Record<string, string[]> = {
-  brooklin: ["Campo Belo", "Vila Olímpia", "Itaim Bibi", "Moema", "Chácara Santo Antônio"],
+  brooklin: ["Cidade Monções", "Campo Belo", "Vila Olímpia", "Itaim Bibi", "Moema", "Chácara Santo Antônio"],
   "campo belo": ["Brooklin", "Moema", "Vila Olímpia", "Aeroporto"],
   moema: ["Vila Nova Conceição", "Campo Belo", "Indianópolis", "Ibirapuera"],
   "vila olimpia": ["Itaim Bibi", "Brooklin", "Vila Nova Conceição"],
@@ -384,64 +384,96 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
 }
 
 
-// ---------- Órulo: empreendimentos (lançamentos, em obra e prontos novos) com as credenciais da imobiliária ----------
+// ---------- Órulo: empreendimentos (lançamentos, em obra e prontos novos) pela busca pública do site, igual ao QuintoAndar ----------
 const ORULO = "https://www.orulo.com.br";
-async function tokenOrulo(sb: any, cfg: any, uid: string, renovar = false) {
-  if (!cfg?.orulo_client_id || !cfg?.orulo_client_secret) return null;
-  if (!renovar && cfg.orulo_token && cfg.orulo_token_em && Date.now() - new Date(cfg.orulo_token_em).getTime() < 20 * 86400e3) return String(cfg.orulo_token);
-  const r = await fetch(`${ORULO}/oauth/token`, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams({ client_id: String(cfg.orulo_client_id).trim(), client_secret: String(cfg.orulo_client_secret).trim(), grant_type: "client_credentials" }) });
-  const j = await r.json().catch(() => null);
-  if (!r.ok || !j?.access_token) throw new Error(`A Órulo não aceitou o Client ID/Secret (código ${r.status}${j?.error_description ? `: ${j.error_description}` : j?.error ? `: ${j.error}` : ""}).`);
-  cfg.orulo_token = j.access_token;
-  cfg.orulo_token_em = new Date().toISOString();
-  await sb.from("ia_config").update({ orulo_token: j.access_token, orulo_token_em: cfg.orulo_token_em }).eq("user_id", uid);
-  return String(j.access_token);
+async function elasticOrulo(p: URLSearchParams): Promise<{ total: number; lista: any[]; disclaimer: string }> {
+  const r = await fetch(`${ORULO}/api/elastic?${p}`, { method: "POST", body: "{}", headers: { "User-Agent": UA, Accept: "application/json", "Content-Type": "application/json", Origin: ORULO, Referer: `${ORULO}/empreendimentos` } });
+  if (!r.ok) throw new Error(`a Órulo não respondeu (código ${r.status})`);
+  const j: any = await r.json().catch(() => null);
+  const lista = Array.isArray(j?.buildings) ? j.buildings : [];
+  return { total: Number(j?.quantity_found) || lista.length, lista, disclaimer: Array.isArray(j?.disclaimer?.paragraphs) ? j.disclaimer.paragraphs.join(" ") : "" };
 }
-async function getOrulo(sb: any, cfg: any, uid: string, caminho: string, params?: URLSearchParams) {
-  for (const renovar of [false, true]) {
-    const t = await tokenOrulo(sb, cfg, uid, renovar);
-    if (!t) throw new Error("sem_credenciais");
-    const r = await fetch(`${ORULO}${caminho}${params ? `?${params}` : ""}`, { headers: { Authorization: `Bearer ${t}`, Accept: "application/json" } });
-    if (r.status === 401 && !renovar) continue;
-    const j = await r.json().catch(() => null);
-    if (!r.ok) throw new Error(`Órulo respondeu ${r.status}: ${j?.error_message || j?.error || "sem detalhe"}`);
-    return j;
-  }
+// a Órulo devolve no máximo 500 por vez: se a faixa de preço tiver mais, divide a faixa em duas
+async function coletarOrulo(base: URLSearchParams, min: number, max: number, prof = 0): Promise<{ lista: any[]; disclaimer: string }> {
+  const p = new URLSearchParams(base);
+  if (min) p.set("min_price", String(Math.round(min)));
+  if (max) p.set("max_price", String(Math.round(max)));
+  const r = await elasticOrulo(p);
+  if (r.total <= r.lista.length || prof >= 2 || !max || max - min < 60000) return r;
+  const meio = Math.round((min + max) / 2);
+  const [a, b] = await Promise.all([coletarOrulo(base, min, meio, prof + 1), coletarOrulo(base, meio, max, prof + 1)]);
+  return { lista: [...a.lista, ...b.lista], disclaimer: a.disclaimer || b.disclaimer };
 }
-const cacheBairrosOrulo = new Map<string, { lista: string[]; em: number }>();
-async function bairrosOrulo(sb: any, cfg: any, uid: string) {
-  const c = cacheBairrosOrulo.get(uid);
-  if (c && Date.now() - c.em < 6 * 3600e3) return c.lista;
-  const j: any = await getOrulo(sb, cfg, uid, "/api/v2/addresses/areas", new URLSearchParams({ state: "SP", city: "São Paulo" })).catch(() => null);
-  const lista: string[] = (j?.areas || j?.data || (Array.isArray(j) ? j : [])).map((x: any) => String(typeof x === "string" ? x : x?.name || x?.area || "")).filter(Boolean);
-  cacheBairrosOrulo.set(uid, { lista, em: Date.now() });
-  return lista;
-}
-async function buscarOrulo(sb: any, cfg: any, uid: string, perfil: any, extra: any = {}) {
+// nomes de bairro como a Órulo escreve (ela só acha com o nome exato); os que aparecem nas buscas ficam guardados aqui
+const NOMES_ORULO: Record<string, string[]> = {
+  brooklin: ["Brooklin Paulista", "Brooklin Novo", "Cidade Monções"],
+  jardins: ["Jardim Paulista", "Jardim América", "Jardim Europa", "Cerqueira César"],
+  itaim: ["Itaim Bibi"],
+  "vila nova conceicao": ["Vila Nova Conceição"],
+  "chacara santo antonio": ["Chácara Santo Antônio (Zona Sul)"],
+  "granja julieta": ["Chácara Santo Antônio (Zona Sul)"],
+  ibirapuera: ["Moema", "Vila Nova Conceição"],
+  "jardim da hipica": ["Jardim Marajoara", "Santo Amaro"],
+};
+const bairrosVistosOrulo = new Set<string>();
+const FAIXAS_ORULO: [number, number][] = [[0, 350000], [350000, 500000], [500000, 700000], [700000, 1000000], [1000000, 1500000], [1500000, 2500000], [2500000, 5000000], [5000000, 0]];
+async function buscarOrulo(perfil: any, extra: any = {}) {
   const { f } = montarFiltros(perfil, extra);
-  const p = new URLSearchParams({ state: "SP", city: "São Paulo", results_per_page: "30" });
-  if (f.regioes.length) {
-    const nomes = await bairrosOrulo(sb, cfg, uid);
-    const pedidos = f.regioes.map(norm);
-    const viz = f.regioes.flatMap((r) => VIZINHOS[norm(r)] || []).map(norm);
-    const usar = nomes.filter((n) => pedidos.some((r) => norm(n).includes(r) || r.includes(norm(n))));
-    const comViz = usar.length < 2 ? nomes.filter((n) => viz.some((r) => norm(n).includes(r))) : [];
-    (usar.length ? [...usar, ...comViz] : f.regioes).slice(0, 12).forEach((n) => p.append("area[]", n));
-  }
-  if (f.tipo === "studio") { p.append("bedrooms[]", "0"); p.append("bedrooms[]", "1"); }
-  else if (f.dorms) p.append("bedrooms[]", String(f.dorms));
-  if (f.vagas) p.append("parking[]", `${f.vagas}+`);
-  if (f.ticket_max) p.append("max_price", String(Math.round(f.ticket_max * 1.03)));
-  if (f.ticket_min) p.append("min_price", String(Math.round(f.ticket_min * 0.85)));
-  const j: any = await getOrulo(sb, cfg, uid, "/api/v2/buildings", p);
+  const base = new URLSearchParams({ state: "SP", city: "São Paulo" });
+  if (f.tipo === "studio") { base.append("bedrooms[]", "1"); }
+  else if (f.dorms) base.append("bedrooms[]", String(f.dorms));
+  if (f.vagas) base.append("parking[]", String(f.vagas));
   const pedidos = f.regioes.map(norm);
-  const lista = (j?.buildings || []).filter((b: any) => Number(b.min_price) > 0).map((b: any) => {
+  const casa = (area: string) => { const a = norm(area); return !!a && pedidos.some((r) => a.includes(r) || r.includes(a)); };
+  const minP = f.ticket_min ? f.ticket_min * 0.85 : 0, maxP = f.ticket_max ? f.ticket_max * 1.03 : 0;
+  const achados = new Map<number, any>();
+  let disclaimer = "";
+  const juntar = (r: { lista: any[]; disclaimer: string }) => { disclaimer ||= r.disclaimer; r.lista.forEach((b) => { if (!b?.id) return; achados.set(b.id, b); if (b.address?.area) bairrosVistosOrulo.add(String(b.address.area)); }); };
+  // 1) tenta pelo nome do bairro (a Órulo só acha com o nome exato, com acento)
+  let faltou = !f.regioes.length;
+  if (f.regioes.length) {
+    const p = new URLSearchParams(base);
+    const nomes = new Set<string>(f.regioes);
+    for (const r of pedidos) {
+      (NOMES_ORULO[r] || []).forEach((n) => nomes.add(n));
+      bairrosVistosOrulo.forEach((n) => { const a = norm(n); if (a.includes(r) || r.includes(a)) nomes.add(n); });
+    }
+    [...nomes].slice(0, 20).forEach((n) => p.append("area[]", n));
+    const r = await coletarOrulo(p, minP, maxP);
+    juntar(r);
+    faltou = f.regioes.some((reg) => { const rr = norm(reg); return !r.lista.some((b: any) => { const a = norm(b.address?.area || ""); return !!a && (a.includes(rr) || rr.includes(a)); }); });
+  }
+  // 2) bairro com outro nome na Órulo (ex.: "Brooklin Paulista") ou sem bairro: busca a cidade na faixa de preço e filtra aqui
+  if (faltou) {
+    if (maxP) juntar(await coletarOrulo(base, minP, maxP));
+    else {
+      const faixas = FAIXAS_ORULO.filter(([a, b]) => (!minP || !b || b > minP));
+      (await Promise.all(faixas.map(([a, b]) => coletarOrulo(base, Math.max(a, minP), b, 1).catch(() => ({ lista: [], disclaimer: "" }))))).forEach(juntar);
+    }
+  }
+  const passaOr = (b: any) => {
+    const preco = Number(b.min_price) || 0;
+    if (preco < 50000) return false; // sem tabela ainda (breve lançamento)
+    if (maxP && preco > maxP) return false;
+    if (f.tipo === "studio" && Number(b.min_bedrooms ?? 9) > 1) return false;
+    if (f.tipo === "casa" && !/horizontal|casa/i.test(String(b.type))) return false;
+    if (f.dorms && f.tipo !== "studio" && !(Number(b.min_bedrooms ?? 0) <= f.dorms && f.dorms <= Number(b.max_bedrooms ?? 99))) return false;
+    if (f.vagas && Number(b.max_parking ?? 0) < f.vagas) return false;
+    if (f.area_min && Number(b.max_area || 0) < f.area_min) return false;
+    if (f.area_max && Number(b.min_area || 9999) > f.area_max) return false;
+    return true;
+  };
+  let bons = [...achados.values()].filter(passaOr);
+  // poucos no bairro? inclui os vizinhos (marcados)
+  const viz = f.regioes.flatMap((r) => VIZINHOS[norm(r)] || []).map(norm);
+  const noBairro = bons.filter((b) => !pedidos.length || casa(String(b.address?.area || "")));
+  const vizinhos = noBairro.length < 4 ? bons.filter((b) => { const a = norm(b.address?.area || ""); return !casa(a) && viz.some((v) => a.includes(v) || v.includes(a)); }) : [];
+  bons = [...noBairro, ...vizinhos];
+  const lista = bons.map((b: any) => {
     const bairro = String(b.address?.area || "");
     const preco = Number(b.min_price) || 0;
     const aluguel = Number(b.min_rental_price) || null;
     const etapa = String(b.stage || b.status || "");
-    const naRegiao = !pedidos.length || pedidos.some((r) => norm(bairro).includes(r) || r.includes(norm(bairro)));
-    const quartos = b.min_bedrooms ?? null;
     return {
       fonte: "Órulo",
       id: `orulo-${b.id}`,
@@ -449,36 +481,34 @@ async function buscarOrulo(sb: any, cfg: any, uid: string, perfil: any, extra: a
       bairro,
       preco,
       area: Number(b.min_area) || null,
-      quartos: quartos === null ? null : Number(quartos),
+      quartos: b.min_bedrooms == null ? null : Number(b.min_bedrooms),
       vagas: b.min_parking ?? null,
-      condominio_iptu: Number(b.min_condominium_value) || null,
+      condominio_iptu: (Number(b.min_condominium_value) || 0) + (Number(b.min_urban_land_tax_value) || 0) || null,
       aluguel,
       rentabilidade: aluguel && preco ? aluguel / preco : null,
       foto: b.default_image?.["520x280"] || b.default_image?.["1024x1024"] || b.default_image?.["200x140"] || null,
-      link: `${ORULO}/buildings/${b.id}`,
-      vizinho: !naRegiao,
-      porque: [etapa, b.developer?.name, b.min_area && b.max_area && b.min_area !== b.max_area ? `${Math.round(b.min_area)} a ${Math.round(b.max_area)} m²` : "", b.min_bedrooms != null && b.max_bedrooms != null && b.min_bedrooms !== b.max_bedrooms ? `${b.min_bedrooms} a ${b.max_bedrooms} dorms.` : "", "a partir de"].filter(Boolean).join(" · "),
+      link: `${ORULO}/empreendimentos/${b.id}`,
+      vizinho: pedidos.length ? !casa(bairro) : false,
+      porque: [etapa, b.developer?.name, b.opening_date ? `entrega ${String(b.opening_date).slice(3)}` : "", b.min_area && b.max_area && b.min_area !== b.max_area ? `${Math.round(b.min_area)} a ${Math.round(b.max_area)} m²` : "", b.min_bedrooms != null && b.max_bedrooms != null && b.min_bedrooms !== b.max_bedrooms ? `${b.min_bedrooms} a ${b.max_bedrooms} dorms.` : "", "a partir de"].filter(Boolean).join(" · "),
       empreendimento: true,
       etapa,
     };
   });
-  const disclaimer = Array.isArray(j?.disclaimer?.paragraphs) ? j.disclaimer.paragraphs.join(" ") : "";
   return { imoveis: lista, disclaimer };
 }
 
 /** Busca nas fontes escolhidas (QuintoAndar e/ou Órulo) e junta os resultados. */
 async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, extra: any, fontes?: string[]) {
-  const temOrulo = !!(cfg?.orulo_client_id && cfg?.orulo_client_secret);
-  const quer = (Array.isArray(fontes) && fontes.length ? fontes : ["quintoandar", ...(temOrulo ? ["orulo"] : [])]).map((x) => normal(String(x)));
+  const temOrulo = true; // busca pública do site da Órulo (não precisa de Client ID/Secret)
+  const quer = (Array.isArray(fontes) && fontes.length ? fontes : ["quintoandar", "orulo"]).map((x) => normal(String(x)));
   const usaQA = quer.some((x) => /quinto/.test(x));
   const usaOR = quer.some((x) => /orulo/.test(x));
   const [qa, or] = await Promise.all([
     usaQA ? buscarQuintoAndar(perfil, extra) : Promise.resolve(null),
-    usaOR && temOrulo ? buscarOrulo(sb, cfg, uid, perfil, extra).catch((e) => ({ erro: (e as Error).message })) : Promise.resolve(null),
+    usaOR && temOrulo ? buscarOrulo(perfil, extra).catch((e) => ({ erro: (e as Error).message })) : Promise.resolve(null),
   ]);
   const base: any = qa || { imoveis: [], avisos: [], filtros: { ...montarFiltros(perfil, extra).f, resumo: "" }, analisados: 0 };
   const avisos = [...(base.avisos || [])];
-  if (usaOR && !temOrulo) avisos.push("Para buscar no Órulo, coloque o Client ID e o Secret da Órulo na tela Inmovya IA (Conectar Órulo).");
   const lisOr: any[] = (or as any)?.imoveis || [];
   if ((or as any)?.erro) avisos.push(`Órulo: ${(or as any).erro}`);
   const f = base.filtros || {};
@@ -927,7 +957,7 @@ Deno.serve(async (req) => {
     const acao = String(corpo?.acao || "");
     registrarUso = async (modelo, uso, limites) => await sb.rpc("somar_uso_ia", { p_modelo: modelo, p_onde: acao === "conversar" ? "copiloto" : acao, p_entrada: uso.prompt_tokens || 0, p_saida: uso.completion_tokens || 0, p_limites: limites });
 
-    const { data: cfg } = await sb.from("ia_config").select("groq_key, modelo, orulo_client_id, orulo_client_secret, orulo_token, orulo_token_em").maybeSingle();
+    const { data: cfg } = await sb.from("ia_config").select("groq_key, modelo").maybeSingle();
     const chave = String(corpo?.chave || cfg?.groq_key || "").trim();
     const modelo = String(cfg?.modelo || "llama-3.3-70b-versatile");
 
@@ -949,15 +979,6 @@ Deno.serve(async (req) => {
       }
       const extra: any = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil, corpo.anteriores).catch(() => ({})) : {};
       return responder({ ok: true, ...(await buscarImoveisFontes(sb, cfg, u.user.id, corpo.perfil || {}, extra, corpo.fontes)), entendi_pedido: extra?.entendi || "" });
-    }
-    if (acao === "testar_orulo") {
-      try {
-        const j: any = await getOrulo(sb, { ...(cfg || {}), orulo_token: null }, u.user.id, "/api/v2/buildings", new URLSearchParams({ state: "SP", city: "São Paulo", results_per_page: "1" }));
-        return responder({ ok: true, total: j?.total || j?.buildings?.length || 0 });
-      } catch (e) {
-        const m = (e as Error).message;
-        return responder({ ok: false, erro: m === "sem_credenciais" ? "Coloque o Client ID e o Secret da Órulo." : m });
-      }
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 

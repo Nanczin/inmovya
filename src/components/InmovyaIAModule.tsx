@@ -19,7 +19,6 @@ import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, buscarIdealPelaConve
 import { confirmar } from "@/lib/confirmar";
 import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
 import { FontesBusca } from "@/components/FontesBusca";
-import { ConectarOrulo } from "@/components/ConectarOrulo";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -240,7 +239,6 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
             <button type="button" className="underline" onClick={() => analisarAgora(true)} disabled={!!prog}>reler todas</button>
             <button type="button" className="underline" onClick={async () => { await salvarConfig({ groq_key: null, ligada: false } as any); carregar(); }}>trocar chave</button>
           </div>
-          {!compacto && <ConectarOrulo cfg={cfg} onMudou={carregar} />}
           {prog && (
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
               <Loader2 className="w-4 h-4 animate-spin" /> {textoProgresso(prog)}
