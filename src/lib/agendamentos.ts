@@ -121,3 +121,33 @@ export function horariosRapidos(): { rotulo: string; quando: Date }[] {
 }
 /** Valor para o campo datetime-local (hora do PC). */
 export const paraCampo = (d: Date) => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
+
+/** Edita um envio agendado: texto, dia/hora e o material (pdf: undefined = mantém, null = tira, Blob = troca). */
+export async function editarAgendado(e: EnvioAgendado, p: { texto: string; quando: Date; pdf?: Blob | null; pdfNome?: string; titulo?: string | null }) {
+  const { data: u } = await supabase.auth.getUser();
+  if (!u?.user) throw new Error("Faça login no Inmovya.");
+  if (p.quando.getTime() < Date.now() - 60000) throw new Error("Escolha um horário que ainda não passou.");
+  const mudar: any = { texto: p.texto, quando: p.quando.toISOString(), status: "agendado", erro: null, updated_at: new Date().toISOString() };
+  let antigo: string | null = null;
+  if (p.pdf === null) {
+    antigo = e.pdf_caminho;
+    Object.assign(mudar, { pdf_caminho: null, pdf_nome: null, titulo: null });
+  } else if (p.pdf) {
+    const caminho = `${u.user.id}/agendados/${crypto.randomUUID()}.pdf`;
+    const { error } = await supabase.storage.from("apresentacoes").upload(caminho, p.pdf, { contentType: "application/pdf", upsert: false });
+    if (error) throw new Error(`Não consegui guardar o PDF: ${error.message}`);
+    antigo = e.pdf_caminho;
+    Object.assign(mudar, { pdf_caminho: caminho, pdf_nome: p.pdfNome || "Apresentacao.pdf", titulo: p.titulo || null });
+  }
+  if (!p.texto.trim() && !(mudar.pdf_caminho ?? e.pdf_caminho)) throw new Error("Escreva a mensagem ou deixe uma apresentação.");
+  const { error } = await db.from("envios_agendados").update(mudar).eq("id", e.id).in("status", ["agendado", "erro"]);
+  if (error) throw new Error(`Não consegui salvar: ${error.message}`);
+  if (antigo) await supabase.storage.from("apresentacoes").remove([antigo]).then(() => {}, () => {});
+  avisar();
+}
+
+/** Link para abrir o PDF guardado de um envio agendado. */
+export async function linkDoPdf(caminho: string) {
+  const { data } = await supabase.storage.from("apresentacoes").createSignedUrl(caminho, 60 * 30);
+  return data?.signedUrl || null;
+}

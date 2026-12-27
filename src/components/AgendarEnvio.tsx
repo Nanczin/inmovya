@@ -6,10 +6,10 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { CalendarClock, FileText, Loader2, RotateCcw, SendHorizonal, X } from "lucide-react";
+import { CalendarClock, Eye, FileText, Loader2, Pencil, RotateCcw, SendHorizonal, X } from "lucide-react";
 import { FotoLead } from "@/components/FotoLead";
 import { confirmar } from "@/lib/confirmar";
-import { agendarEnvio, cancelarAgendado, horariosRapidos, listarAgendados, MUDOU_AGENDA, paraCampo, processarAgendados, remarcarAgendado, type EnvioAgendado } from "@/lib/agendamentos";
+import { agendarEnvio, cancelarAgendado, editarAgendado, horariosRapidos, linkDoPdf, listarAgendados, MUDOU_AGENDA, paraCampo, processarAgendados, remarcarAgendado, type EnvioAgendado } from "@/lib/agendamentos";
 
 const db = supabase as any;
 type LeadMin = { id?: string | null; nome?: string | null; telefone?: string | null };
@@ -17,7 +17,8 @@ type PdfPronto = { blob: Blob; nome: string; titulo?: string };
 const dataHora = (d: Date | string) => new Date(d).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Janela para agendar: texto, dia e hora, e a apresentação em PDF (já pronta ou escolhida entre as salvas do lead). */
-export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", pdfPronto = null, onAgendado }: { aberto: boolean; onFechar: () => void; lead: LeadMin; textoInicial?: string; pdfPronto?: PdfPronto | null; onAgendado?: () => void }) {
+export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", pdfPronto = null, onAgendado, envio }: { aberto: boolean; onFechar: () => void; lead: LeadMin; textoInicial?: string; pdfPronto?: PdfPronto | null; onAgendado?: () => void; envio?: EnvioAgendado | null }) {
+  const editando = !!envio;
   const [texto, setTexto] = useState(textoInicial);
   const [quando, setQuando] = useState(() => paraCampo(horariosRapidos()[0]?.quando || new Date(Date.now() + 3600000)));
   const [salvas, setSalvas] = useState<{ id: string; titulo: string | null; dados: any; opcoes: any; updated_at: string }[]>([]);
@@ -25,9 +26,9 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
   const [etapa, setEtapa] = useState("");
   useEffect(() => {
     if (!aberto) return;
-    setTexto(textoInicial);
-    setEscolhida("");
-    setQuando(paraCampo(horariosRapidos()[0]?.quando || new Date(Date.now() + 3600000)));
+    setTexto(envio ? envio.texto : textoInicial);
+    setEscolhida(envio?.pdf_caminho ? "__manter" : "");
+    setQuando(envio ? paraCampo(new Date(Math.max(new Date(envio.quando).getTime(), Date.now() + 120000))) : paraCampo(horariosRapidos()[0]?.quando || new Date(Date.now() + 3600000)));
     if (!pdfPronto && lead.id) {
       db.from("apresentacoes_imovel").select("id, titulo, dados, opcoes, updated_at").eq("lead_id", lead.id).order("updated_at", { ascending: false }).limit(10).then(({ data }: any) => setSalvas(data || []));
     } else setSalvas([]);
@@ -39,9 +40,11 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
     if (d.getTime() < Date.now() + 60000) return toast.error("Escolha um horário daqui a pelo menos 1 minuto.");
     if (!lead.telefone) return toast.error("Esse lead não tem telefone.");
     const ap = salvas.find((x) => x.id === escolhida);
-    const vaiPdf = pdfPronto || ap;
+    const manter = editando && escolhida === "__manter";
+    const vaiPdf = pdfPronto || ap || manter;
     if (!texto.trim() && !vaiPdf) return toast.error("Escreva a mensagem ou escolha a apresentação.");
-    if (!(await confirmar(`Agendar para ${dataHora(d)}, para ${lead.nome || lead.telefone}:\n${vaiPdf ? "• a apresentação em PDF\n" : ""}${texto.trim() ? "• a mensagem que você escreveu\n" : ""}\nO Inmovya precisa estar aberto no PC com o OpenWA ligado nessa hora (se estiver fechado, sai assim que você abrir).`, { ok: "Agendar", titulo: "Agendar envio", perigo: false }))) return;
+    if (editando && !(await confirmar(`Salvar as mudanças do envio para ${lead.nome || lead.telefone}?\nVai sair ${dataHora(d)}${vaiPdf ? ", com a apresentação em PDF" : ", só com a mensagem"}.`, { ok: "Salvar", titulo: "Editar envio agendado", perigo: false }))) return;
+    if (!editando && !(await confirmar(`Agendar para ${dataHora(d)}, para ${lead.nome || lead.telefone}:\n${vaiPdf ? "• a apresentação em PDF\n" : ""}${texto.trim() ? "• a mensagem que você escreveu\n" : ""}\nO Inmovya precisa estar aberto no PC com o OpenWA ligado nessa hora (se estiver fechado, sai assim que você abrir).`, { ok: "Agendar", titulo: "Agendar envio", perigo: false }))) return;
     try {
       let pdf: PdfPronto | null = pdfPronto;
       if (!pdf && ap) {
@@ -49,6 +52,14 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
         const { gerarPdfApresentacao, nomeArquivo } = await import("@/lib/enviarApresentacao");
         const blob = await gerarPdfApresentacao(ap.dados, { ...ap.opcoes, cliente: lead.nome || ap.opcoes?.cliente || "" }, setEtapa);
         pdf = { blob, nome: nomeArquivo(ap.dados, lead.nome || ""), titulo: ap.titulo || ap.dados?.titulo };
+      }
+      if (editando && envio) {
+        setEtapa("Salvando…");
+        await editarAgendado(envio, { texto, quando: d, pdf: manter ? undefined : pdf ? pdf.blob : null, pdfNome: pdf?.nome, titulo: pdf?.titulo || null });
+        toast.success(`Envio atualizado: sai ${dataHora(d)}.`);
+        onAgendado?.();
+        onFechar();
+        return;
       }
       setEtapa("Agendando…");
       await agendarEnvio({ lead_id: lead.id || null, nome: lead.nome, telefone: lead.telefone, quando: d, texto, pdf: pdf?.blob || null, pdfNome: pdf?.nome, titulo: pdf?.titulo });
@@ -65,7 +76,7 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
     <Dialog open={aberto} onOpenChange={(v) => !v && !etapa && onFechar()}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
-          <DialogTitle className="flex items-center gap-2"><CalendarClock className="w-5 h-5 text-amber-500" /> Agendar envio</DialogTitle>
+          <DialogTitle className="flex items-center gap-2"><CalendarClock className="w-5 h-5 text-amber-500" /> {editando ? "Editar envio agendado" : "Agendar envio"}</DialogTitle>
           <DialogDescription>Escolha o dia e a hora. Na hora marcada o Inmovya envia sozinho pelo WhatsApp (respeitando o tempo entre envios).</DialogDescription>
         </DialogHeader>
         <div className="space-y-3 text-sm">
@@ -83,11 +94,18 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
             <span className="text-xs font-semibold">Material</span>
             {pdfPronto ? (
               <div className="flex items-center gap-2 rounded-lg border bg-emerald-500/5 px-3 py-2 text-xs"><FileText className="w-4 h-4 text-emerald-600" /> <span className="flex-1 truncate">{pdfPronto.nome}</span><span className="text-emerald-700 dark:text-emerald-300">PDF pronto</span></div>
-            ) : salvas.length ? (
+            ) : salvas.length || envio?.pdf_caminho ? (
+              <div className="space-y-1.5">
               <select value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className="w-full h-9 rounded-md border bg-background px-2 text-xs">
-                <option value="">Só a mensagem (sem PDF)</option>
-                {salvas.map((s) => <option key={s.id} value={s.id}>📄 {s.titulo || s.dados?.titulo || "Apresentação"} · salva em {new Date(s.updated_at).toLocaleDateString("pt-BR")}</option>)}
+                {envio?.pdf_caminho && <option value="__manter">📄 Manter o PDF atual: {envio.titulo || envio.pdf_nome || "Apresentação"}</option>}
+                <option value="">{envio?.pdf_caminho ? "Tirar o PDF (só a mensagem)" : "Só a mensagem (sem PDF)"}</option>
+                {salvas.map((s) => <option key={s.id} value={s.id}>📄 {envio?.pdf_caminho ? "Trocar por: " : ""}{s.titulo || s.dados?.titulo || "Apresentação"} · salva em {new Date(s.updated_at).toLocaleDateString("pt-BR")}</option>)}
               </select>
+              {envio?.pdf_caminho && escolhida === "__manter" && (
+                <button type="button" className="inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground" onClick={async () => { const u = await linkDoPdf(envio.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); else toast.error("Não consegui abrir o PDF."); }}><Eye className="w-3 h-3" /> Ver o PDF atual</button>
+              )}
+              {!!salvas.length && <p className="text-[11px] text-muted-foreground">Mudou a apresentação no editor (Apresentação de imóvel)? Salve lá e escolha ela aqui: o PDF é gerado de novo com as mudanças.</p>}
+              </div>
             ) : (
               <p className="text-xs text-muted-foreground">Só a mensagem. Para mandar uma apresentação em PDF, crie a apresentação deste lead (ela aparece aqui) ou agende pela janela "Enviar apresentação".</p>
             )}
@@ -99,7 +117,7 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
           {etapa && <p className="flex items-center gap-2 text-xs text-[#013459] dark:text-sky-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {etapa}</p>}
           <div className="flex justify-end gap-2">
             <Button variant="ghost" size="sm" disabled={!!etapa} onClick={onFechar}>Cancelar</Button>
-            <Button size="sm" className="gap-1.5 bg-[#013459] hover:bg-[#013459]/90 text-white" disabled={!!etapa} onClick={agendar}><CalendarClock className="w-4 h-4" /> Agendar</Button>
+            <Button size="sm" className="gap-1.5 bg-[#013459] hover:bg-[#013459]/90 text-white" disabled={!!etapa} onClick={agendar}><CalendarClock className="w-4 h-4" /> {editando ? "Salvar mudanças" : "Agendar"}</Button>
           </div>
         </div>
       </DialogContent>
@@ -111,6 +129,7 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
 export function EnviosAgendados() {
   const [lista, setLista] = useState<EnvioAgendado[]>([]);
   const [editando, setEditando] = useState<{ id: string; quando: string } | null>(null);
+  const [editarEnvio, setEditarEnvio] = useState<EnvioAgendado | null>(null);
   const carregar = () => listarAgendados().then(setLista).catch(() => {});
   useEffect(() => {
     carregar();
@@ -133,7 +152,7 @@ export function EnviosAgendados() {
           <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${cor[e.status] || ""}`}>{rot[e.status] || e.status}</span>
           <span className="text-muted-foreground">{e.status === "enviado" && e.enviado_em ? `enviado ${dataHora(e.enviado_em)}` : dataHora(e.quando)}</span>
         </div>
-        {e.pdf_caminho && <div className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300"><FileText className="w-3 h-3" /> {e.titulo || e.pdf_nome || "Apresentação em PDF"}</div>}
+        {e.pdf_caminho && <button type="button" title="Ver o PDF que vai ser enviado" className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300 hover:underline" onClick={async () => { const u = await linkDoPdf(e.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); }}><FileText className="w-3 h-3" /> {e.titulo || e.pdf_nome || "Apresentação em PDF"}</button>}
         {e.texto && <p className="text-muted-foreground line-clamp-2 whitespace-pre-wrap">{e.texto}</p>}
         {e.status === "erro" && e.erro && <p className="text-red-600 dark:text-red-300">{e.erro}</p>}
         {editando?.id === e.id && (
@@ -147,6 +166,7 @@ export function EnviosAgendados() {
       {(e.status === "agendado" || e.status === "erro") && editando?.id !== e.id && (
         <div className="flex flex-col gap-1 shrink-0">
           <Button size="sm" variant="outline" className="h-6 px-2 text-[11px] gap-1" title="Enviar assim que der" onClick={async () => { if (await confirmar(`Enviar agora para ${e.nome || e.telefone}?`, { ok: "Enviar agora", titulo: "Enviar agora", perigo: false })) { await remarcarAgendado(e.id, new Date()); toast.info("Vai sair em instantes (respeitando o tempo entre envios)."); } }}><SendHorizonal className="w-3 h-3" /> {e.status === "erro" ? "Tentar de novo" : "Enviar agora"}</Button>
+          <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] gap-1" title="Editar a mensagem, o material (PDF) e o horário" onClick={() => setEditarEnvio(e)}><Pencil className="w-3 h-3" /> Editar</Button>
           <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] gap-1" onClick={() => setEditando({ id: e.id, quando: paraCampo(new Date(e.quando)) })}><RotateCcw className="w-3 h-3" /> Mudar hora</Button>
           <Button size="sm" variant="ghost" className="h-6 px-2 text-[11px] gap-1 text-red-600" onClick={async () => { if (await confirmar(`Cancelar o envio agendado para ${e.nome || e.telefone}?`, { ok: "Cancelar envio", titulo: "Cancelar envio" })) { await cancelarAgendado(e); toast.success("Envio cancelado."); } }}><X className="w-3 h-3" /> Cancelar</Button>
         </div>
@@ -163,6 +183,7 @@ export function EnviosAgendados() {
           <div className="space-y-1.5 pt-1.5">{enviados.slice().reverse().map(linha)}</div>
         </details>
       )}
+      {editarEnvio && <AgendarEnvioDialog aberto envio={editarEnvio} onFechar={() => setEditarEnvio(null)} lead={{ id: editarEnvio.lead_id, nome: editarEnvio.nome, telefone: editarEnvio.telefone }} />}
       <p className="text-[11px] text-muted-foreground">Os envios saem do Inmovya aberto no seu PC, com o OpenWA ligado. Se o Inmovya estiver fechado na hora, sai assim que você abrir.</p>
     </div>
   );
