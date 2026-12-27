@@ -328,6 +328,23 @@ const VIZ: Record<string, string[]> = {
   ipiranga: ["Vila Mariana", "Sacomã", "Cambuci"], "alto do ipiranga": ["Ipiranga", "Vila Mariana", "Saúde"], butanta: ["Pinheiros", "Rio Pequeno"],
   lapa: ["Vila Leopoldina", "Pompeia"], "santa cecilia": ["Higienópolis", "Barra Funda"], republica: ["Santa Cecília", "Consolação"],
 };
+// a Órulo escreve o bairro do jeito do cadastro ("Brooklin Novo", "Brooklin Paulista", "Chácara Santo Antônio (Zona Sul)"),
+// o QuintoAndar usa outros nomes: tenta o nome como veio, o nome sem o complemento e os apelidos conhecidos
+const APELIDO_QA: Record<string, string[]> = {
+  "brooklin novo": ["Brooklin"], "brooklin paulista": ["Brooklin"], "brooklin velho": ["Brooklin"], "cidade moncoes": ["Cidade Monções", "Brooklin"],
+  "jardim das acacias": ["Brooklin", "Campo Belo"], "vila cordeiro": ["Brooklin", "Campo Belo"], "itaim": ["Itaim Bibi"], "jardim paulistano": ["Jardim Paulistano", "Pinheiros"],
+  "cerqueira cesar": ["Cerqueira César", "Jardim Paulista"], "jardim america": ["Jardim América", "Jardim Paulista"], "jardim europa": ["Jardim Europa", "Jardim Paulista"],
+  "vila nova conceicao": ["Vila Nova Conceição", "Moema"], "indianopolis": ["Indianópolis", "Moema"], "planalto paulista": ["Planalto Paulista", "Moema"],
+  "chacara santo antonio": ["Chácara Santo Antônio", "Santo Amaro"], "jardim marajoara": ["Jardim Marajoara", "Santo Amaro"], "vila andrade": ["Vila Andrade", "Morumbi"],
+  "vila leopoldina": ["Vila Leopoldina", "Lapa"], "agua branca": ["Água Branca", "Perdizes"], "barra funda": ["Barra Funda", "Santa Cecília"],
+};
+function nomesQA(bairro: string): string[] {
+  const limpo = String(bairro || "").replace(/\s*\(.*?\)\s*/g, " ").replace(/\s+/g, " ").trim();
+  const base = limpo.replace(/\s+(novo|nova|velho|velha|paulista|alto|baixo)$/i, "").trim();
+  const lista = [limpo, ...(APELIDO_QA[semAcento(limpo)] || []), base, ...(APELIDO_QA[semAcento(base)] || [])].filter(Boolean);
+  const vistos = new Set<string>();
+  return lista.filter((n) => { const k = slugQA(n); if (vistos.has(k)) return false; vistos.add(k); return true; }).slice(0, 3);
+}
 async function paginaQA(url: string): Promise<any[]> {
   try {
     const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "text/html", "Accept-Language": "pt-BR" } });
@@ -359,14 +376,15 @@ async function comparaveis(c: any) {
     if (Math.abs(p - preco) < 1000 && Math.abs(ar - area) < 1) return false; // o próprio imóvel
     return true;
   };
-  (await Promise.all([`${faixa}${q}`, faixa].map((s) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(bairro)}-sao-paulo-sp-brasil${s}`)))).forEach(juntar);
+  const nomes = nomesQA(bairro);
+  (await Promise.all(nomes.flatMap((n) => [`${faixa}${q}`, faixa].map((s) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(n)}-sao-paulo-sp-brasil${s}`))))).forEach(juntar);
   let iguais = [...achados.values()].filter(parecido);
-  const vizinhos = VIZ[semAcento(bairro)] || [];
+  const vizinhos = (VIZ[semAcento(nomes[0] || bairro)] || nomes.map((n) => VIZ[semAcento(n)]).find(Boolean) || []).filter((v) => !nomes.some((n) => slugQA(n) === slugQA(v)));
   if (iguais.length < 6 && vizinhos.length) {
     (await Promise.all(vizinhos.slice(0, 3).map((v) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(v)}-sao-paulo-sp-brasil${faixa}${q}`)))).forEach(juntar);
     iguais = [...achados.values()].filter(parecido);
   }
-  const doBairro = (h: any) => semAcento(h.neighbourhood || h.regionName || "").includes(semAcento(bairro)) || semAcento(bairro).includes(semAcento(h.neighbourhood || "zz"));
+  const doBairro = (h: any) => nomes.some((n) => semAcento(h.neighbourhood || h.regionName || "").includes(semAcento(n)) || semAcento(n).includes(semAcento(h.neighbourhood || "zz")));
   // rentabilidade de aluguel que o próprio QuintoAndar calcula para cada anúncio (aluguel ÷ preço, ao mês)
   const rendas = iguais.map((h) => Number(h.yield)).filter((y) => y > 0.001 && y < 0.03);
   const m2 = iguais.map((h) => Number(h.salePrice) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 1000);
@@ -425,7 +443,7 @@ async function comparaveis(c: any) {
     return true;
   };
   const urlAluguel = (b: string) => `https://www.quintoandar.com.br/alugar/imovel/${slugQA(b)}-sao-paulo-sp-brasil${q}`;
-  (await paginaQA(urlAluguel(bairro))).forEach((h) => juntarAluguel([h]));
+  (await Promise.all(nomes.map((n) => paginaQA(urlAluguel(n))))).forEach(juntarAluguel);
   let paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
   if (paraAlugar.length < 6 && vizinhos.length) {
     (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(urlAluguel(v))))).forEach(juntarAluguel);
