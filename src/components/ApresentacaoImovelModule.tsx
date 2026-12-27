@@ -15,7 +15,7 @@ import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPr
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel, gerarPdfApresentacao, nomeArquivo } from "@/lib/enviarApresentacao";
 import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
-import { anuncioDoBook, juntarBook, lerBook, type ProgressoBook } from "@/lib/bookProjeto";
+import { juntarBook, lerBook, type ProgressoBook } from "@/lib/bookProjeto";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -207,30 +207,24 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
   const [resumoBook, setResumoBook] = useState("");
   const lerBookArquivo = async (arq?: File | null) => {
     if (!arq) return;
+    if (!a || !o) return toast.info("Leia o link da Órulo ou do QuintoAndar primeiro: o book só completa as imagens.");
     if (arq.size > 150 * 1024 * 1024) return toast.error("Esse PDF é grande demais (máximo 150 MB).");
     setProgBook({ fase: "abrindo", feitas: 0, total: 0 });
     setResumoBook("");
     try {
       const r = await lerBook(arq, setProgBook);
       const nFotos = r.fotos.length, nPl = r.plantas.filter((x) => x.tipo !== "implantacao").length, nImp = r.plantas.length - nPl;
-      if (a && o) {
-        const junto = juntarBook(a, r);
-        setA(junto);
-        anteriorA.current = junto;
-        mudarO({ fotosEscolhidas: [...o.fotosEscolhidas, ...r.fotos.map((f) => f.url).filter((u) => !o.fotosEscolhidas.includes(u))].slice(0, MAX_FOTOS) });
-      } else {
-        const novo = anuncioDoBook(r);
-        setProgBook({ fase: "dados", feitas: 1, total: 1 });
-        await Promise.all([novo.bairro && novo.preco ? juntarComparaveis(novo).catch(() => null) : null, novo.bairro ? pesquisarRegiao(novo).catch(() => null) : null]);
-        setA(novo);
-        setO(opcoesPadrao(novo, lead?.nome || "", "investimento"));
-        setSalvaId(null);
-        ultimaBusca.current = chaveBusca(novo);
-        anteriorA.current = novo;
-      }
-      const resumo = [`${r.paginas.length} páginas lidas`, pl(nFotos, "foto", "fotos"), pl(nPl, "planta", "plantas"), nImp ? pl(nImp, "implantação", "implantações") : "", r.dados?.lazer?.length ? `${r.dados.lazer.length} itens de lazer` : ""].filter(Boolean).join(" · ");
+      if (!a || !o) throw new Error("Leia o link da Órulo ou do QuintoAndar primeiro: o book só completa as imagens.");
+      const junto = juntarBook(a, r);
+      setA(junto);
+      anteriorA.current = junto;
+      // as fotos do book entram primeiro (a capa continua a mesma)
+      const novas = r.fotos.map((f) => f.url).filter((u) => !o.fotosEscolhidas.includes(u));
+      mudarO({ fotosEscolhidas: [...o.fotosEscolhidas.slice(0, 1), ...novas, ...o.fotosEscolhidas.slice(1)].slice(0, MAX_FOTOS) });
+      if (!nFotos && !nPl && !nImp) throw new Error(`Não achei fotos nem plantas nesse book${r.erroIA ? ` (a IA respondeu: ${r.erroIA})` : ""}.`);
+      const resumo = [`${r.paginas.length} páginas lidas`, pl(nFotos, "foto nova", "fotos novas"), pl(nPl, "planta", "plantas"), nImp ? pl(nImp, "implantação", "implantações") : ""].filter(Boolean).join(" · ");
       setResumoBook(resumo);
-      toast.success(`Li o book: ${resumo}`, { description: "Confira os dados do imóvel e as fotos escolhidas abaixo." });
+      toast.success(`Book lido: ${resumo}`, { description: r.erroIA ? "A IA não respondeu agora: separei as páginas pelo próprio PDF. Confira as fotos abaixo." : "As fotos entraram na apresentação; confira abaixo." });
     } catch (e: any) {
       toast.error(e?.message || "Não consegui ler o book.");
     } finally {
@@ -396,7 +390,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-5">
       <div>
         <h1 className="text-xl font-bold">Apresentação de imóvel</h1>
-        <p className="text-sm text-muted-foreground">Cole o link do anúncio (QuintoAndar, Órulo ou outro portal) ou envie o book do projeto em PDF. O Inmovya monta um PDF personalizado para o cliente — sem o link do anúncio e sem a rua.</p>
+        <p className="text-sm text-muted-foreground">Cole o link do anúncio (QuintoAndar, Órulo ou outro portal) e, se quiser, complete as imagens com o book do projeto em PDF. O Inmovya monta um PDF personalizado para o cliente — sem o link do anúncio e sem a rua.</p>
       </div>
 
       <div className="rounded-xl border p-4 space-y-3">
@@ -408,9 +402,9 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
           <Button onClick={() => ler()} disabled={lendo || !link.trim()} className="gap-2">
             {lendo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Ler anúncio
           </Button>
-          <label className={`inline-flex items-center justify-center gap-2 rounded-md border px-4 h-10 text-sm font-medium cursor-pointer hover:bg-muted ${progBook ? "pointer-events-none opacity-60" : ""}`} title="O PDF de vendas da incorporadora: a IA tira fotos, plantas, implantação e os dados do projeto">
+          <label className={`inline-flex items-center justify-center gap-2 rounded-md border px-4 h-10 text-sm font-medium ${a ? "cursor-pointer hover:bg-muted" : "opacity-50 cursor-not-allowed"} ${progBook ? "pointer-events-none opacity-60" : ""}`} title={a ? "O PDF de vendas da incorporadora: tira as fotos, as plantas e a implantação para completar a apresentação" : "Leia o link da Órulo ou do QuintoAndar primeiro"} onClick={(e) => { if (!a) { e.preventDefault(); toast.info("Leia o link da Órulo ou do QuintoAndar primeiro: o book só completa as imagens."); } }}>
             <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { lerBookArquivo(e.target.files?.[0]); e.target.value = ""; }} />
-            {progBook ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpen className="w-4 h-4" />} {a ? "Juntar book do projeto" : "Enviar book do projeto"}
+            {progBook ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpen className="w-4 h-4" />} Imagens do book (PDF)
           </label>
         </div>
         {progBook && (

@@ -10,6 +10,7 @@ export type ResultadoBook = {
   paginas: PaginaBook[];
   fotos: { url: string; legenda: string }[];
   plantas: { url: string; legenda: string; tipo?: "planta" | "implantacao" }[];
+  erroIA?: string;
 };
 export type ProgressoBook = { fase: "abrindo" | "paginas" | "lendo" | "guardando" | "dados"; feitas: number; total: number };
 
@@ -48,6 +49,7 @@ async function renderizar(pdf: any, n: number) {
   t.height = Math.round(c.height * k);
   t.getContext("2d")!.drawImage(c, 0, 0, t.width, t.height);
   const mini = t.toDataURL("image/jpeg", 0.72);
+  const cor = estatisticas(t);
   const blob = await canvasParaBlob(c);
   let texto = "";
   try {
@@ -56,7 +58,41 @@ async function renderizar(pdf: any, n: number) {
   } catch { /* página só com imagem */ }
   pg.cleanup?.();
   c.width = c.height = 0;
-  return { mini, blob, texto };
+  return { mini, blob, texto, cor };
+}
+
+// quanto da página é branco e quanto é colorido (foto = pouco branco e muita cor; planta = muito branco)
+function estatisticas(c: HTMLCanvasElement) {
+  const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+  let branco = 0, colorido = 0, n = 0;
+  for (let i = 0; i < d.length; i += 16) {
+    const r = d[i], g = d[i + 1], b = d[i + 2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    if (mn > 232) branco++;
+    if (mx - mn > 38) colorido++;
+    n++;
+  }
+  return { branco: branco / n, colorido: colorido / n, paisagem: c.width >= c.height };
+}
+
+// sem a IA (ou se ela falhar): decide pelo texto da página e pelo jeito da imagem
+const semAc = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+function tipoPeloPdf(texto: string, cor: { branco: number; colorido: number }) {
+  const t = semAc(texto);
+  if (/implanta(cao|coes)/.test(t)) return { tipo: "implantacao", legenda: "Implantação" };
+  if (/\bplanta\b|planta tipo|planta (do|da)|final \d|\btipo \d/.test(t) && (/m2|m²/.test(t) || cor.branco > 0.45)) {
+    const m = texto.match(/(\d{2,3}(?:[.,]\d{1,2})?)\s*m[²2]/i), q = semAc(texto).match(/(\d)\s*(dorm|quarto|suite)/);
+    return { tipo: "planta", legenda: ["Planta", q ? `${q[1]} ${q[2].startsWith("s") ? "suítes" : "dorms."}` : "", m ? `${m[1]} m²` : ""].filter(Boolean).join(" · ") };
+  }
+  if (/localiza|mapa|como chegar/.test(t) && cor.colorido < 0.5) return { tipo: "localizacao", legenda: "" };
+  const persp = texto.match(/perspectiva\s+(?:artistica\s+|artística\s+)?ilustrad[ao]\s+(?:d[aoe]s?\s+)?([^.|•\n]{3,40})/i);
+  if (persp || (cor.branco < 0.3 && cor.colorido > 0.25 && texto.length < 400)) {
+    const leg = persp ? persp[1].trim().replace(/\s+(com|e)\s*$/i, "") : "";
+    const ehApto = /apartamento|living|sala|cozinha|dormit|su[ií]te|terra[cç]o|varanda|decorado/i.test(leg + " " + texto.slice(0, 200));
+    const ehFachada = /fachada|portaria|acesso|entrada/i.test(leg);
+    return { tipo: ehFachada ? "fachada" : ehApto ? "foto_apartamento" : "foto_area_comum", legenda: leg ? leg[0].toUpperCase() + leg.slice(1) : "" };
+  }
+  return { tipo: "outro", legenda: "" };
 }
 
 async function classificar(imagens: string[], textos: string[], inicio: number) {
@@ -79,12 +115,13 @@ export async function lerBook(arquivo: File, aoProgresso?: (p: ProgressoBook) =>
 
   // 1) cada página vira imagem (uma por vez: o computador tem pouca memória)
   const blobs = new Map<number, Blob>();
-  const minis: string[] = [], textos: string[] = [];
+  const minis: string[] = [], textos: string[] = [], cores: { branco: number; colorido: number }[] = [];
   for (let n = 1; n <= total; n++) {
     const r = await renderizar(pdf, n);
     blobs.set(n, r.blob);
     minis.push(r.mini);
     textos.push(r.texto);
+    cores.push(r.cor);
     aoProgresso?.({ fase: "paginas", feitas: n, total });
   }
   pdf.destroy?.();
@@ -93,18 +130,21 @@ export async function lerBook(arquivo: File, aoProgresso?: (p: ProgressoBook) =>
   const paginas: PaginaBook[] = [];
   const grupos: number[] = [];
   for (let i = 0; i < total; i += POR_PEDIDO) grupos.push(i);
-  let feitas = 0;
+  let feitas = 0, erroIA = "";
   const fila = [...grupos];
   const trabalhar = async () => {
     while (fila.length) {
       const i = fila.shift()!;
       const ims = minis.slice(i, i + POR_PEDIDO), txs = textos.slice(i, i + POR_PEDIDO);
       let lidas: any[] = [];
-      try { lidas = await classificar(ims, txs, i + 1); } catch (e) { if (!paginas.length && !fila.length) throw e; }
+      if (!erroIA) { try { lidas = await classificar(ims, txs, i + 1); } catch (e) { erroIA = (e as Error).message || "a IA não respondeu"; } }
       ims.forEach((_, k) => {
         const n = i + k + 1;
         const x = lidas.find((y) => Number(y?.pagina) === n) || lidas[k] || {};
-        paginas.push({ n, tipo: String(x.tipo || "outro").toLowerCase().trim(), legenda: String(x.legenda || "").trim(), dados: String(x.dados || "").trim(), texto: txs[k] || "" });
+        let tipo = normalizarTipo(String(x.tipo || ""));
+        let legenda = String(x.legenda || "").trim();
+        if (!tipo || tipo === "outro") { const p = tipoPeloPdf(txs[k] || "", cores[i + k]); if (p.tipo !== "outro") { tipo = p.tipo; legenda ||= p.legenda; } }
+        paginas.push({ n, tipo: tipo || "outro", legenda, dados: String(x.dados || "").trim(), texto: txs[k] || "" });
       });
       feitas += ims.length;
       aoProgresso?.({ fase: "lendo", feitas, total });
@@ -112,17 +152,9 @@ export async function lerBook(arquivo: File, aoProgresso?: (p: ProgressoBook) =>
   };
   await Promise.all([trabalhar(), trabalhar()]);
   paginas.sort((a, b) => a.n - b.n);
-  if (!paginas.some((p) => p.tipo !== "outro")) throw new Error("A IA não conseguiu entender as páginas desse book. Tente de novo em alguns minutos.");
-
-  // 3) os dados do projeto (nome, metragens, lazer, entrega...)
-  aoProgresso?.({ fase: "dados", feitas: 0, total: 1 });
-  let dados: any = {};
-  for (let t = 0; t < 3; t++) {
-    const { data } = await supabase.functions.invoke("inmovya-ia", { body: { acao: "book_dados", arquivo: arquivo.name, paginas: paginas.map(({ n, tipo, legenda, dados, texto }) => ({ n, tipo, legenda, dados, texto: texto.slice(0, 600) })) } });
-    if (data?.ok) { dados = data.dados || {}; break; }
-    if (data?.limite) { await dormir(Math.min(60, Math.max(5, Number(data.espera) || 20)) * 1000); continue; }
-    break; // sem os dados, fica com as imagens: o corretor preenche
-  }
+  if (!paginas.some((p) => p.tipo !== "outro")) throw new Error(`Não achei fotos nem plantas nesse book${erroIA ? ` (a IA respondeu: ${erroIA})` : ""}.`);
+  // o book só completa as imagens: os dados do imóvel vêm do link (Órulo / QuintoAndar)
+  const dados: any = {};
 
   // 4) guarda as páginas úteis (fotos, plantas, implantação) no Inmovya
   const uteis = paginas.filter((p) => USAR_FOTO.includes(p.tipo) || p.tipo === "planta" || p.tipo === "implantacao");
@@ -152,8 +184,21 @@ export async function lerBook(arquivo: File, aoProgresso?: (p: ProgressoBook) =>
     ...paginas.filter((p) => p.url && p.tipo === "planta").map((p) => ({ url: p.url!, legenda: legPlanta.get(p.n) || p.legenda || "Planta", tipo: "planta" as const })),
     ...paginas.filter((p) => p.url && p.tipo === "implantacao").map((p) => ({ url: p.url!, legenda: "Implantação", tipo: "implantacao" as const })),
   ];
-  return { dados, paginas, fotos, plantas };
+  return { dados, paginas, fotos, plantas, erroIA };
 }
+
+const normalizarTipo = (t: string) => {
+  const x = semAc(t).replace(/[^a-z_ ]/g, "").trim();
+  if (!x) return "";
+  if (/implant/.test(x)) return "implantacao";
+  if (/planta/.test(x)) return "planta";
+  if (/fachada/.test(x)) return "fachada";
+  if (/apartamento|decorado|unidade|interior/.test(x)) return "foto_apartamento";
+  if (/area|comum|lazer|foto|perspectiva/.test(x)) return "foto_area_comum";
+  if (/localiza|mapa/.test(x)) return "localizacao";
+  if (/capa/.test(x)) return "capa";
+  return x.replace(/\s+/g, "_");
+};
 
 const num = (v: any) => (Number.isFinite(Number(v)) && Number(v) > 0 ? Number(v) : null);
 const semRua = (t: string) => String(t || "").replace(/\b(rua|r\.|av\.|avenida|alameda|al\.|travessa)\s+[^,.;\n]+,?\s*(n[ºo°.]?\s*)?\d*/gi, "").replace(/\s{2,}/g, " ").trim();
@@ -193,17 +238,9 @@ export function anuncioDoBook(r: ResultadoBook): Anuncio {
   };
 }
 
-/** Junta o book com o anúncio já lido: fotos e plantas do book entram, e o que estiver vazio é preenchido. */
+/** Junta o book com o anúncio lido pelo link: o link manda nos dados; do book entram só as imagens (fotos, plantas e implantação). */
 export function juntarBook(a: Anuncio, r: ResultadoBook): Anuncio {
-  const p = partesDoBook(r);
-  const vazio = (v: any) => v === null || v === undefined || v === "" || (Array.isArray(v) && !v.length);
-  const out: any = { ...a };
-  for (const k of ["titulo", "bairro", "area", "quartos", "suites", "vagas", "preco", "descricao"] as const) if (vazio(out[k]) && !vazio((p as any)[k])) out[k] = (p as any)[k];
   const urls = new Set(a.fotos.map((f) => f.url));
-  out.fotos = [...(p.fotos || []).filter((f) => !urls.has(f.url)), ...a.fotos];
   const pls = new Set((a.plantas || []).map((x) => x.url));
-  out.plantas = [...(a.plantas || []), ...(p.plantas || []).filter((x) => !pls.has(x.url))];
-  out.lazer = [...new Set([...(a.lazer || []), ...(p.lazer || [])])];
-  out.comodidades = [...new Set([...(a.comodidades || []), ...(p.comodidades || [])])];
-  return out as Anuncio;
+  return { ...a, fotos: [...r.fotos.filter((f) => !urls.has(f.url)), ...a.fotos], plantas: [...(a.plantas || []), ...r.plantas.filter((x) => !pls.has(x.url))] };
 }

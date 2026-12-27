@@ -134,11 +134,21 @@ Responda só JSON: {"paginas":[{"pagina":${inicio},"tipo":"...","legenda":"títu
         erro = "a IA não devolveu a lista das páginas";
         break;
       }
-      erro = j?.error?.message || `Groq respondeu ${r.status}`;
+      erro = `${modelo}: ${j?.error?.message || `Groq respondeu ${r.status}`}`;
+      console.error("book_paginas", r.status, erro);
       if (oculto && /reasoning/i.test(erro)) continue;
-      // modelo que aceita menos imagens por pedido: tenta o próximo
       break;
     }
+  }
+  // o modelo não aceitou várias imagens juntas: manda uma por vez
+  if (imagens.length > 1) {
+    const juntas: any[] = [];
+    for (let k = 0; k < imagens.length; k++) {
+      const r1: any = await classificarPaginas(chave, [imagens[k]], [textos[k] || ""], inicio + k);
+      if (r1.erro === "limite") return r1;
+      if (r1.paginas?.[0]) juntas.push({ ...r1.paginas[0], pagina: inicio + k });
+    }
+    if (juntas.length) return { paginas: juntas };
   }
   return { erro };
 }
