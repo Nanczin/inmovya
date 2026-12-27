@@ -356,6 +356,12 @@ async function paginaQA(url: string): Promise<any[]> {
   }
 }
 const pct = (v: number[], p: number) => { if (!v.length) return 0; const s = [...v].sort((a, b) => a - b); const i = (s.length - 1) * p; const lo = Math.floor(i), hi = Math.ceil(i); return s[lo] + (s[hi] - s[lo]) * (i - lo); };
+function semForaDaCurva<T>(l: T[], valor: (x: T) => number): T[] {
+  const v = l.map(valor).filter((x) => Number.isFinite(x) && x > 0);
+  if (v.length < 4) return l;
+  const med = pct(v, 0.5);
+  return l.filter((x) => { const y = valor(x); return y >= med * 0.65 && y <= med * 1.5; });
+}
 async function comparaveis(c: any) {
   const bairro = String(c?.bairro || "").trim();
   const preco = Number(c?.preco) || 0, area = Number(c?.area) || 0;
@@ -394,6 +400,7 @@ async function comparaveis(c: any) {
     (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(v)}-sao-paulo-sp-brasil${faixa}${q}`)))).forEach(juntar);
     iguais = [...achados.values()].filter(parecido);
   }
+  iguais = semForaDaCurva(iguais, (h) => Number(h.salePrice) / Number(h.area));
   // rentabilidade de aluguel que o próprio QuintoAndar calcula para cada anúncio (aluguel ÷ preço, ao mês)
   const rendas = iguais.map((h) => Number(h.yield)).filter((y) => y > 0.001 && y < 0.03);
   const m2 = iguais.map((h) => Number(h.salePrice) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 1000);
@@ -466,6 +473,8 @@ async function comparaveis(c: any) {
     (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(urlAluguel(v))))).forEach(juntarAluguel);
     paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
   }
+  // fora da curva (mobiliado de temporada, erro de anúncio): só fica quem está perto do R$/m² típico
+  paraAlugar = semForaDaCurva(paraAlugar, (h) => valorAluguel(h) / Number(h.area));
   const valoresAluguel = paraAlugar.map(valorAluguel);
   const aluguelM2 = paraAlugar.map((h) => valorAluguel(h) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 0);
   const alugueis = paraAlugar
