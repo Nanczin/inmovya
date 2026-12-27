@@ -1,6 +1,29 @@
 // inmovya-midia: transcreve áudios/vídeos (Whisper no Groq) e descreve fotos (modelo de visão no Groq)
 // das conversas do WhatsApp, com a chave grátis do Groq do próprio Estevão. Guarda em midia_texto.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+// ---- rotação de chaves do Groq: a chave guardada pode ter várias (separadas por vírgula, uma por conta).
+// Cada pedido usa a próxima (divide o uso); se uma bater no limite (429) ou não valer mais, tenta a seguinte.
+const _fetchOriginal = globalThis.fetch.bind(globalThis);
+let _proximaChave = 0;
+globalThis.fetch = (async (entrada: any, init?: any) => {
+  const url = typeof entrada === "string" ? entrada : entrada instanceof URL ? entrada.toString() : entrada?.url || "";
+  if (!/^https:\/\/api\.groq\.com\//.test(url) || !init?.headers) return _fetchOriginal(entrada, init);
+  const cab = new Headers(init.headers);
+  const chaves = (cab.get("Authorization") || "").replace(/^Bearer\s+/i, "").split(/[,;\s]+/).filter(Boolean);
+  if (chaves.length <= 1) return _fetchOriginal(entrada, init);
+  let ultima: Response | null = null;
+  for (let t = 0; t < chaves.length; t++) {
+    const i = (_proximaChave + t) % chaves.length;
+    cab.set("Authorization", `Bearer ${chaves[i]}`);
+    const r = await _fetchOriginal(entrada, { ...init, headers: cab });
+    if (r.status !== 429 && r.status !== 401 && r.status !== 403) { _proximaChave = (i + 1) % chaves.length; return r; }
+    ultima = r;
+  }
+  _proximaChave = (_proximaChave + 1) % chaves.length;
+  return ultima!;
+}) as typeof fetch;
+
+
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
