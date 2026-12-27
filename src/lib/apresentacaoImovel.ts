@@ -21,6 +21,8 @@ export type Anuncio = {
   condominio: number | null;
   iptu: number | null;
   aluguel: number | null;
+  entrega?: string; // previsão de entrega, ex.: "dezembro de 2028" (lançamento / em obra)
+  etapa?: string; // situação da obra (Órulo): Lançamento, Em construção, Pronto novo...
   descricao: string;
   fotos: { url: string; legenda: string }[];
   comodidades: string[];
@@ -292,9 +294,10 @@ export function textoAbertura(a: Anuncio, cliente: string, objetivo: Opcoes["obj
   const oi = nome ? `${nome}, s` : "S";
   const onde = a.bairro ? ` ${noLugar(a.bairro)}` : "";
   const metro = a.pertoMetro ? ", perto do metrô," : "";
-  return objetivo === "moradia"
+  const ent = entregaFutura(a) ? ` A entrega está prevista para ${a.entrega}.` : "";
+  return (objetivo === "moradia"
     ? `${oi}eparei ${esteTipo(a.tipo)}${onde}${metro} pensando no que você me contou sobre a sua moradia. Aqui estão as fotos, os custos mensais e como fica a compra com financiamento.`
-    : `${oi}eparei ${esteTipo(a.tipo)}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei as contas do aluguel, da rentabilidade e da compra financiada.`;
+    : `${oi}eparei ${esteTipo(a.tipo)}${onde}${metro} como opção de investimento. Além das fotos e dos custos, montei as contas do aluguel, da rentabilidade e da compra financiada.`) + ent;
 }
 
 
@@ -448,6 +451,31 @@ export async function juntarComparaveis(d: Anuncio) {
     }
   } catch { /* sem comparativo: segue sem ele */ }
   return d;
+}
+
+const MESES_N = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"];
+const primeiraMaiuscula = (t: string) => (t ? t[0].toUpperCase() + t.slice(1) : t);
+/** "dezembro de 2028", "12/2028" → data (1º dia do mês) */
+export function dataDaEntrega(t?: string): Date | null {
+  const x = String(t || "").toLowerCase().trim();
+  let m = x.match(/([a-zç]+)\s+de\s+(\d{4})/);
+  if (m && MESES_N.indexOf(m[1]) >= 0) return new Date(Number(m[2]), MESES_N.indexOf(m[1]), 1);
+  m = x.match(/(\d{1,2})\s*\/\s*(\d{4})/);
+  if (m) return new Date(Number(m[2]), Number(m[1]) - 1, 1);
+  m = x.match(/(\d{4})/);
+  return m ? new Date(Number(m[1]), 11, 1) : null;
+}
+/** Imóvel que ainda não está pronto (lançamento, na planta, em obra) e tem data de entrega. */
+export function entregaFutura(a: Anuncio): boolean {
+  if (!a.entrega) return false;
+  if (/pronto|usado/i.test(a.etapa || "")) return false;
+  const d = dataDaEntrega(a.entrega);
+  return !d || d.getTime() > Date.now() - 31 * 864e5 || /lan[cç]|constru|obra|planta/i.test(a.etapa || "");
+}
+/** Escreve a entrega do jeito do corretor: "12/2028" vira "dezembro de 2028". */
+export function formatarEntrega(t: string): string {
+  const d = dataDaEntrega(t);
+  return d && /\d/.test(t) && !/[a-z]{4,}/i.test(t) ? `${MESES_N[d.getMonth()]} de ${d.getFullYear()}` : t.trim();
 }
 
 // ---------- contas ----------
@@ -867,6 +895,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
     a.quartos != null && a.quartos > 0 ? plural(a.quartos, "quarto", "quartos") : "",
     a.suites ? plural(a.suites, "suíte", "suítes") : "",
     a.vagas != null ? (a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga") : "",
+    entregaFutura(a) ? `entrega ${a.entrega}` : "",
   ].filter(Boolean);
   const tamTitulo = titulo.length > 46 ? "t-p" : titulo.length > 30 ? "t-m" : "t-g";
   const capaHtml = pagina(
@@ -897,7 +926,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
            ${a.preco ? `<div><span>Valor</span><b>${brl0(a.preco)}</b></div>` : ""}
            ${c.custoMes ? `<div><span>Custo fixo/mês</span><b>${brl0(c.custoMes)}</b></div>` : ""}
            ${o.objetivo === "investimento" && o.aluguel ? `<div><span>${(o.aluguelFonte || "") === "mercado" ? "Aluguel de mercado" : o.aluguelEstimado ? "Aluguel de referência" : "Aluguel anunciado"}</span><b>${brl0(o.aluguel)}</b></div>` : ""}
-           ${a.preco && a.area ? `<div><span>Preço por m²</span><b>${brl0(a.preco / a.area)}</b></div>` : ""}
+           ${entregaFutura(a) ? `<div><span>Entrega prevista</span><b>${esc(primeiraMaiuscula(a.entrega!))}</b></div>` : a.preco && a.area ? `<div><span>Preço por m²</span><b>${brl0(a.preco / a.area)}</b></div>` : ""}
          </div>
          <div class="corretor">${o.corretorFoto ? `<div class="avatar foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<br><span>${esc(o.corretorEmpresa)}</span>` : ""}<br><span>${esc(o.corretorFone)}</span></div></div>
        </div>
@@ -956,6 +985,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
   if (a.condominio) celulas.push(`<div><span>Condomínio</span><b>${brl0(a.condominio)}</b><small>por mês</small></div>`);
   if (a.iptu) celulas.push(`<div><span>IPTU</span><b>${brl0(a.iptu)}</b><small>por mês</small></div>`);
   if (a.condominio || a.iptu) celulas.push(`<div class="n-escuro"><span>Custo fixo</span><b>${brl0(c.custoMes)}</b><small>por mês</small></div>`);
+  if (entregaFutura(a)) celulas.push(`<div class="n-escuro"><span>Entrega prevista</span><b>${esc(primeiraMaiuscula(a.entrega!))}</b><small>${esc(a.etapa && !/pronto/i.test(a.etapa) ? a.etapa : "na planta")}</small></div>`);
   if (celulas.length < 4 && a.mercado?.m2Medio) celulas.push(`<div><span>Média da região</span><b>${brl0(a.mercado.m2Medio)}</b><small>por m², imóveis parecidos</small></div>`);
   if (celulas.length < 4 && a.mercado?.aluguelP50) celulas.push(`<div><span>Aluguel típico</span><b>${brl0(a.mercado.aluguelP50)}</b><small>por mês na região</small></div>`);
   if (celulas.length < 4 && a.tabela?.precoMax && a.tabela.precoMax > (a.preco || 0)) celulas.push(`<div><span>Unidades até</span><b>${brl0(a.tabela.precoMax)}</b><small>tabela de ${esc(a.tabela.mes)}</small></div>`);

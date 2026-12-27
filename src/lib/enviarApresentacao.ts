@@ -3,7 +3,7 @@
 // Regras do Estevão: sem link do anúncio, sem portal e sem rua; só o preço cheio; termina com pergunta.
 import { supabase } from "@/integrations/supabase/client";
 import { brl0 } from "@/lib/fluxoObra";
-import { calcular, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { calcular, entregaFutura, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const pn = (n?: string | null) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ""; };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -30,13 +30,13 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   if (a.pertoMetro) extra.push("perto do metrô");
   linhas.push(`🚗 ${extra.join(" · ")}`);
   if (a.preco) linhas.push(`💰 Valor: ${/órulo/i.test(a.fonte || "") ? "a partir de " : ""}*${brl0(a.preco)}*`);
+  if (entregaFutura(a)) linhas.push(`🗓️ Entrega prevista: *${a.entrega}*`);
   const custos: string[] = [];
   if (a.condominio) custos.push(`condomínio ${brl0(a.condominio)}`);
   if (a.iptu) custos.push(`IPTU ${brl0(a.iptu)}`);
   if (custos.length) linhas.push(`🧾 ${custos.join(" · ")}${custos.length > 1 ? ` (≈ ${brl0(c.custoMes)}/mês)` : ""}`);
-  if (o.objetivo === "investimento" && o.aluguel) {
-    linhas.push(`📈 Aluguel ${o.aluguelEstimado ? "estimado" : ""} ≈ ${brl0(o.aluguel)}/mês (${c.investimento.brutoPct.toFixed(2).replace(".", ",")}% a.m. bruto)`.replace("  ", " "));
-  }
+  // rentabilidade nas mensagens: sempre pela referência de 1% ao mês sobre o valor
+  if (a.preco) linhas.push(`📈 Referência de rentabilidade: *1% ao mês* ≈ ${brl0(a.preco * 0.01)}/mês de aluguel`);
   if (a.preco && o.entradaPct) linhas.push(`🏦 Financiado: entrada de ${brl0(c.financiamento.entrada)} (${o.entradaPct}%) e parcela a partir de ${brl0(c.financiamento.price)}`);
   const com = [...(a.comodidades || [])].slice(0, 6);
   if (com.length) linhas.push(`✨ ${com.join(", ")}`);

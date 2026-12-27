@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw, CalendarClock, BookOpen } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, aluguelDeMercado, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, aluguelDeMercado, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes, formatarEntrega } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel, gerarPdfApresentacao, nomeArquivo } from "@/lib/enviarApresentacao";
 import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
@@ -451,6 +451,10 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 <label className="block text-xs">
                   <span className="text-muted-foreground">Andar</span>
                   <Input value={a.andar} onChange={(e) => mudarA({ andar: e.target.value })} className="h-9" />
+                </label>
+                <label className="block text-xs">
+                  <span className="text-muted-foreground">Entrega prevista (se não estiver pronto)</span>
+                  <Input value={a.entrega || ""} onChange={(e) => mudarA({ entrega: e.target.value })} onBlur={(e) => e.target.value.trim() && mudarA({ entrega: formatarEntrega(e.target.value) })} placeholder="ex.: 12/2028" className="h-9" />
                 </label>
                 <CampoNum rotulo="Área" sufixo="m²" valor={a.area} onChange={(v) => mudarA({ area: v })} />
                 <CampoNum rotulo="Quartos" valor={a.quartos} onChange={(v) => mudarA({ quartos: v })} />

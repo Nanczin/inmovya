@@ -34,6 +34,8 @@ const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML,
 
 type Anuncio = {
   fonte: string;
+  entrega?: string; // "dezembro de 2028" (só imóvel que ainda não está pronto)
+  etapa?: string;
   titulo: string;
   tipo: string;
   bairro: string;
@@ -307,12 +309,24 @@ async function orulo(id: string): Promise<{ dados?: Anuncio; erro?: string }> {
   a.comodidades = unicos.filter((x) => !a.lazer.includes(x)).slice(0, 14);
   a.pertoMetro = /metr[ôo]/i.test(`${a.descricao} ${unicos.join(" ")}`);
   const etapa = String(b.stage || b.status || "");
+  a.etapa = etapa;
+  a.entrega = dataEntrega(b.opening_date);
   a.avisos = [
     `Empreendimento ${etapa ? `(${etapa}) ` : ""}da Órulo: valores "a partir de", da unidade mais barata, pelo preço cheio da tabela${b.opening_date ? ` · entrega ${String(b.opening_date).slice(3)}` : ""}.`,
     a.tabela ? `Tabela de ${a.tabela.mes}: ${a.tabela.disponiveis} unidades disponíveis, ${a.tabela.plantas.length} plantas${a.plantas?.length ? ` e ${a.plantas.length} imagens de planta` : ""} (página "Plantas e valores" da apresentação).` : "",
     "Os valores da Órulo saem da tabela do mês e podem mudar: confira com a incorporadora antes de enviar.",
   ].filter(Boolean);
   return { dados: a };
+}
+
+// "31/12/2028" ou "2028-12-31" → "dezembro de 2028"
+function dataEntrega(v: any): string {
+  const t = String(v || "").trim();
+  let m = t.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/), mes = 0, ano = 0;
+  if (m) { mes = Number(m[2]); ano = Number(m[3]); }
+  else if ((m = t.match(/^(\d{4})-(\d{1,2})/))) { ano = Number(m[1]); mes = Number(m[2]); }
+  else if ((m = t.match(/^(\d{1,2})\/(\d{4})$/))) { mes = Number(m[1]); ano = Number(m[2]); }
+  return mes >= 1 && mes <= 12 && ano > 2000 ? `${MESES[mes - 1]} de ${ano}` : "";
 }
 
 // ---------- comparativo de mercado: imóveis parecidos (QuintoAndar + Órulo) e a rentabilidade de aluguel do bairro ----------

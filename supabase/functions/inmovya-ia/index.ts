@@ -45,6 +45,7 @@ IMPORTANTE — quem disse o quê: só o que o LEAD escreveu conta para a etapa e
 Lead que não respondeu nada fica na etapa em que está (ou 20%). "70%" exige que o próprio LEAD tenha pedido ou discutido simulação, proposta, valores, visita ou documentos. No "motivo", cite a frase do LEAD que justifica a etapa.
 Regras das mensagens sugeridas: escreva como o corretor, espelhando o jeito de escrever do lead (formal/informal, tamanho, emojis); curta (no máximo 3 frases);
 SEMPRE termine com uma pergunta inteligente que leve o cliente a um próximo passo; nunca cite descontos, bônus ou "novo valor" (só o preço cheio);
+quando falar de rentabilidade, use SEMPRE a referência de 1% ao mês sobre o valor do imóvel (ex.: imóvel de R$ 500 mil ≈ R$ 5 mil/mês de aluguel); em imóvel que ainda não está pronto (lançamento, na planta, em obra), cite SEMPRE a data de entrega prevista;
 nunca mande link de anúncio nem a rua/endereço exato (endereço só no agendamento da visita); respeite prazos, condições e o que o lead pediu (ex.: "me chama em janeiro").
 Seja objetivo e honesto: se a conversa não traz informação, diga que não traz. Responda SEMPRE em português do Brasil e SOMENTE com JSON válido.`;
 
