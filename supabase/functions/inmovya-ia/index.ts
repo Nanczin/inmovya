@@ -1048,6 +1048,18 @@ Deno.serve(async (req) => {
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 
+    if (acao === "book_dados") {
+      // junta o que a IA viu em cada página do book e tira os dados do empreendimento para a apresentação
+      const ps: any[] = Array.isArray(corpo.paginas) ? corpo.paginas.slice(0, 120) : [];
+      const resumo = ps.map((x: any) => `Pág. ${x.n} [${x.tipo || "?"}] ${x.legenda || ""} — ${corta(String(x.dados || ""), 500)}${x.texto ? ` | texto: ${corta(String(x.texto), 600)}` : ""}`).join("\n");
+      const r = await chamarGroq(chave, modelo, [
+        { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo. Lê o resumo do book de vendas de um empreendimento e organiza os dados. Responda só JSON, em português correto." },
+        { role: "user", content: `Arquivo: ${String(corpo.arquivo || "")}\nPáginas do book:\n${corta(resumo, 24000)}\n\nRegras: não invente nada que não esteja no book; deixe null/vazio o que não aparecer. NUNCA escreva a rua nem o número do endereço (só bairro e cidade). Valores em reais inteiros, áreas em m².\nResponda: {"nome":"nome do empreendimento","construtora":"incorporadora/construtora","bairro":"","cidade":"São Paulo","uf":"SP","tipo":"Apartamento|Studio|Cobertura|Casa|Sala comercial","area_min":null,"area_max":null,"quartos_min":null,"quartos_max":null,"suites":null,"vagas_min":null,"vagas_max":null,"preco_a_partir":null,"entrega":"mês/ano ou vazio","andares":null,"torres":null,"unidades":null,"lazer":["itens de lazer"],"diferenciais":["diferenciais do projeto e das unidades"],"descricao":"2 parágrafos curtos, vendedores e verdadeiros, sobre o empreendimento e a região (sem rua)","plantas":[{"pagina":0,"legenda":"Planta 2 dorms. · 68 m²"}]}` },
+      ], 2200);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
+      return responder(r.json ? { ok: true, dados: r.json } : { ok: false, erro: r.erro || "Não consegui organizar os dados do book." });
+    }
+
     if (acao === "testar") {
       const r = await chamarGroq(chave, modelo, [{ role: "system", content: "Responda só com JSON." }, { role: "user", content: 'Responda {"ok":true,"frase":"uma frase curta de boas-vindas para um corretor"}' }], 500);
       if (r.json) await sb.from("ia_config").update({ modelo: r.modelo }).eq("user_id", u.user.id);

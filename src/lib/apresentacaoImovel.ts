@@ -31,7 +31,7 @@ export type Anuncio = {
   avisos: string[];
   // só empreendimentos (Órulo): tabela do mês e imagens das plantas
   tabela?: TabelaEmp | null;
-  plantas?: { url: string; legenda: string }[];
+  plantas?: { url: string; legenda: string; tipo?: "planta" | "implantacao" }[];
   // comparativo de mercado (anúncios parecidos) e a rentabilidade de aluguel do bairro
   comparaveis?: Comparavel[];
   centro?: { lat: number; lon: number } | null; // centro do BAIRRO (nunca o endereço): para o mapa da região
@@ -1012,10 +1012,13 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
       });
     }
   }
-  const nPl = (a.plantas || []).length;
-  (a.plantas || []).forEach((p, i) => blocos.push({
+  const soPlantas = (a.plantas || []).filter((p) => p.tipo !== "implantacao");
+  const nPl = soPlantas.length;
+  (a.plantas || []).forEach((p) => blocos.push({
     h: 105, flex: true,
-    html: (pr) => `<h2 class="secao${pr ? "" : " mt"}"><em>Planta ${i + 1} de ${nPl}</em>${esc(p.legenda || "Planta")}</h2><div class="planta-cheia" style="background-image:${urlCss(src(p.url))}"></div>`,
+    html: (pr) => p.tipo === "implantacao"
+      ? `<h2 class="secao${pr ? "" : " mt"}"><em>O condomínio visto de cima</em>${esc(p.legenda || "Implantação")}</h2><div class="planta-cheia" style="background-image:${urlCss(src(p.url))}"></div>`
+      : `<h2 class="secao${pr ? "" : " mt"}"><em>Planta ${soPlantas.indexOf(p) + 1} de ${nPl}</em>${esc(p.legenda || "Planta")}</h2><div class="planta-cheia" style="background-image:${urlCss(src(p.url))}"></div>`,
   }));
   if (temLocal) blocos.push({ h: 30 + (a.pertoMetro ? 9 : 0) + Math.ceil(grupos.length / 3) * 24, html: (pr) => localBloco(!pr) });
   if (mapaHtml) blocos.push({ h: 80, flex: true, html: () => mapaHtml });

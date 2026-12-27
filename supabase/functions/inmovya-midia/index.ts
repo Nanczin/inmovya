@@ -100,6 +100,49 @@ async function descrever(chave: string, b64: string, mime: string, legenda = "")
   return { erro };
 }
 
+// ---- book do projeto (PDF da incorporadora): a IA olha as páginas (até 4 por vez) e diz o que cada uma mostra
+const TIPOS_BOOK = "capa | fachada | foto_area_comum | foto_apartamento | planta | implantacao | localizacao | tabela_precos | ficha_tecnica | texto | outro";
+function jsonDe(t: string): any {
+  const limpo = t.replace(/<think>[\s\S]*?<\/think>/g, "").replace(/```json|```/g, "");
+  const i = limpo.indexOf("{"), j = limpo.lastIndexOf("}");
+  try { return i >= 0 ? JSON.parse(limpo.slice(i, j + 1)) : null; } catch { return null; }
+}
+async function classificarPaginas(chave: string, imagens: string[], textos: string[], inicio: number) {
+  const lista = await modelosVisao(chave);
+  if (!lista.length) return { erro: "A sua conta do Groq não tem nenhum modelo que lê imagens agora." };
+  const pedido = `Estas são ${imagens.length} páginas (na ordem, começando na página ${inicio}) do book de vendas de um empreendimento imobiliário em São Paulo.
+Para CADA página diga o que ela mostra. Tipos: ${TIPOS_BOOK}.
+- "planta": desenho da planta de um apartamento/unidade (vista de cima, com cômodos).
+- "implantacao": desenho do terreno/condomínio inteiro visto de cima, com as áreas de lazer numeradas.
+- "fachada": perspectiva do prédio por fora. "foto_area_comum": piscina, academia, salão, rooftop, lobby etc. "foto_apartamento": sala, cozinha, quarto, varanda do decorado.
+- "localizacao": mapa ou texto sobre a região. "ficha_tecnica": quadro com dados (terreno, torres, andares, unidades, vagas, entrega, arquitetura, construtora).
+Em "dados", copie os números e nomes visíveis que importam (nome do empreendimento, metragens, dormitórios, suítes, vagas, entrega, construtora/incorporadora, itens de lazer, preços). Não invente.
+${textos.some((t) => t) ? `Texto que já veio no PDF de cada página:\n${textos.map((t, k) => `Página ${inicio + k}: ${t ? t.slice(0, 700) : "(sem texto)"}`).join("\n")}\n` : ""}
+Responda só JSON: {"paginas":[{"pagina":${inicio},"tipo":"...","legenda":"título curto em português para o cliente (ex.: Piscina adulto, Planta 2 dorms. 68 m²)","dados":"..."}]}`;
+  let erro = "";
+  for (const modelo of lista.slice(0, 3)) {
+    for (const oculto of [true, false]) {
+      const corpo: any = { model: modelo, temperature: 0.1, max_tokens: 1800, messages: [{ role: "user", content: [{ type: "text", text: pedido }, ...imagens.map((u) => ({ type: "image_url", image_url: { url: u } }))] }] };
+      if (oculto) corpo.reasoning_format = "hidden";
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+      const j = await r.json().catch(() => null);
+      if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+      if (r.ok) {
+        const js = jsonDe(String(j?.choices?.[0]?.message?.content || ""));
+        const ps = Array.isArray(js?.paginas) ? js.paginas : [];
+        if (ps.length) return { paginas: ps };
+        erro = "a IA não devolveu a lista das páginas";
+        break;
+      }
+      erro = j?.error?.message || `Groq respondeu ${r.status}`;
+      if (oculto && /reasoning/i.test(erro)) continue;
+      // modelo que aceita menos imagens por pedido: tenta o próximo
+      break;
+    }
+  }
+  return { erro };
+}
+
 Deno.serve(async (req) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
@@ -108,6 +151,16 @@ Deno.serve(async (req) => {
     const { data: u } = await sb.auth.getUser();
     if (!u?.user) return responder({ ok: false, erro: "Faça login no Inmovya." }, 401);
     const c = await req.json().catch(() => ({}));
+    if (c.acao === "book_paginas") {
+      const { data: cfgB } = await sb.from("ia_config").select("groq_key").maybeSingle();
+      const chaveB = String(cfgB?.groq_key || "").trim();
+      if (!chaveB) return responder({ ok: false, erro: "Ligue a Inmovya IA com a chave do Groq (Configurações)." });
+      const imgs = (Array.isArray(c.imagens) ? c.imagens : []).slice(0, 5).map(String);
+      if (!imgs.length) return responder({ ok: false, erro: "Sem páginas." });
+      const r: any = await classificarPaginas(chaveB, imgs, (Array.isArray(c.textos) ? c.textos : []).map(String), Number(c.inicio) || 1);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera });
+      return responder(r.paginas ? { ok: true, paginas: r.paginas } : { ok: false, erro: r.erro || "Não consegui ler as páginas." });
+    }
     const msgId = String(c.msg_id || "");
     if (msgId) {
       const { data: ja } = await sb.from("midia_texto").select("texto").eq("msg_id", msgId).maybeSingle();
