@@ -474,7 +474,9 @@ async function comparaveis(c: any) {
     paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
   }
   // fora da curva (mobiliado de temporada, erro de anúncio): só fica quem está perto do R$/m² típico
-  paraAlugar = semForaDaCurva(paraAlugar, (h) => valorAluguel(h) / Number(h.area));
+  // régua: aluguel normal fica entre ~0,3% e 1,2% ao mês do valor de um imóvel igual (ajustado pela metragem)
+  const regua = (h: any) => { const ar = Number(h.area) || area || 1; const valorIgual = preco * (area ? ar / area : 1); const pctMes = valorAluguel(h) / valorIgual; return pctMes >= 0.003 && pctMes <= 0.012; };
+  paraAlugar = semForaDaCurva(paraAlugar.filter(regua), (h) => valorAluguel(h) / Number(h.area));
   const valoresAluguel = paraAlugar.map(valorAluguel);
   const aluguelM2 = paraAlugar.map((h) => valorAluguel(h) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 0);
   const alugueis = paraAlugar
