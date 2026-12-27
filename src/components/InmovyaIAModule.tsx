@@ -434,11 +434,11 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
       {it.motivo && <p className="text-xs text-muted-foreground">Etapa: {it.motivo}</p>}
       {chips.length > 0 && <div className="flex flex-wrap gap-1.5">{chips.map((c, i) => <span key={i} className="text-[11px] rounded-full border px-2 py-0.5">{c}</span>)}</div>}
       {it.objecoes && it.objecoes.length > 0 && <p className="text-xs"><b>Objeções:</b> {it.objecoes.join(" · ")}</p>}
-      {msg && (
+      {(it.mensagem_sugerida || telefone) && (
         <div className="space-y-1.5">
-          <Textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={3} className="text-sm" />
+          <Textarea value={msg} onChange={(e) => setMsg(e.target.value)} rows={3} className="text-sm" placeholder="Escreva a mensagem para o lead" />
           <div className="flex flex-wrap gap-2">
-            <Button size="sm" variant="outline" className="gap-1" onClick={() => { navigator.clipboard.writeText(msg); toast.success("Mensagem copiada"); }}><Copy className="w-3.5 h-3.5" /> Copiar</Button>
+            <Button size="sm" variant="outline" className="gap-1" disabled={!msg.trim()} onClick={() => { navigator.clipboard.writeText(msg); toast.success("Mensagem copiada"); }}><Copy className="w-3.5 h-3.5" /> Copiar</Button>
             {telefone && <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirWhatsAppComAviso((x) => (x.variant ? toast.error(x.title, { description: x.description }) : toast(x.title, { description: x.description })), telefone, msg)}><MessageCircle className="w-3.5 h-3.5" /> Abrir no WhatsApp Web</Button>}
             {telefone && onConversa && <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => onConversa(msg)}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar pelo Inmovya</Button>}
             {telefone && <Button size="sm" variant="outline" className="gap-1" title="Escolher dia e hora (pode ir com a apresentação em PDF)" onClick={() => setAgendar(true)}><CalendarClock className="w-3.5 h-3.5" /> Agendar envio</Button>}
