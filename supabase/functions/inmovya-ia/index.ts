@@ -551,7 +551,6 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   // intercala as duas fontes (o melhor de cada uma primeiro)
   const juntos: any[] = [];
   for (let i = 0; i < Math.max(lqa.length, lisOr.length) && juntos.length < 12; i++) { if (lqa[i]) juntos.push(lqa[i]); if (lisOr[i] && juntos.length < 12) juntos.push(lisOr[i]); }
-  if (lisOr.length) avisos.push(`Órulo: empreendimentos com preço "a partir de" (unidade mais barata). ${(or as any)?.disclaimer || ""}`.trim());
   const nomes = [usaQA ? "QuintoAndar" : "", usaOR && temOrulo ? "Órulo" : ""].filter(Boolean).join(" + ");
   return { ...base, imoveis: juntos, avisos, filtros: { ...f, resumo: `${f.resumo || ""}${nomes ? ` · ${nomes}` : ""}`.replace(/^ · /, "") }, analisados: (base.analisados || 0) + lisOr.length };
 }
