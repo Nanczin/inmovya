@@ -8,7 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { Check, Download, ExternalLink, Eye, Loader2, Maximize2, SendHorizonal, Star } from "lucide-react";
+import { CalendarClock, Check, Download, ExternalLink, Eye, Loader2, Maximize2, SendHorizonal, Star } from "lucide-react";
+import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
 import { FotoLead } from "@/components/FotoLead";
 import { brl0 } from "@/lib/fluxoObra";
 import { abrirPdf, lerAnuncio, opcoesPadrao, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
@@ -38,6 +39,7 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
   const [mexeuTexto, setMexeuTexto] = useState(false);
   const [etapa, setEtapa] = useState(""); // andamento do envio
   const [pdf, setPdf] = useState<Blob | null>(null);
+  const [agendarPdf, setAgendarPdf] = useState<Blob | null>(null);
 
   useEffect(() => {
     if (!aberto || !link) return;
@@ -141,6 +143,20 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
     }
   };
 
+  // agendar: gera o PDF agora (pronto) e marca o dia e a hora do envio
+  const prepararAgendamento = async () => {
+    if (!a || !o) return;
+    if (!lead?.telefone) return toast.error("Escolha o lead (com telefone) que vai receber.");
+    if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
+    try {
+      const b = await garantirPdf();
+      setAgendarPdf(b);
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui gerar o PDF.");
+    } finally {
+      setEtapa("");
+    }
+  };
   const ocupado = !!etapa;
   return (
     <Dialog open={aberto} onOpenChange={(v) => !v && !ocupado && onFechar()}>
@@ -225,8 +241,10 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
               {onAbrirEditor && <Button variant="ghost" size="sm" className="gap-1" disabled={ocupado} onClick={() => onAbrirEditor(link, lead?.id)}><Maximize2 className="w-3.5 h-3.5" /> Editor completo</Button>}
               <Button variant="outline" size="sm" className="gap-1" disabled={ocupado} onClick={() => abrirPdf(a, { ...o, cliente: lead?.nome || o.cliente }).then((ok) => !ok && toast.error("Libere pop-ups para ver a prévia."))}><Eye className="w-3.5 h-3.5" /> Ver</Button>
               <Button variant="outline" size="sm" className="gap-1" disabled={ocupado} onClick={baixar}><Download className="w-3.5 h-3.5" /> Baixar PDF</Button>
+              <Button variant="outline" size="sm" className="gap-1" disabled={ocupado || !lead?.telefone} title="Gera o PDF agora e envia no dia e hora que você escolher" onClick={prepararAgendamento}><CalendarClock className="w-3.5 h-3.5" /> Agendar envio</Button>
               <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={ocupado || !lead?.telefone} onClick={enviar}><SendHorizonal className="w-3.5 h-3.5" /> Enviar pelo WhatsApp</Button>
             </div>
+            {agendarPdf && lead && <AgendarEnvioDialog aberto onFechar={() => setAgendarPdf(null)} lead={lead} textoInicial={texto} pdfPronto={{ blob: agendarPdf, nome: nomeArquivo(a, lead.nome || ""), titulo: a.titulo }} onAgendado={() => { registrar("agendada"); onFechar(); }} />}
           </div>
         )}
       </DialogContent>

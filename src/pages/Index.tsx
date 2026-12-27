@@ -21,6 +21,7 @@ import { ArenaModule } from "@/components/ArenaModule";
 import { MetasDoDia } from "@/components/arena/MetasDoDia";
 import { TaskViewDialog } from "@/components/dialogs/TaskViewDialog";
 import { LembretesPopup } from "@/components/LembretesPopup";
+import { AgendadorEnvios } from "@/components/AgendarEnvio";
 import { avisarInmovyaPronto } from "@/components/SplashInmovya";
 
 // Telas carregadas sob demanda: o Inmovya abre mais rápido. Depois de abrir, elas são baixadas em segundo plano,
@@ -310,6 +311,7 @@ const Index = () => {
     <SincronizacaoWhatsApp />
     <IAAutomatica />
     <Copiloto onIr={handleNavigation} />
+    <AgendadorEnvios />
     {activeModule !== "historico" && <AcaoAoVivo onAbrir={() => setActiveModule("historico")} />}
     <SincronizarFotos />
     <DecisaoWhatsApp />

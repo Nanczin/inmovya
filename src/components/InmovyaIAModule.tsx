@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2 } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock } from "lucide-react";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
@@ -18,6 +18,7 @@ import { abrirWhatsAppComAviso } from "@/lib/agendaIrPara";
 import { aplicarEtiquetasPendentes, buscarImoveisDetalhado, buscarIdealPelaConversa, iaRodando, lerConfig, rodadaIA, salvarConfig, testarChave, type IAConfig, type Imovel, type LeadIA, type Progresso } from "@/lib/inmovyaIA";
 import { confirmar } from "@/lib/confirmar";
 import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
+import { AgendarEnvioDialog, EnviosAgendados } from "@/components/AgendarEnvio";
 import { FontesBusca } from "@/components/FontesBusca";
 
 const db = supabase as any;
@@ -195,6 +196,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   return (
     <div className={compacto ? "p-4 space-y-4" : "p-4 md:p-6 max-w-6xl mx-auto space-y-5"}>
       <OpenWAStatus />
+      <EnviosAgendados />
       <div className="flex flex-wrap items-center gap-3">
         {!compacto && <Brain className="w-7 h-7 text-amber-500" />}
         <div className={compacto ? "hidden" : "flex-1 min-w-[220px]"}>
@@ -369,6 +371,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
 function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca, onFeito }: { onFeito?: (feito: boolean) => void; it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
+  const [agendar, setAgendar] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
     if (!(await confirmar(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`))) return;
@@ -438,6 +441,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
             <Button size="sm" variant="outline" className="gap-1" onClick={() => { navigator.clipboard.writeText(msg); toast.success("Mensagem copiada"); }}><Copy className="w-3.5 h-3.5" /> Copiar</Button>
             {telefone && <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirWhatsAppComAviso((x) => (x.variant ? toast.error(x.title, { description: x.description }) : toast(x.title, { description: x.description })), telefone, msg)}><MessageCircle className="w-3.5 h-3.5" /> Abrir no WhatsApp Web</Button>}
             {telefone && onConversa && <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => onConversa(msg)}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar pelo Inmovya</Button>}
+            {telefone && <Button size="sm" variant="outline" className="gap-1" title="Escolher dia e hora (pode ir com a apresentação em PDF)" onClick={() => setAgendar(true)}><CalendarClock className="w-3.5 h-3.5" /> Agendar envio</Button>}
           </div>
         </div>
       )}
@@ -506,6 +510,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? "Clique em Buscar para procurar no QuintoAndar." : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
         )}
       </div>
+      {agendar && <AgendarEnvioDialog aberto onFechar={() => setAgendar(false)} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} textoInicial={msg} />}
       {enviarLink && <EnviarImovelDialog aberto onFechar={() => setEnviarLink(null)} link={enviarLink} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} onAbrirEditor={(link, leadId) => { setEnviarLink(null); onIr?.("apresentacao", { link, leadId }); }} />}
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
     </div>
