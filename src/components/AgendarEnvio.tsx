@@ -6,10 +6,11 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { toast } from "sonner";
-import { CalendarClock, Eye, FileText, Loader2, Pencil, RotateCcw, SendHorizonal, X } from "lucide-react";
+import { CalendarClock, Eye, FileText, Loader2, Pause, Pencil, Play, RotateCcw, SendHorizonal, Settings2, X } from "lucide-react";
 import { FotoLead } from "@/components/FotoLead";
 import { confirmar } from "@/lib/confirmar";
-import { agendarEnvio, cancelarAgendado, editarAgendado, horariosRapidos, linkDoPdf, listarAgendados, MUDOU_AGENDA, paraCampo, processarAgendados, remarcarAgendado, type EnvioAgendado } from "@/lib/agendamentos";
+import { agendarEnvio, cancelarAgendado, contagemFila, editarAgendado, horariosRapidos, lerConfigFila, linkDoPdf, listarAgendados, MUDOU_AGENDA, paraCampo, previsaoFila, processarAgendados, remarcarAgendado, salvarConfigFila, ultimoEnvioAgendado, type ConfigFila, type EnvioAgendado } from "@/lib/agendamentos";
+import { getIntervaloEnvioMin } from "@/lib/openwa";
 
 const db = supabase as any;
 type LeadMin = { id?: string | null; nome?: string | null; telefone?: string | null };
@@ -130,7 +131,17 @@ export function EnviosAgendados() {
   const [lista, setLista] = useState<EnvioAgendado[]>([]);
   const [editando, setEditando] = useState<{ id: string; quando: string } | null>(null);
   const [editarEnvio, setEditarEnvio] = useState<EnvioAgendado | null>(null);
-  const carregar = () => listarAgendados().then(setLista).catch(() => {});
+  const [cfg, setCfg] = useState<ConfigFila>(lerConfigFila());
+  const [verCfg, setVerCfg] = useState(false);
+  const [ultimo, setUltimo] = useState(0);
+  const [cont, setCont] = useState({ naHora: 0, noDia: 0 });
+  const carregar = () => {
+    setCfg(lerConfigFila());
+    listarAgendados().then(setLista).catch(() => {});
+    ultimoEnvioAgendado().then(setUltimo).catch(() => {});
+    contagemFila().then(setCont).catch(() => {});
+  };
+  const mudarCfg = (c: Partial<ConfigFila>) => { salvarConfigFila(c); setCfg(lerConfigFila()); };
   useEffect(() => {
     carregar();
     const f = () => carregar();
@@ -140,6 +151,8 @@ export function EnviosAgendados() {
   }, []);
   if (!lista.length) return null;
   const pendentes = lista.filter((e) => e.status !== "enviado");
+  const prev = previsaoFila(lista, cfg, getIntervaloEnvioMin(), ultimo);
+  const hora = (d: Date) => d.toLocaleString("pt-BR", { weekday: d.toDateString() === new Date().toDateString() ? undefined : "short", hour: "2-digit", minute: "2-digit" });
   const enviados = lista.filter((e) => e.status === "enviado");
   const cor: Record<string, string> = { agendado: "bg-sky-500/15 text-sky-700 dark:text-sky-300", enviando: "bg-amber-500/15 text-amber-700 dark:text-amber-300", erro: "bg-red-500/15 text-red-700 dark:text-red-300", enviado: "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300" };
   const rot: Record<string, string> = { agendado: "agendado", enviando: "enviando…", erro: "não foi", enviado: "enviado" };
@@ -150,7 +163,8 @@ export function EnviosAgendados() {
         <div className="flex flex-wrap items-center gap-1.5">
           <b className="truncate">{e.nome || e.telefone}</b>
           <span className={`rounded-full px-1.5 py-0.5 text-[10px] ${cor[e.status] || ""}`}>{rot[e.status] || e.status}</span>
-          <span className="text-muted-foreground">{e.status === "enviado" && e.enviado_em ? `enviado ${dataHora(e.enviado_em)}` : dataHora(e.quando)}</span>
+          <span className="text-muted-foreground">{e.status === "enviado" && e.enviado_em ? `enviado ${dataHora(e.enviado_em)}` : `marcado ${dataHora(e.quando)}`}</span>
+          {e.status === "agendado" && prev.get(e.id) && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]" title="Posição na fila e horário previsto (com intervalo, limites e horário de envio)">{prev.get(e.id)!.pos}º na fila · sai ~{hora(prev.get(e.id)!.sai)}</span>}
         </div>
         {e.pdf_caminho && <button type="button" title="Ver o PDF que vai ser enviado" className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300 hover:underline" onClick={async () => { const u = await linkDoPdf(e.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); }}><FileText className="w-3 h-3" /> {e.titulo || e.pdf_nome || "Apresentação em PDF"}</button>}
         {e.texto && <p className="text-muted-foreground line-clamp-2 whitespace-pre-wrap">{e.texto}</p>}
@@ -175,7 +189,29 @@ export function EnviosAgendados() {
   );
   return (
     <div className="rounded-xl border p-3 space-y-2">
-      <div className="flex items-center gap-2"><CalendarClock className="w-4 h-4 text-amber-500" /><b className="text-sm">Envios agendados</b><span className="text-xs text-muted-foreground">{pendentes.filter((e) => e.status === "agendado").length} na fila</span></div>
+      <div className="flex flex-wrap items-center gap-2">
+        <CalendarClock className="w-4 h-4 text-amber-500" /><b className="text-sm">Envios agendados</b>
+        <span className="text-xs text-muted-foreground">{pendentes.filter((e) => e.status === "agendado").length} na fila · {cont.naHora}/{cfg.maxHora || "∞"} na última hora · {cont.noDia}/{cfg.maxDia || "∞"} hoje</span>
+        <div className="ml-auto flex gap-1">
+          <Button size="sm" variant={cfg.pausada ? "default" : "outline"} className="h-7 text-xs gap-1" onClick={() => mudarCfg({ pausada: !cfg.pausada })}>{cfg.pausada ? <><Play className="w-3.5 h-3.5" /> Retomar fila</> : <><Pause className="w-3.5 h-3.5" /> Pausar fila</>}</Button>
+          <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setVerCfg((v) => !v)}><Settings2 className="w-3.5 h-3.5" /> Fila</Button>
+        </div>
+      </div>
+      {cfg.pausada && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">Fila pausada: nada sai até você clicar em “Retomar fila”.</p>}
+      {verCfg && (
+        <div className="rounded-lg border bg-muted/30 p-2.5 space-y-2 text-xs">
+          <b>Fila de envio (proteção contra bloqueio)</b>
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+            <label className="space-y-0.5"><span className="text-muted-foreground">Intervalo mínimo</span><div className="h-8 flex items-center rounded-md border bg-background px-2">{getIntervaloEnvioMin()} min <span className="ml-1 text-[10px] text-muted-foreground">(Configurações → Conectar WhatsApp)</span></div></label>
+            <label className="space-y-0.5"><span className="text-muted-foreground">Variação extra (aleatória)</span><div className="flex items-center gap-1"><Input type="number" min={0} max={600} value={cfg.variacaoSeg} onChange={(x) => mudarCfg({ variacaoSeg: Math.max(0, Math.min(600, Number(x.target.value) || 0)) })} className="h-8 text-xs" /><span>seg</span></div></label>
+            <label className="space-y-0.5"><span className="text-muted-foreground">Máximo por hora</span><Input type="number" min={0} max={60} value={cfg.maxHora} onChange={(x) => mudarCfg({ maxHora: Math.max(0, Math.min(60, Number(x.target.value) || 0)) })} className="h-8 text-xs" /></label>
+            <label className="space-y-0.5"><span className="text-muted-foreground">Máximo por dia</span><Input type="number" min={0} max={500} value={cfg.maxDia} onChange={(x) => mudarCfg({ maxDia: Math.max(0, Math.min(500, Number(x.target.value) || 0)) })} className="h-8 text-xs" /></label>
+            <label className="space-y-0.5"><span className="text-muted-foreground">Envia a partir de</span><Input type="time" value={cfg.inicio} onChange={(x) => mudarCfg({ inicio: x.target.value || "08:00" })} className="h-8 text-xs" /></label>
+            <label className="space-y-0.5"><span className="text-muted-foreground">Até</span><Input type="time" value={cfg.fim} onChange={(x) => mudarCfg({ fim: x.target.value || "20:00" })} className="h-8 text-xs" /></label>
+          </div>
+          <p className="text-[11px] text-muted-foreground">Um envio por vez. Depois de cada um, a fila espera o intervalo mínimo + uma variação sorteada (de 0 até o valor acima). Passou do máximo por hora ou por dia, ou fora do horário, o resto espera. 0 = sem limite.</p>
+        </div>
+      )}
       {pendentes.map(linha)}
       {enviados.length > 0 && (
         <details className="text-xs">
