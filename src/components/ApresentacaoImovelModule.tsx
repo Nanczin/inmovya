@@ -390,7 +390,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-5">
       <div>
         <h1 className="text-xl font-bold">Apresentação de imóvel</h1>
-        <p className="text-sm text-muted-foreground">Cole o link do anúncio (QuintoAndar, Órulo ou outro portal) e, se quiser, complete as imagens com o book do projeto em PDF. O Inmovya monta um PDF personalizado para o cliente — sem o link do anúncio e sem a rua.</p>
+        <p className="text-sm text-muted-foreground">Cole o link do anúncio (QuintoAndar, Órulo ou outro portal) O Inmovya monta um PDF personalizado para o cliente — sem o link do anúncio e sem a rua.</p>
       </div>
 
       <div className="rounded-xl border p-4 space-y-3">
@@ -402,18 +402,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
           <Button onClick={() => ler()} disabled={lendo || !link.trim()} className="gap-2">
             {lendo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Search className="w-4 h-4" />} Ler anúncio
           </Button>
-          <label className={`inline-flex items-center justify-center gap-2 rounded-md border px-4 h-10 text-sm font-medium ${a ? "cursor-pointer hover:bg-muted" : "opacity-50 cursor-not-allowed"} ${progBook ? "pointer-events-none opacity-60" : ""}`} title={a ? "O PDF de vendas da incorporadora: tira as fotos, as plantas e a implantação para completar a apresentação" : "Leia o link da Órulo ou do QuintoAndar primeiro"} onClick={(e) => { if (!a) { e.preventDefault(); toast.info("Leia o link da Órulo ou do QuintoAndar primeiro: o book só completa as imagens."); } }}>
-            <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { lerBookArquivo(e.target.files?.[0]); e.target.value = ""; }} />
-            {progBook ? <Loader2 className="w-4 h-4 animate-spin" /> : <BookOpen className="w-4 h-4" />} Imagens do book (PDF)
-          </label>
         </div>
-        {progBook && (
-          <div className="space-y-1">
-            <p className="text-xs text-muted-foreground">{textoProgBook(progBook)}</p>
-            {progBook.total > 0 && <div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round((progBook.feitas / progBook.total) * 100)}%` }} /></div>}
-          </div>
-        )}
-        {!progBook && resumoBook && <p className="text-xs text-emerald-700 dark:text-emerald-300">📘 Book lido: {resumoBook}.</p>}
         <div className="flex flex-wrap items-center gap-2 text-sm">
           <span className="text-muted-foreground">Para o cliente:</span>
           {lead ? (
@@ -660,6 +649,22 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                   nenhuma
                 </button>
               </div>
+            </div>
+            <div className="rounded-lg border border-dashed p-3 space-y-2">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm"><b>Imagens do book do projeto</b> <span className="text-xs text-muted-foreground">— envie o PDF da incorporadora para puxar fotos, plantas e implantação</span></p>
+                <label className={`inline-flex items-center gap-1.5 rounded-md border px-3 h-8 text-xs font-medium cursor-pointer hover:bg-muted ${progBook ? "pointer-events-none opacity-60" : ""}`}>
+                  <input type="file" accept="application/pdf,.pdf" className="hidden" onChange={(e) => { lerBookArquivo(e.target.files?.[0]); e.target.value = ""; }} />
+                  {progBook ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <BookOpen className="w-3.5 h-3.5" />} Escolher PDF
+                </label>
+              </div>
+              {progBook && (
+                <div className="space-y-1">
+                  <p className="text-xs text-muted-foreground">{textoProgBook(progBook)}</p>
+                  {progBook.total > 0 && <div className="h-1.5 rounded-full bg-muted overflow-hidden"><div className="h-full bg-primary transition-all" style={{ width: `${Math.round((progBook.feitas / progBook.total) * 100)}%` }} /></div>}
+                </div>
+              )}
+              {!progBook && resumoBook && <p className="text-xs text-emerald-700 dark:text-emerald-300">📘 Book lido: {resumoBook}.</p>}
             </div>
             <div className="grid grid-cols-3 sm:grid-cols-5 lg:grid-cols-8 gap-2">
               {a.fotos.map((f) => {
