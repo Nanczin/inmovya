@@ -11,6 +11,7 @@ import { FotoLead } from "@/components/FotoLead";
 import { confirmar } from "@/lib/confirmar";
 import { agendarEnvio, cancelarAgendado, contagemFila, editarAgendado, horariosRapidos, lerConfigFila, linkDoPdf, listarAgendados, MUDOU_AGENDA, paraCampo, previsaoFila, processarAgendados, remarcarAgendado, salvarConfigFila, ultimoEnvioAgendado, type ConfigFila, type EnvioAgendado } from "@/lib/agendamentos";
 import { getIntervaloEnvioMin } from "@/lib/openwa";
+import { Switch } from "@/components/ui/switch";
 
 const db = supabase as any;
 type LeadMin = { id?: string | null; nome?: string | null; telefone?: string | null };
@@ -191,14 +192,18 @@ export function EnviosAgendados() {
     <div className="rounded-xl border p-3 space-y-2">
       <div className="flex flex-wrap items-center gap-2">
         <CalendarClock className="w-4 h-4 text-amber-500" /><b className="text-sm">Envios agendados</b>
-        <span className="text-xs text-muted-foreground">{pendentes.filter((e) => e.status === "agendado").length} na fila · {cont.naHora}/{cfg.maxHora || "∞"} na última hora · {cont.noDia}/{cfg.maxDia || "∞"} hoje</span>
-        <div className="ml-auto flex gap-1">
+        <span className="text-xs text-muted-foreground">{pendentes.filter((e) => e.status === "agendado").length} na fila{cfg.ativa ? ` · ${cont.naHora}/${cfg.maxHora || "∞"} na última hora · ${cont.noDia}/${cfg.maxDia || "∞"} hoje` : ""}</span>
+        <div className="ml-auto flex items-center gap-1">
+          <label className="flex items-center gap-1.5 text-xs mr-1 cursor-pointer" title="Fila anti-bloqueio: variação, limites por hora/dia e horário de envio">
+            <Switch checked={cfg.ativa} onCheckedChange={(v) => mudarCfg({ ativa: v })} /> Fila {cfg.ativa ? "ligada" : "desligada"}
+          </label>
           <Button size="sm" variant={cfg.pausada ? "default" : "outline"} className="h-7 text-xs gap-1" onClick={() => mudarCfg({ pausada: !cfg.pausada })}>{cfg.pausada ? <><Play className="w-3.5 h-3.5" /> Retomar fila</> : <><Pause className="w-3.5 h-3.5" /> Pausar fila</>}</Button>
-          <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setVerCfg((v) => !v)}><Settings2 className="w-3.5 h-3.5" /> Fila</Button>
+          {cfg.ativa && <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setVerCfg((v) => !v)}><Settings2 className="w-3.5 h-3.5" /> Ajustes</Button>}
         </div>
       </div>
+      {!cfg.ativa && <p className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Fila desligada: os envios saem na hora marcada, só com o intervalo mínimo de {getIntervaloEnvioMin()} min entre um e outro (sem variação, sem limites e sem horário de envio).</p>}
       {cfg.pausada && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">Fila pausada: nada sai até você clicar em “Retomar fila”.</p>}
-      {verCfg && (
+      {verCfg && cfg.ativa && (
         <div className="rounded-lg border bg-muted/30 p-2.5 space-y-2 text-xs">
           <b>Fila de envio (proteção contra bloqueio)</b>
           <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">

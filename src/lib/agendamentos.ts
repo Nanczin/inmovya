@@ -26,10 +26,10 @@ export type EnvioAgendado = {
 export const MUDOU_AGENDA = "inmovya:agenda-envios";
 
 // ---------- fila de envio (proteção contra bloqueio do WhatsApp) ----------
-export type ConfigFila = { variacaoSeg: number; maxHora: number; maxDia: number; inicio: string; fim: string; pausada: boolean };
+export type ConfigFila = { ativa: boolean; variacaoSeg: number; maxHora: number; maxDia: number; inicio: string; fim: string; pausada: boolean };
 const CHAVE_FILA = "inmovya.fila.config";
 const CHAVE_LIBERA = "inmovya.fila.proximo"; // próximo horário liberado (intervalo + variação sorteada)
-export const FILA_PADRAO: ConfigFila = { variacaoSeg: 90, maxHora: 15, maxDia: 60, inicio: "08:00", fim: "20:00", pausada: false };
+export const FILA_PADRAO: ConfigFila = { ativa: true, variacaoSeg: 90, maxHora: 15, maxDia: 60, inicio: "08:00", fim: "20:00", pausada: false };
 export function lerConfigFila(): ConfigFila {
   try { return { ...FILA_PADRAO, ...(JSON.parse(localStorage.getItem(CHAVE_FILA) || "{}") || {}) }; } catch { return { ...FILA_PADRAO }; }
 }
@@ -65,7 +65,8 @@ async function enviadosRecentes() {
   return { naHora: h.count || 0, noDia: d.count || 0, ultimo: u.data?.[0]?.enviado_em ? new Date(u.data[0].enviado_em).getTime() : 0 };
 }
 /** Previsão de saída de cada envio da fila (posição e horário aproximado), seguindo intervalo, variação, limites e janela. */
-export function previsaoFila(lista: EnvioAgendado[], c: ConfigFila, intervaloMin: number, ultimoEnvio = 0): Map<string, { pos: number; sai: Date }> {
+export function previsaoFila(lista: EnvioAgendado[], cfgFila: ConfigFila, intervaloMin: number, ultimoEnvio = 0): Map<string, { pos: number; sai: Date }> {
+  const c: ConfigFila = cfgFila.ativa ? cfgFila : { ...cfgFila, variacaoSeg: 0, maxHora: 0, maxDia: 0, inicio: "00:00", fim: "00:00" };
   const passo = intervaloMin * 60000 + (c.variacaoSeg * 1000) / 2;
   const fila = lista.filter((e) => e.status === "agendado").sort((x, y) => +new Date(x.quando) - +new Date(y.quando));
   const res = new Map<string, { pos: number; sai: Date }>();
@@ -138,14 +139,16 @@ export async function processarAgendados(): Promise<{ envio: EnvioAgendado; ok: 
   // fila: pausada, fora do horário, dentro do intervalo (com variação) ou no limite por hora/dia → espera
   const cfg = lerConfigFila();
   if (cfg.pausada) return null;
-  if (ajustarJanela(new Date(), cfg).getTime() > Date.now() + 1000) return null;
-  if (esperaParaEnviar() > 0) return null;
-  const libera = Number(localStorage.getItem(CHAVE_LIBERA) || 0);
-  if (libera > Date.now()) return null;
+  if (esperaParaEnviar() > 0) return null; // o intervalo mínimo (2 min) vale sempre
   const rec = await enviadosRecentes();
   if (rec.ultimo && rec.ultimo + (await intervaloMs()) > Date.now()) return null; // enviado por outro aparelho há pouco
-  if (cfg.maxHora > 0 && rec.naHora >= cfg.maxHora) return null;
-  if (cfg.maxDia > 0 && rec.noDia >= cfg.maxDia) return null;
+  if (cfg.ativa) {
+    if (ajustarJanela(new Date(), cfg).getTime() > Date.now() + 1000) return null;
+    const libera = Number(localStorage.getItem(CHAVE_LIBERA) || 0);
+    if (libera > Date.now()) return null;
+    if (cfg.maxHora > 0 && rec.naHora >= cfg.maxHora) return null;
+    if (cfg.maxDia > 0 && rec.noDia >= cfg.maxDia) return null;
+  }
   const agora = new Date().toISOString();
   const { data: fila } = await db.from("envios_agendados").select("*").eq("status", "agendado").lte("quando", agora).order("quando", { ascending: true }).limit(1);
   const e = fila?.[0] as EnvioAgendado | undefined;
@@ -169,7 +172,7 @@ export async function processarAgendados(): Promise<{ envio: EnvioAgendado; ok: 
     }
     await db.from("envios_agendados").update({ status: "enviado", como, enviado_em: new Date().toISOString(), erro: null, updated_at: new Date().toISOString() }).eq("id", e.id);
     // próximo envio da fila só depois do intervalo + uma variação sorteada (não parecer robô)
-    try { localStorage.setItem(CHAVE_LIBERA, String(Date.now() + (await intervaloMs()) + Math.round(Math.random() * cfg.variacaoSeg * 1000))); } catch { /* ok */ }
+    if (cfg.ativa) try { localStorage.setItem(CHAVE_LIBERA, String(Date.now() + (await intervaloMs()) + Math.round(Math.random() * cfg.variacaoSeg * 1000))); } catch { /* ok */ }
     if (e.lead_id) await db.from("lead_timeline").insert({ lead_id: e.lead_id, type: "note", title: `Envio agendado enviado${e.pdf_caminho ? " (com a apresentação em PDF)" : ""}`, description: e.texto.slice(0, 300), author: "Inmovya" }).then(() => {}, () => {});
     avisar();
     window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));
