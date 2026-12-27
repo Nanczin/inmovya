@@ -334,7 +334,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
         if (executar.length) setTimeout(() => executarPermitidas(executar), 50);
         if (r.feitas?.length) window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram"));
       }
-      else throw new Error(r?.limite ? "O limite grátis do Groq encheu agora (em todas as chaves). Espere um minuto e pergunte de novo, ou adicione mais uma chave em Leads analisados e ajustes." : r?.erro || "Não consegui responder.");
+      else throw new Error(r?.limite ? "O limite grátis do Groq encheu agora (em todas as chaves). Espere um minuto e pergunte de novo, ou adicione mais uma chave em Configurações." : r?.erro || "Não consegui responder.");
     } catch (e: any) {
       setMsgs((m) => [...m, { role: "assistant", content: e?.message || "Não consegui responder.", erro: true }]);
     } finally {

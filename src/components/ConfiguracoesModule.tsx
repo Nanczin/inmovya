@@ -5,6 +5,7 @@ import { useTheme } from "next-themes";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { FerramentasWhatsApp } from "@/components/configuracoes/FerramentasWhatsApp";
+import { ChavesGroq } from "@/components/configuracoes/ChavesGroq";
 import { Database, HardDrive, Moon, Sun, Monitor, RefreshCw, AlertTriangle, Check } from "lucide-react";
 
 type Uso = {
@@ -164,6 +165,7 @@ export function ConfiguracoesModule() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <ConectarWhatsAppModule embutido />
+      <ChavesGroq />
       <UsoIA />
       <FerramentasWhatsApp />
 

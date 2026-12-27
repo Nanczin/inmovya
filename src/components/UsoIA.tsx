@@ -14,12 +14,14 @@ const diaSP = (d = new Date()) => d.toLocaleDateString("sv-SE", { timeZone: "Ame
 export function UsoIA() {
   const [linhas, setLinhas] = useState<Linha[] | null>(null);
   const [lim, setLim] = useState<any>(null);
+  const [nChaves, setNChaves] = useState(1);
 
   const ler = async () => {
     const desde = diaSP(new Date(Date.now() - 29 * 86400e3));
-    const [{ data }, { data: cfg }] = await Promise.all([db.from("ia_uso").select("dia, modelo, onde, chamadas, tokens_entrada, tokens_saida").gte("dia", desde).limit(2000), db.from("ia_config").select("groq_limites").maybeSingle()]);
+    const [{ data }, { data: cfg }] = await Promise.all([db.from("ia_uso").select("dia, modelo, onde, chamadas, tokens_entrada, tokens_saida").gte("dia", desde).limit(2000), db.from("ia_config").select("groq_limites, groq_key").maybeSingle()]);
     setLinhas((data as Linha[]) || []);
     setLim(cfg?.groq_limites || null);
+    setNChaves(Math.max(1, String(cfg?.groq_key || "").split(/[,;\s]+/).filter(Boolean).length));
   };
   useEffect(() => {
     ler();
@@ -75,7 +77,7 @@ export function UsoIA() {
             <div className="rounded-xl border p-3">
               <div className="text-xs text-muted-foreground">Pedidos à IA hoje</div>
               <div className="text-2xl font-extrabold tabular-nums">{r.hoje.ch}</div>
-              {lim?.req_dia_limite ? <div className="text-[11px] text-muted-foreground">limite {fmt(lim.req_dia_limite)}/dia</div> : null}
+              {lim?.req_dia_limite ? <div className="text-[11px] text-muted-foreground">somando todas as chaves · limite {fmt(lim.req_dia_limite)}/dia por chave</div> : null}
             </div>
             <div className="rounded-xl border p-3">
               <div className="text-xs text-muted-foreground">Últimos 30 dias</div>
@@ -85,14 +87,14 @@ export function UsoIA() {
             <div className="rounded-xl border p-3">
               <div className="text-xs text-muted-foreground">Sobra no minuto</div>
               <div className="text-2xl font-extrabold tabular-nums">{lim?.tok_min_restante != null ? fmt(lim.tok_min_restante) : "—"}</div>
-              <div className="text-[11px] text-muted-foreground">{lim?.tok_min_limite ? `de ${fmt(lim.tok_min_limite)} tokens/min` : "aparece após o 1º uso"}</div>
+              <div className="text-[11px] text-muted-foreground">{lim?.tok_min_limite ? `de ${fmt(lim.tok_min_limite)} tokens/min (na última chave usada)` : "aparece após o 1º uso"}</div>
             </div>
           </div>
 
           {reqPct != null && (
             <div>
               <div className="flex justify-between text-xs mb-1">
-                <span>Pedidos do dia usados (limite grátis)</span>
+                <span>Limite do dia da última chave usada{nChaves > 1 ? ` (1 de ${nChaves})` : ""}</span>
                 <span className="tabular-nums">
                   {reqPct}% · restam {fmt(lim.req_dia_restante ?? 0)}
                 </span>
@@ -100,7 +102,7 @@ export function UsoIA() {
               <div className="h-2.5 rounded-full bg-muted overflow-hidden">
                 <div className={`h-full rounded-full ${reqPct > 85 ? "bg-red-500" : reqPct > 60 ? "bg-amber-400" : "bg-emerald-500"}`} style={{ width: `${Math.max(2, reqPct)}%` }} />
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">Medido na última resposta do Groq{lim.em ? ` (${new Date(lim.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})` : ""}. O limite vale para o modelo usado e zera a cada dia.</p>
+              <p className="text-[11px] text-muted-foreground mt-1">Medido na última resposta do Groq{lim.em ? ` (${new Date(lim.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})` : ""}. Cada chave tem o próprio limite (se forem de contas diferentes do Groq); quando uma acaba, o sistema passa para a próxima. Os totais de tokens e pedidos acima somam todas as chaves.</p>
             </div>
           )}
 

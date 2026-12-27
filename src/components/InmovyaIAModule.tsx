@@ -251,20 +251,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
             <span>Última leitura: <b>{quando(cfg.ultima_rodada)}</b></span>
             {cfg.ligada && <span>Próxima: <b>{cfg.ultima_rodada ? quando(new Date(new Date(cfg.ultima_rodada).getTime() + (cfg.intervalo_min || 120) * 60000).toISOString()) : "em instantes"}</b> (com o WhatsApp Web aberto)</span>}
             <button type="button" className="underline" onClick={() => analisarAgora(true)} disabled={!!prog}>reler todas</button>
-            <button type="button" className="underline" onClick={async () => { await salvarConfig({ groq_key: null, ligada: false } as any); carregar(); }}>trocar chave</button>
-          </div>
-          <div className="rounded-lg border p-3 space-y-2 max-w-2xl">
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <KeyRound className="w-4 h-4 text-amber-500" /><b>Chaves do Groq em rotação: {chavesSalvas.length}</b>
-              {chavesSalvas.map((k) => (
-                <span key={k} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-mono">{mascara(k)}{chavesSalvas.length > 1 && <button type="button" title="Tirar da rotação" className="text-muted-foreground hover:text-red-600" onClick={() => tirarChave(k)}>×</button>}</span>
-              ))}
-            </div>
-            <div className="flex gap-2">
-              <Input type="password" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="Adicionar outra chave: gsk_…" autoComplete="off" className="h-9" />
-              <Button size="sm" onClick={salvarChave} disabled={testando || !chave.trim()} className="gap-1.5">{testando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Testar e adicionar</Button>
-            </div>
-            <p className="text-xs text-muted-foreground">Cada pedido à IA usa a próxima chave da lista e, se uma bater no limite grátis, passa para a seguinte. Para ter mais limite, crie chaves em contas diferentes do Groq (cada conta tem o próprio limite; várias chaves na mesma conta dividem o mesmo limite).</p>
+            <span>Chaves do Groq: <b>{chavesSalvas.length}</b> em rotação (adicione ou tire em Configurações)</span>
           </div>
           {prog && (
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
