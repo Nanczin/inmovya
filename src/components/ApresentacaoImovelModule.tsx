@@ -9,11 +9,12 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
+import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw, CalendarClock } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
 import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, aluguelDeMercado, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
-import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
+import { enviarApresentacaoWhatsApp, fichaDoImovel, gerarPdfApresentacao, nomeArquivo } from "@/lib/enviarApresentacao";
+import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
 
 const db = supabase as any;
 const MAX_FOTOS = 30;
@@ -263,6 +264,26 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
       else toast.info("O OpenWA está desligado: baixei o PDF e copiei o texto. É só anexar no WhatsApp e colar.");
     } catch (e: any) {
       toast.error(e?.message || "Não consegui enviar.");
+    } finally {
+      setEnviando("");
+    }
+  };
+
+  // agendar: gera o PDF agora (pronto, igual à prévia) e escolhe o dia e a hora do envio
+  const [agendarPdf, setAgendarPdf] = useState<Blob | null>(null);
+  const [textoAgendar, setTextoAgendar] = useState("");
+  const abrirAgendamento = async () => {
+    if (!a || !o) return;
+    if (!lead?.telefone) return toast.error("Escolha o lead (com telefone) em “Para quem” antes de agendar.");
+    if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
+    try {
+      await salvar();
+      setEnviando("Gerando o PDF…");
+      const b = await gerarPdfApresentacao(a, { ...o, cliente: lead.nome || o.cliente }, setEnviando);
+      setTextoAgendar(textoEnvio ?? fichaDoImovel(a, o, lead.nome || ""));
+      setAgendarPdf(b);
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui gerar o PDF.");
     } finally {
       setEnviando("");
     }
@@ -666,10 +687,15 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
             <Button onClick={abrirEnvio} className="gap-2 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={!!enviando}>
               {enviando ? <Loader2 className="w-4 h-4 animate-spin" /> : <SendHorizonal className="w-4 h-4" />} Enviar pelo WhatsApp
             </Button>
+            <Button variant="outline" onClick={abrirAgendamento} className="gap-2" disabled={!!enviando} title="Gera o PDF agora e envia pelo WhatsApp no dia e hora que você escolher">
+              <CalendarClock className="w-4 h-4" /> Agendar envio
+            </Button>
             <Button variant="outline" onClick={async () => (await salvar()) && toast.success("Apresentação salva.")} className="gap-2">
               <Check className="w-4 h-4" /> Salvar
             </Button>
             <span className="text-xs text-muted-foreground">O PDF não mostra o link do anúncio, o portal nem a rua. O endereço vai só no agendamento da visita.</span>
+            {enviando && textoEnvio == null && <span className="w-full flex items-center gap-2 text-xs"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {enviando}</span>}
+            {agendarPdf && a && lead && <AgendarEnvioDialog aberto onFechar={() => setAgendarPdf(null)} lead={{ id: leadId, nome: lead.nome, telefone: lead.telefone }} textoInicial={textoAgendar} pdfPronto={{ blob: agendarPdf, nome: nomeArquivo(a, lead.nome || ""), titulo: a.titulo }} onAgendado={() => setTextoEnvio(null)} />}
             {textoEnvio != null && (
               <div className="w-full space-y-2 border-t pt-3">
                 <p className="text-xs font-semibold">Vai o PDF da apresentação com este texto junto (para {lead?.nome || "o lead"}) · {textoEnvio.length}/1000</p>
@@ -677,6 +703,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 {enviando && <p className="flex items-center gap-2 text-xs"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {enviando}</p>}
                 <div className="flex gap-2 justify-end">
                   <Button variant="ghost" size="sm" disabled={!!enviando} onClick={() => setTextoEnvio(null)}>Cancelar</Button>
+                  <Button size="sm" variant="outline" className="gap-1" disabled={!!enviando} onClick={abrirAgendamento}><CalendarClock className="w-3.5 h-3.5" /> Agendar</Button>
                   <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" disabled={!!enviando} onClick={enviarAgora}><SendHorizonal className="w-3.5 h-3.5" /> Enviar PDF + texto</Button>
                 </div>
               </div>
