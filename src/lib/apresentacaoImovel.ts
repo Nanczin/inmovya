@@ -53,6 +53,7 @@ export type Opcoes = {
   // investimento
   aluguel: number; // aluguel mensal estimado
   aluguelEstimado: boolean; // true = estimativa (não veio do anúncio)
+  aluguelFonte?: "anuncio" | "mercado" | "referencia" | "manual"; // de onde veio o aluguel da conta de rentabilidade
   taxaAdm: number; // % do aluguel (administração)
   refMensal: number; // referência de rentabilidade % a.m. (padrão 1%)
   reforma: number; // deixar pronto / reforma (R$)
@@ -161,6 +162,11 @@ export const PERFIS_PADRAO: Perfil[] = [
 /** Os 3 cenários com o aluguel tirado dos anúncios parecidos do bairro (quartil de baixo, mediana e quartil de cima). */
 export function perfisDoMercado(a: Anuncio): Perfil[] {
   const m = a.mercado;
+  if (m?.aluguelP25 && m.aluguelP50 && m.aluguelP75 && a.preco && (m.paraAlugar || 0) >= 3) {
+    const pct = [m.aluguelP25, m.aluguelP50, m.aluguelP75].map((v) => Math.round((v / a.preco!) * 10000) / 100);
+    const fonte = `${m.paraAlugar} imóveis parecidos para alugar ${noLugar(m.bairro)} e na região`;
+    return PERFIS_PADRAO.map((p, i) => ({ ...p, aluguelPct: pct[i], fonteAluguel: fonte }));
+  }
   const tem = !!(m?.rendaP25 && m.rendaP50 && m.rendaP75);
   const rendas = tem ? [m!.rendaP25!, m!.rendaP50!, m!.rendaP75!].map((y) => Math.round(y * 10000) / 100) : [0.8, 1, 1.2];
   const fonte = tem ? `${m!.comRenda} imóveis parecidos ${noLugar(m!.bairro)} e na região` : "referências de mercado para imóveis desse perfil";
@@ -188,12 +194,24 @@ export function projetarPerfis(a: Anuncio, o: Opcoes, c: Contas) {
   });
 }
 
+/** Aluguel pelo comparativo de mercado: mediana dos imóveis parecidos PARA ALUGAR; sem eles, a rentabilidade
+ *  mediana dos parecidos à venda aplicada ao preço deste imóvel. */
+export function aluguelDeMercado(a: Anuncio): { valor: number; fonte: string; faixa?: [number, number] } | null {
+  const m = a.mercado;
+  if (!m) return null;
+  if (m.aluguelP50 && (m.paraAlugar || 0) >= 3) return { valor: Math.round(m.aluguelP50 / 50) * 50, fonte: `mediana de ${m.paraAlugar} imóveis parecidos para alugar ${noLugar(m.bairro)} e na região`, faixa: m.aluguelP25 && m.aluguelP75 ? [m.aluguelP25, m.aluguelP75] : undefined };
+  if (m.rendaP50 && a.preco && m.comRenda >= 3) return { valor: Math.round((a.preco * m.rendaP50) / 50) * 50, fonte: `rentabilidade mediana de ${m.comRenda} imóveis parecidos ${noLugar(m.bairro)}`, faixa: m.rendaP25 && m.rendaP75 ? [Math.round(a.preco * m.rendaP25), Math.round(a.preco * m.rendaP75)] : undefined };
+  return null;
+}
+
 export const CORRETOR_PADRAO = { corretorNome: "Estevão Venancio", corretorFone: "(11) 96177-8929", corretorEmpresa: "", corretorCreci: "" };
 
 export function opcoesPadrao(a: Anuncio, cliente = "", objetivo: Opcoes["objetivo"] = "investimento"): Opcoes {
   const salvo = lerCorretor();
-  // sem aluguel no anúncio: usa a referência de 1% ao mês sobre o preço
-  const aluguel = a.aluguel || (a.preco ? Math.round((a.preco * DADOS_MERCADO.referencia) / 100 / 50) * 50 : 0);
+  // aluguel: o do anúncio; sem ele, o do comparativo de mercado; sem comparativo, a referência de 1% ao mês
+  const merc = aluguelDeMercado(a);
+  const aluguel = a.aluguel || merc?.valor || (a.preco ? Math.round((a.preco * DADOS_MERCADO.referencia) / 100 / 50) * 50 : 0);
+  const aluguelFonte: Opcoes["aluguelFonte"] = a.aluguel ? "anuncio" : merc ? "mercado" : "referencia";
   return {
     cliente,
     objetivo,
@@ -201,6 +219,7 @@ export function opcoesPadrao(a: Anuncio, cliente = "", objetivo: Opcoes["objetiv
     fotosEscolhidas: fotosVariadas(a),
     aluguel,
     aluguelEstimado: !a.aluguel,
+    aluguelFonte,
     taxaAdm: 10,
     refMensal: 1,
     reforma: 0,
@@ -877,7 +896,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
          <div class="resumo">
            ${a.preco ? `<div><span>Valor</span><b>${brl0(a.preco)}</b></div>` : ""}
            ${c.custoMes ? `<div><span>Custo fixo/mês</span><b>${brl0(c.custoMes)}</b></div>` : ""}
-           ${o.objetivo === "investimento" && o.aluguel ? `<div><span>Aluguel ${o.aluguelEstimado ? "de referência" : "de mercado"}</span><b>${brl0(o.aluguel)}</b></div>` : ""}
+           ${o.objetivo === "investimento" && o.aluguel ? `<div><span>${(o.aluguelFonte || "") === "mercado" ? "Aluguel de mercado" : o.aluguelEstimado ? "Aluguel de referência" : "Aluguel anunciado"}</span><b>${brl0(o.aluguel)}</b></div>` : ""}
            ${a.preco && a.area ? `<div><span>Preço por m²</span><b>${brl0(a.preco / a.area)}</b></div>` : ""}
          </div>
          <div class="corretor">${o.corretorFoto ? `<div class="avatar foto" style="background-image:url(&quot;${o.corretorFoto}&quot;)"></div>` : `<div class="avatar">${esc((o.corretorNome || "?").trim().charAt(0))}</div>`}<div><b>${esc(o.corretorNome)}</b>${o.corretorEmpresa ? `<br><span>${esc(o.corretorEmpresa)}</span>` : ""}<br><span>${esc(o.corretorFone)}</span></div></div>
@@ -1021,12 +1040,14 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
 
   // ---- valores + região
   // ---- investimento
+  const mAl = aluguelDeMercado(a);
+  const fonteAl = o.aluguelFonte || (a.aluguel && o.aluguel === a.aluguel ? "anuncio" : o.aluguelEstimado ? "referencia" : "anuncio");
   const invHtml = pagina(
     `${secao(o.objetivo === "moradia" ? "Se um dia quiser alugar" : "Investimento", "O que o imóvel rende")}
      <div class="inv-topo">
        <div class="anel">${anel(inv.liquidoPct, o.refMensal)}<div class="anel-ref">Sua referência: <b>${p2(o.refMensal)}</b> a.m.</div></div>
        <div class="kpis">
-         <div><span>Aluguel ${o.aluguelEstimado ? "de referência" : "de mercado"}</span><b>${brl0(o.aluguel)}</b><small>${o.aluguelEstimado ? `por mês (${p2(a.preco ? (o.aluguel / a.preco) * 100 : 0)} do valor)` : "por mês"}</small></div>
+         <div><span>${fonteAl === "mercado" ? "Aluguel de mercado" : fonteAl === "anuncio" ? "Aluguel anunciado" : fonteAl === "manual" ? "Aluguel estimado" : "Aluguel de referência"}</span><b>${brl0(o.aluguel)}</b><small>${fonteAl === "mercado" ? "por mês · comparativo de aluguel" : `por mês (${p2(a.preco ? (o.aluguel / a.preco) * 100 : 0)} do valor)`}</small></div>
          <div><span>Aluguel líquido</span><b>${brl0(inv.aluguelLiquido)}</b><small>após ${o.taxaAdm}% de administração</small></div>
          <div><span>Renda no ano</span><b>${brl0(inv.rendaAno)}</b><small>líquida</small></div>
          <div><span>Retorno do valor</span><b>${anos(inv.paybackAnos)}</b><small>só com o aluguel</small></div>
@@ -1040,8 +1061,8 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
      <h3>Para onde vai o dinheiro · total ${brl0(inv.totalInvestido)}</h3>
      ${composicao(a, c, o)}
      <div class="faixa-info">Para render <b>${p2(o.refMensal)} ao mês</b> líquido, o aluguel precisaria ser de <b>${brl0(inv.aluguelParaRef)}</b>.</div>
-     ${a.mercado?.rendaP50 ? `<div class="faixa-info verde">${esc(noLugar(a.mercado.bairro)).replace(/^./, (l) => l.toUpperCase())}, imóveis parecidos rendem de <b>${p2(a.mercado.rendaP25! * 100)}</b> a <b>${p2(a.mercado.rendaP75! * 100)}</b> ao mês em aluguel bruto (mediana de <b>${p2(a.mercado.rendaP50 * 100)}</b>), segundo ${a.mercado.comRenda} anúncios de ${esc(a.mercado.mes)}.</div>` : ""}
-     <p class="nota">Valores de referência${o.aluguelEstimado ? "; o aluguel considera a referência de 1% ao mês sobre o valor do imóvel" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
+     ${mAl?.faixa && a.preco ? `<div class="faixa-info verde">No comparativo de mercado, imóveis parecidos ${esc(noLugar(a.mercado!.bairro))} e na região são alugados por <b>${brl0(mAl.faixa[0])}</b> a <b>${brl0(mAl.faixa[1])}</b> ao mês, o que daria de <b>${p2((mAl.faixa[0] / a.preco) * 100)}</b> a <b>${p2((mAl.faixa[1] / a.preco) * 100)}</b> ao mês sobre o valor deste imóvel. A conta acima usa ${fonteAl === "mercado" ? "a mediana" : "o aluguel informado"}: <b>${brl0(o.aluguel)}</b>.</div>` : ""}
+     <p class="nota">Valores de referência${fonteAl === "mercado" && mAl ? `; o aluguel é a ${esc(mAl.fonte)}, pesquisados em ${esc(a.mercado?.mes || "")}` : fonteAl === "referencia" ? "; o aluguel considera a referência de 1% ao mês sobre o valor do imóvel" : ""}. Com o imóvel alugado, condomínio e IPTU costumam ficar com o inquilino. Rentabilidade estimada não garante resultado futuro.</p>`,
     "",
     true,
     true,

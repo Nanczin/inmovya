@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, aluguelDeMercado, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel } from "@/lib/enviarApresentacao";
 
@@ -75,7 +75,12 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     try {
       const d = await juntarComparaveis({ ...alvo });
       setA((x) => (x ? { ...x, comparaveis: d.comparaveis || [], alugueis: d.alugueis || [], mercado: d.mercado || null } : x));
-      setO((x) => (x ? { ...x, perfis: undefined } : x)); // os cenários passam a usar o aluguel dos parecidos
+      setO((x) => {
+        if (!x) return x;
+        const m = aluguelDeMercado({ ...alvo, mercado: d.mercado || null } as Anuncio);
+        const usarMercado = m && x.aluguelFonte !== "manual" && x.aluguelFonte !== "anuncio";
+        return { ...x, perfis: undefined, ...(usarMercado ? { aluguel: m!.valor, aluguelEstimado: true, aluguelFonte: "mercado" as const } : {}) };
+      }); // os cenários e a conta de rentabilidade passam a usar o aluguel dos parecidos
       const nV = d.comparaveis?.length || 0, nA = d.alugueis?.length || 0;
       if (silencioso) return;
       if (nV || nA) toast.success(`Comparativo pronto: ${pl(nV, "imóvel à venda", "imóveis à venda")} e ${pl(nA, "para alugar", "para alugar")}.`);
@@ -267,6 +272,13 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     setLink(s.link);
     setA(s.dados);
     const op = { ...opcoesPadrao(s.dados), ...s.opcoes };
+    // salvas antes do aluguel de mercado: se o aluguel era a estimativa automática de 1%, passa a usar o comparativo
+    if (!s.opcoes?.aluguelFonte && op.aluguelEstimado && s.dados?.preco) {
+      const ref1 = Math.round((s.dados.preco * 0.01) / 50) * 50;
+      const m = aluguelDeMercado(s.dados);
+      if (m && Math.abs(op.aluguel - ref1) < 60) Object.assign(op, { aluguel: m.valor, aluguelFonte: "mercado", perfis: undefined });
+      else op.aluguelFonte = Math.abs(op.aluguel - ref1) < 60 ? "referencia" : "manual";
+    }
     ultimaBusca.current = chaveBusca(s.dados);
     anteriorA.current = s.dados;
     // texto de abertura gerado pela versão antiga (concordância errada): refaz
@@ -611,7 +623,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
             <div className="rounded-xl border p-4 space-y-3">
               <h2 className="font-semibold">Investimento</h2>
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                <CampoNum rotulo={o.aluguelEstimado ? "Aluguel estimado/mês" : "Aluguel do anúncio/mês"} sufixo="R$" valor={o.aluguel} onChange={(v) => mudarO({ aluguel: v || 0, aluguelEstimado: a.aluguel ? v !== a.aluguel : true })} />
+                <CampoNum rotulo={o.aluguelFonte === "mercado" ? "Aluguel de mercado/mês" : o.aluguelFonte === "manual" ? "Aluguel (você)/mês" : o.aluguelEstimado ? "Aluguel estimado/mês" : "Aluguel do anúncio/mês"} sufixo="R$" valor={o.aluguel} onChange={(v) => mudarO({ aluguel: v || 0, aluguelEstimado: a.aluguel ? v !== a.aluguel : true, aluguelFonte: a.aluguel && v === a.aluguel ? "anuncio" : "manual" })} />
                 <CampoNum rotulo="Administração" sufixo="%" valor={o.taxaAdm} onChange={(v) => mudarO({ taxaAdm: v || 0 })} />
                 <CampoNum rotulo="Sua referência" sufixo="% a.m." valor={o.refMensal} onChange={(v) => mudarO({ refMensal: v || 0 })} />
                 <CampoNum rotulo="ITBI" sufixo="%" valor={o.itbiPct} onChange={(v) => mudarO({ itbiPct: v || 0 })} />
@@ -623,7 +635,13 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                 <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Líquida</div><b>{c.investimento.liquidoPct.toFixed(2).replace(".", ",")}% a.m.</b></div>
                 <div className="rounded-lg bg-muted/50 p-2"><div className="text-xs text-muted-foreground">Total investido</div><b>{brl0(c.investimento.totalInvestido)}</b></div>
               </div>
-              {o.aluguelEstimado && <p className="text-xs text-amber-600 dark:text-amber-400">O anúncio não trouxe aluguel: usei 0,45% do preço como estimativa. Ajuste com o aluguel da região.</p>}
+              {(() => {
+                const m = aluguelDeMercado(a);
+                if (o.aluguelFonte === "mercado" && m) return <p className="text-xs text-emerald-700 dark:text-emerald-300">Aluguel tirado do comparativo de mercado: {m.fonte}{m.faixa ? ` (faixa ${brl0(m.faixa[0])} a ${brl0(m.faixa[1])})` : ""}.</p>;
+                if (m && o.aluguel !== m.valor) return <p className="text-xs text-muted-foreground">Comparativo de mercado: {brl0(m.valor)}/mês ({m.fonte}). <button type="button" className="underline font-medium" onClick={() => mudarO({ aluguel: m.valor, aluguelEstimado: true, aluguelFonte: "mercado", perfis: undefined })}>Usar na conta</button></p>;
+                if (o.aluguelFonte === "referencia") return <p className="text-xs text-amber-600 dark:text-amber-400">Ainda sem comparativo de aluguel: usei a referência de 1% ao mês. Clique em "Buscar parecidos" para usar o mercado.</p>;
+                return null;
+              })()}
             </div>
             <div className="rounded-xl border p-4 space-y-3">
               <h2 className="font-semibold">Financiamento</h2>
