@@ -446,6 +446,9 @@ const NOMES_ORULO: Record<string, string[]> = {
   "granja julieta": ["Chácara Santo Antônio (Zona Sul)"],
   ibirapuera: ["Moema", "Vila Nova Conceição"],
   "jardim da hipica": ["Jardim Marajoara", "Santo Amaro"],
+  berrini: ["Brooklin Paulista", "Brooklin Novo", "Cidade Monções", "Itaim Bibi", "Vila Olímpia"],
+  "faria lima": ["Itaim Bibi", "Pinheiros", "Vila Olímpia", "Jardim Paulistano"],
+  fl: ["Itaim Bibi", "Pinheiros", "Vila Olímpia", "Jardim Paulistano"],
 };
 const bairrosVistosOrulo = new Set<string>();
 // "dd/mm/aaaa" da Órulo → "aaaa-mm" (para comparar datas de entrega)
@@ -474,9 +477,13 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
     const nomes = new Set<string>(f.regioes);
     for (const r of pedidos) {
       (NOMES_ORULO[r] || []).forEach((n) => nomes.add(n));
+      // "Berrini-FL", "Brooklin/Itaim": cada pedaço conta
+      r.split(/[-\/,\s]+/).map((x) => x.trim()).filter((x) => x.length > 1).forEach((x) => (NOMES_ORULO[x] || []).forEach((n) => nomes.add(n)));
       bairrosVistosOrulo.forEach((n) => { const a = norm(n); if (a.includes(r) || r.includes(a)) nomes.add(n); });
     }
     [...nomes].slice(0, 20).forEach((n) => p.append("area[]", n));
+    // os bairros que vieram de um apelido (Berrini, FL) também contam como "no bairro pedido"
+    for (const n of nomes) { const k = norm(n); if (k && !pedidos.includes(k)) pedidos.push(k); }
     const r = await coletarOrulo(p, minP, maxP);
     juntar(r);
     faltou = f.regioes.some((reg) => { const rr = norm(reg); return !r.lista.some((b: any) => { const a = norm(b.address?.area || ""); return !!a && (a.includes(rr) || rr.includes(a)); }); });
@@ -504,7 +511,8 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
     if (f.etapa === "pronto_novo" && !/pronto novo/.test(st)) return false;
     if (f.etapa === "usado" && !/usado/.test(st)) return false;
     if ((f.etapa === "planta" || f.etapa === "em_obra") && !/constru|lanc/.test(st)) return false;
-    if (f.etapa === "lancamento" && !/lanc/.test(st)) return false;
+    // "lançamento" para o corretor = comprar na planta: a Órulo marca quase todos como "Em construção" (os poucos "Lançamento" vêm primeiro)
+    if (f.etapa === "lancamento" && !/lanc|constru/.test(st)) return false;
     if (f.entrega_ate) { const e = entregaOrulo(b); if (!e || e > f.entrega_ate) return false; }
     if (f.construtora) { const c = norm(f.construtora); const d = norm(`${b.developer?.name || ""} ${b.publisher?.name || ""}`); if (!d.includes(c) && !c.split(" ").every((w) => w.length < 3 || d.includes(w))) return false; }
     return true;
@@ -564,6 +572,8 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   if (pediuQA && soNovos) avisos.push(`QuintoAndar ficou de fora: ${fx.construtora ? "ele não informa a construtora" : fx.entrega_ate ? "ele não tem data de entrega (só imóveis prontos)" : "ele só tem imóveis prontos"}. ${usaOR ? "Busquei só na Órulo." : "Marque Órulo em \"Buscar em\" para achar esses."}`);
   const lisOr: any[] = (or as any)?.imoveis || [];
   if ((or as any)?.erro) avisos.push(`Órulo: ${(or as any).erro}`);
+  else if (usaOR && !lisOr.length) avisos.push("Na Órulo nada passou nesses filtros. Tente subir o valor máximo, tirar a vaga ou incluir um bairro vizinho.");
+  if (fx.etapa === "lancamento") lisOr.sort((a, b) => Number(!/lanc/i.test(a.etapa || "")) - Number(!/lanc/i.test(b.etapa || "")));
   const f = base.filtros || {};
   if (f.ordenar === "menor_preco") lisOr.sort((a, b) => a.preco - b.preco);
   else if (f.ordenar === "maior_preco") lisOr.sort((a, b) => b.preco - a.preco);

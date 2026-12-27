@@ -519,7 +519,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
             ))}
           </div>
         ) : (
-          <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? "Clique em Buscar para procurar no QuintoAndar." : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
+          <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? (infoBusca ? "Nenhum imóvel achado com esses filtros (veja o aviso acima)." : "Clique em Buscar para procurar nas fontes marcadas.") : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
         )}
       </div>
       {agendar && <AgendarEnvioDialog aberto onFechar={() => setAgendar(false)} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} textoInicial={msg} />}
