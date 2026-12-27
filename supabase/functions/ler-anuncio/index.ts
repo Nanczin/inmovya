@@ -359,42 +359,51 @@ const pct = (v: number[], p: number) => { if (!v.length) return 0; const s = [..
 async function comparaveis(c: any) {
   const bairro = String(c?.bairro || "").trim();
   const preco = Number(c?.preco) || 0, area = Number(c?.area) || 0;
-  const dorms = c?.quartos != null && Number(c.quartos) > 0 ? Number(c.quartos) : null;
-  const studio = /studio|kitnet/i.test(String(c?.tipo || "")) || (area && area < 35 && (dorms || 1) <= 1);
+  const studio = /studio|kitnet|loft/i.test(`${c?.tipo || ""} ${c?.titulo || ""}`) || (!!area && area < 32 && (Number(c?.quartos) || 1) <= 1);
+  const dorms = studio ? 1 : c?.quartos != null && Number(c.quartos) > 0 ? Number(c.quartos) : null;
+  // lançamento / obra: compara com outros lançamentos e obras (a régua do investidor), e só depois com prontos
+  const lancamento = !!c?.empreendimento;
   if (!bairro || !preco) return { comparaveis: [], mercado: null };
-  const min = Math.round(preco * 0.6 / 1000) * 1000, max = Math.round(preco * 1.45 / 1000) * 1000;
+  const min = Math.round(preco * 0.7 / 1000) * 1000, max = Math.round(preco * 1.35 / 1000) * 1000;
   const faixa = `/de-${Math.max(50000, min)}-a-${max}-venda`;
   const q = dorms && !studio ? `/${dorms}-quartos` : "";
   const achados = new Map<string, any>();
   const juntar = (l: any[]) => l.forEach((h) => h?.id && h.forSale && h.salePrice && achados.set(String(h.id), h));
+  const ehStudioQA = (h: any) => /studio|kitnet|loft/i.test(String(h.type || "")) || (Number(h.area) < 32 && Number(h.bedrooms ?? 1) <= 1);
+  // mesmo perfil de verdade: mesma tipologia (studio com studio, 2 dorms. com 2 dorms.), metragem parecida (±25%) e preço parecido
+  const mesmoPerfil = (quartos: number, ehStudio: boolean, ar: number) => {
+    if (studio !== ehStudio) return false;
+    if (dorms && !studio && quartos !== dorms) return false;
+    if (area && ar && Math.abs(ar - area) / area > 0.25) return false;
+    return true;
+  };
   const parecido = (h: any) => {
     const ar = Number(h.area || 0), p = Number(h.salePrice || 0);
     if (!ar || !p || p < min || p > max) return false;
-    if (area && Math.abs(ar - area) / area > 0.4) return false;
-    if (dorms && !studio && Number(h.bedrooms) !== dorms) return false;
-    if (studio && Number(h.bedrooms ?? 1) > 1) return false;
+    if (!mesmoPerfil(Number(h.bedrooms), ehStudioQA(h), ar)) return false;
     if (Math.abs(p - preco) < 1000 && Math.abs(ar - area) < 1) return false; // o próprio imóvel
     return true;
   };
   const nomes = nomesQA(bairro);
+  const vizinhos = (VIZ[semAcento(nomes[0] || bairro)] || nomes.map((n) => VIZ[semAcento(n)]).find(Boolean) || []).filter((v) => !nomes.some((n) => slugQA(n) === slugQA(v)));
+  const doBairro = (h: any) => nomes.some((n) => semAcento(h.neighbourhood || h.regionName || "").includes(semAcento(n)) || semAcento(n).includes(semAcento(h.neighbourhood || "zz")));
   (await Promise.all(nomes.flatMap((n) => [`${faixa}${q}`, faixa].map((s) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(n)}-sao-paulo-sp-brasil${s}`))))).forEach(juntar);
   let iguais = [...achados.values()].filter(parecido);
-  const vizinhos = (VIZ[semAcento(nomes[0] || bairro)] || nomes.map((n) => VIZ[semAcento(n)]).find(Boolean) || []).filter((v) => !nomes.some((n) => slugQA(n) === slugQA(v)));
-  if (iguais.length < 6 && vizinhos.length) {
-    (await Promise.all(vizinhos.slice(0, 3).map((v) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(v)}-sao-paulo-sp-brasil${faixa}${q}`)))).forEach(juntar);
+  // bairro vizinho só entra se o próprio bairro não tiver o suficiente
+  if (iguais.filter(doBairro).length < 3 && vizinhos.length) {
+    (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(v)}-sao-paulo-sp-brasil${faixa}${q}`)))).forEach(juntar);
     iguais = [...achados.values()].filter(parecido);
   }
-  const doBairro = (h: any) => nomes.some((n) => semAcento(h.neighbourhood || h.regionName || "").includes(semAcento(n)) || semAcento(n).includes(semAcento(h.neighbourhood || "zz")));
   // rentabilidade de aluguel que o próprio QuintoAndar calcula para cada anúncio (aluguel ÷ preço, ao mês)
   const rendas = iguais.map((h) => Number(h.yield)).filter((y) => y > 0.001 && y < 0.03);
   const m2 = iguais.map((h) => Number(h.salePrice) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 1000);
-  const escolhidos = iguais
-    .map((h) => ({ h, d: (area ? Math.abs(Number(h.area) - area) / area : 0) + Math.abs(Number(h.salePrice) - preco) / preco + (doBairro(h) ? 0 : 0.25) }))
+  const distancia = (ar: number, p: number, mesmoBairro: boolean) => (area && ar ? Math.abs(ar - area) / area : 0) + Math.abs(p - preco) / preco + (mesmoBairro ? 0 : 0.6);
+  const prontos = iguais
+    .map((h) => ({ h, d: distancia(Number(h.area), Number(h.salePrice), doBairro(h)) }))
     .sort((x, y) => x.d - y.d)
-    .slice(0, c?.empreendimento ? 3 : 6)
     .map(({ h }) => ({
       fonte: "QuintoAndar",
-      titulo: `${/Studio/.test(String(h.type)) ? "Studio" : h.bedrooms ? `${h.bedrooms} ${h.bedrooms === 1 ? "dorm." : "dorms."}` : "Apartamento"} · ${h.neighbourhood || h.regionName || bairro}`,
+      titulo: `${ehStudioQA(h) ? "Studio" : h.bedrooms ? `${h.bedrooms} ${h.bedrooms === 1 ? "dorm." : "dorms."}` : "Apartamento"} · ${h.neighbourhood || h.regionName || bairro}`,
       bairro: String(h.neighbourhood || h.regionName || ""),
       preco: Number(h.salePrice), area: Number(h.area) || null, quartos: h.bedrooms ?? null, vagas: h.parkingSpots ?? null,
       m2: Number(h.area) ? Math.round(Number(h.salePrice) / Number(h.area)) : null,
@@ -402,34 +411,45 @@ async function comparaveis(c: any) {
       foto: h.banner ? `https://www.quintoandar.com.br/img/med/${h.banner}` : null,
       situacao: "Pronto",
     }));
-  // empreendimento: soma lançamentos parecidos da Órulo no mesmo bairro
-  if (c?.empreendimento || escolhidos.length < 3) {
-    try {
-      const p = new URLSearchParams({ state: "SP", city: "São Paulo", min_price: String(min), max_price: String(max) });
-      p.append("area[]", bairro);
-      if (dorms && !studio) p.append("bedrooms[]", String(dorms)); else if (studio) p.append("bedrooms[]", "1");
-      const r = await fetch(`https://www.orulo.com.br/api/elastic?${p}`, { method: "POST", body: "{}", headers: { "User-Agent": UA, Accept: "application/json", "Content-Type": "application/json", Origin: "https://www.orulo.com.br", Referer: "https://www.orulo.com.br/empreendimentos" } });
-      const j: any = r.ok ? await r.json().catch(() => null) : null;
-      const nomeAtual = semAcento(String(c?.titulo || "")).slice(0, 12);
-      const lista = ((j?.buildings || []) as any[])
-        .filter((b) => Number(b.min_price) > 50000 && (!nomeAtual || !semAcento(String(b.name || "")).startsWith(nomeAtual)))
-        .map((b) => ({ b, d: Math.abs(Number(b.min_price) - preco) / preco + (area && b.min_area ? Math.abs(Number(b.min_area) - area) / area : 0) }))
-        .sort((x, y) => x.d - y.d)
-        .slice(0, 6 - escolhidos.length)
-        .map(({ b }) => ({
-          fonte: "Órulo",
-          titulo: String(b.name || "Empreendimento"),
-          bairro: String(b.address?.area || ""),
-          preco: Number(b.min_price), area: Number(b.min_area) || null, quartos: b.min_bedrooms ?? null, vagas: b.min_parking ?? null,
-          m2: Number(b.price_per_private_square_meter) || (b.min_area ? Math.round(Number(b.min_price) / Number(b.min_area)) : null),
-          renda: null,
-          foto: b.default_image?.["520x280"] || b.default_image?.["1024x1024"] || null,
-          situacao: String(b.stage || b.status || ""),
-        }));
-      escolhidos.push(...lista);
-      lista.forEach((x) => x.m2 && m2.push(x.m2));
-    } catch { /* sem Órulo */ }
-  }
+  // lançamentos e obras da Órulo no mesmo perfil (mesmo bairro primeiro)
+  let novos: any[] = [];
+  try {
+    const p = new URLSearchParams({ state: "SP", city: "São Paulo", min_price: String(min), max_price: String(max) });
+    const areasOrulo = [bairro, ...nomes, ...(iguais.filter(doBairro).length < 3 || lancamento ? vizinhos.slice(0, 2) : [])];
+    [...new Set(areasOrulo)].forEach((n) => p.append("area[]", n));
+    if (dorms) p.append("bedrooms[]", String(dorms));
+    const r = await fetch(`https://www.orulo.com.br/api/elastic?${p}`, { method: "POST", body: "{}", headers: { "User-Agent": UA, Accept: "application/json", "Content-Type": "application/json", Origin: "https://www.orulo.com.br", Referer: "https://www.orulo.com.br/empreendimentos" } });
+    const j: any = r.ok ? await r.json().catch(() => null) : null;
+    const nomeAtual = semAcento(String(c?.titulo || "")).slice(0, 12);
+    const noBairro = (b: any) => nomes.some((n) => semAcento(String(b.address?.area || "")).includes(semAcento(n)) || semAcento(n).includes(semAcento(String(b.address?.area || "zz"))));
+    novos = ((j?.buildings || []) as any[])
+      .filter((b) => Number(b.min_price) > 50000 && (!nomeAtual || !semAcento(String(b.name || "")).startsWith(nomeAtual)))
+      .filter((b) => {
+        const a1 = Number(b.min_area) || 0, a2 = Number(b.max_area) || a1;
+        const ehSt = /studio/i.test(String(b.name || "")) || (a2 > 0 && a2 < 32);
+        if (studio !== ehSt && !(studio && Number(b.min_bedrooms) <= 1)) return false;
+        if (dorms && !studio && !(Number(b.min_bedrooms) <= dorms && Number(b.max_bedrooms || b.min_bedrooms) >= dorms)) return false;
+        if (area && a1 && (a2 < area * 0.75 || a1 > area * 1.25)) return false;
+        return !/usado/i.test(String(b.stage || b.status || ""));
+      })
+      .map((b) => ({ b, d: distancia(Number(b.min_area), Number(b.min_price), noBairro(b)) }))
+      .sort((x, y) => x.d - y.d)
+      .map(({ b }) => ({
+        fonte: "Órulo",
+        titulo: String(b.name || "Empreendimento").replace(/\s*-\s*(residencial|nr|breve lan[cç]amento)\s*$/i, ""),
+        bairro: String(b.address?.area || ""),
+        preco: Number(b.min_price), area: Number(b.min_area) || null, quartos: dorms ?? b.min_bedrooms ?? null, vagas: b.min_parking ?? null,
+        m2: Number(b.price_per_private_square_meter) || (b.min_area ? Math.round(Number(b.min_price) / Number(b.min_area)) : null),
+        renda: null,
+        foto: b.default_image?.["520x280"] || b.default_image?.["1024x1024"] || null,
+        situacao: String(b.stage || b.status || "Lançamento"),
+      }));
+  } catch { /* sem Órulo */ }
+  // lançamento: até 4 lançamentos/obras + 2 prontos de referência. Imóvel pronto: até 6 prontos (+ novos se faltar)
+  const escolhidos = lancamento
+    ? [...novos.slice(0, 4), ...prontos.slice(0, 6 - Math.min(4, novos.length))].slice(0, 6)
+    : [...prontos.slice(0, 6), ...novos.slice(0, Math.max(0, 3 - prontos.length))].slice(0, 6);
+  escolhidos.forEach((x) => x.fonte === "Órulo" && x.m2 && m2.push(x.m2));
   // imóveis para ALUGAR no mesmo perfil (mesma região, tamanho e dormitórios): quanto se cobra de aluguel por perto
   const valorAluguel = (h: any) => Number(h.rentPrice ?? h.rent ?? h.rentValue ?? 0);
   const alugueisAchados = new Map<string, any>();
@@ -437,27 +457,24 @@ async function comparaveis(c: any) {
   const parecidoAluguel = (h: any) => {
     const ar = Number(h.area || 0);
     if (!ar) return false;
-    if (area && Math.abs(ar - area) / area > 0.4) return false;
-    if (dorms && !studio && Number(h.bedrooms) !== dorms) return false;
-    if (studio && Number(h.bedrooms ?? 1) > 1) return false;
-    return true;
+    return mesmoPerfil(Number(h.bedrooms), ehStudioQA(h), ar) || (area > 0 && Math.abs(ar - area) / area <= 0.3 && (studio ? ehStudioQA(h) : !ehStudioQA(h) && Number(h.bedrooms) === dorms));
   };
   const urlAluguel = (b: string) => `https://www.quintoandar.com.br/alugar/imovel/${slugQA(b)}-sao-paulo-sp-brasil${q}`;
   (await Promise.all(nomes.map((n) => paginaQA(urlAluguel(n))))).forEach(juntarAluguel);
   let paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
-  if (paraAlugar.length < 6 && vizinhos.length) {
+  if (paraAlugar.filter(doBairro).length < 3 && vizinhos.length) {
     (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(urlAluguel(v))))).forEach(juntarAluguel);
     paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
   }
   const valoresAluguel = paraAlugar.map(valorAluguel);
   const aluguelM2 = paraAlugar.map((h) => valorAluguel(h) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 0);
   const alugueis = paraAlugar
-    .map((h) => ({ h, d: (area ? Math.abs(Number(h.area) - area) / area : 0) + (doBairro(h) ? 0 : 0.25) }))
+    .map((h) => ({ h, d: (area ? Math.abs(Number(h.area) - area) / area : 0) + (doBairro(h) ? 0 : 0.6) }))
     .sort((x, y) => x.d - y.d)
     .slice(0, 6)
     .map(({ h }) => ({
       fonte: "QuintoAndar",
-      titulo: `${/Studio/.test(String(h.type)) ? "Studio" : h.bedrooms ? `${h.bedrooms} ${h.bedrooms === 1 ? "dorm." : "dorms."}` : "Apartamento"} · ${h.neighbourhood || h.regionName || bairro}`,
+      titulo: `${ehStudioQA(h) ? "Studio" : h.bedrooms ? `${h.bedrooms} ${h.bedrooms === 1 ? "dorm." : "dorms."}` : "Apartamento"} · ${h.neighbourhood || h.regionName || bairro}`,
       bairro: String(h.neighbourhood || h.regionName || ""),
       preco: 0,
       aluguel: valorAluguel(h),

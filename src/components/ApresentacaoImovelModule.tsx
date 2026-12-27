@@ -496,7 +496,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
                         <div className="p-1.5 leading-tight">
                           <div className="font-medium truncate">{x.titulo}</div>
                           <div className="text-muted-foreground">{brl0(x.preco)}{x.area ? ` · ${Math.round(x.area)} m²` : ""}</div>
-                          <div className="text-muted-foreground">{x.fonte}</div>
+                          <div className="text-muted-foreground">{x.situacao || "Pronto"} · {x.fonte}</div>
                         </div>
                         <button type="button" title="Tirar do material" className="absolute top-1 right-1 rounded-full bg-black/60 text-white p-0.5" onClick={() => mudarA({ comparaveis: a.comparaveis!.filter((_, k) => k !== i) })}>
                           <X className="w-3 h-3" />
