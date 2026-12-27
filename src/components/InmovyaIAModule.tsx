@@ -90,16 +90,28 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     carregar();
   }, [carregar]);
 
+  // várias chaves do Groq (uma por conta): ficam juntas, separadas por vírgula; o servidor usa uma por vez
+  const chavesSalvas = String(cfg?.groq_key || "").split(/[,;\s]+/).filter(Boolean);
+  const mascara = (k: string) => `gsk_…${k.slice(-4)}`;
+  const tirarChave = async (k: string) => {
+    const resto = chavesSalvas.filter((x) => x !== k);
+    if (!resto.length) { toast.error("Precisa ficar pelo menos uma chave. Para trocar todas, use “trocar chave”."); return; }
+    await salvarConfig({ groq_key: resto.join(",") });
+    toast.success("Chave tirada da rotação.");
+    carregar();
+  };
   const salvarChave = async () => {
     const k = chave.trim();
     if (!/^gsk_/.test(k)) return toast.error("A chave do Groq começa com gsk_. Copie a chave inteira.");
+    if (chavesSalvas.includes(k)) return toast.info("Essa chave já está na rotação.");
     setTestando(true);
     try {
       const r = await testarChave(k);
       if (!r?.ok) throw new Error(r?.erro || "A chave não funcionou.");
-      await salvarConfig({ groq_key: k, ligada: true });
+      const todas = [...chavesSalvas, k];
+      await salvarConfig({ groq_key: todas.join(","), ...(chavesSalvas.length ? {} : { ligada: true }) });
       setChave("");
-      toast.success("Inmovya IA ligada!", { description: r.frase });
+      toast.success(chavesSalvas.length ? `Chave adicionada: agora são ${todas.length} chaves na rotação.` : "Inmovya IA ligada!", { description: r.frase });
       carregar();
     } catch (e: any) {
       toast.error(e?.message || "Não consegui testar a chave.");
@@ -240,6 +252,19 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
             {cfg.ligada && <span>Próxima: <b>{cfg.ultima_rodada ? quando(new Date(new Date(cfg.ultima_rodada).getTime() + (cfg.intervalo_min || 120) * 60000).toISOString()) : "em instantes"}</b> (com o WhatsApp Web aberto)</span>}
             <button type="button" className="underline" onClick={() => analisarAgora(true)} disabled={!!prog}>reler todas</button>
             <button type="button" className="underline" onClick={async () => { await salvarConfig({ groq_key: null, ligada: false } as any); carregar(); }}>trocar chave</button>
+          </div>
+          <div className="rounded-lg border p-3 space-y-2 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2 text-sm">
+              <KeyRound className="w-4 h-4 text-amber-500" /><b>Chaves do Groq em rotação: {chavesSalvas.length}</b>
+              {chavesSalvas.map((k) => (
+                <span key={k} className="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-xs font-mono">{mascara(k)}{chavesSalvas.length > 1 && <button type="button" title="Tirar da rotação" className="text-muted-foreground hover:text-red-600" onClick={() => tirarChave(k)}>×</button>}</span>
+              ))}
+            </div>
+            <div className="flex gap-2">
+              <Input type="password" value={chave} onChange={(e) => setChave(e.target.value)} placeholder="Adicionar outra chave: gsk_…" autoComplete="off" className="h-9" />
+              <Button size="sm" onClick={salvarChave} disabled={testando || !chave.trim()} className="gap-1.5">{testando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Testar e adicionar</Button>
+            </div>
+            <p className="text-xs text-muted-foreground">Cada pedido à IA usa a próxima chave da lista e, se uma bater no limite grátis, passa para a seguinte. Para ter mais limite, crie chaves em contas diferentes do Groq (cada conta tem o próprio limite; várias chaves na mesma conta dividem o mesmo limite).</p>
           </div>
           {prog && (
             <div className="flex items-center gap-2 rounded-lg bg-muted px-3 py-2 text-sm">
