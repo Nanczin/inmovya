@@ -134,7 +134,8 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
       setRegras([]);
     } else {
       setFaltaAtivar(false);
-      setRegras((data || []) as Regra[]);
+      // as regras de "parou de responder" ficam no quadro próprio (SemRespostaEsteira)
+      setRegras(((data || []) as any[]).filter((r) => (r.modo || "etiqueta") === "etiqueta") as Regra[]);
     }
     setCarregando(false);
   }, []);

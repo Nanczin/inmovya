@@ -241,7 +241,6 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);
   });
-  const toque = useRef<number | null>(null);
   const fila = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const f = fila.current, el = f?.querySelector(`[data-ia-i="${idx}"]`) as HTMLElement | null;
@@ -353,14 +352,12 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
                   <span className="hidden sm:flex items-center gap-2 text-[10px] text-muted-foreground">
                     <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-orange-500" />quente</span>
                     <span className="inline-flex items-center gap-1"><span className="w-2 h-2 rounded-full bg-emerald-500" />IA mudou</span>
-                    <span>· ← → ou arraste</span>
+                    <span>· ← →</span>
                   </span>
                 </div>
               </div>
               {atual && (
-                <div className="rounded-2xl border bg-card shadow-sm max-w-[680px] mx-auto touch-pan-y"
-                  onTouchStart={(e) => { toque.current = e.touches[0].clientX; }}
-                  onTouchEnd={(e) => { if (toque.current == null) return; const d = e.changedTouches[0].clientX - toque.current; toque.current = null; if (Math.abs(d) > 60) ir(d < 0 ? 1 : -1); }}>
+                <div className="rounded-2xl border bg-card shadow-sm max-w-[680px] mx-auto">
                   <div key={atual.lead_id} className="animate-in fade-in slide-in-from-right-4 duration-300">
                     <CartaoLead it={atual} onFeito={(f: boolean) => marcarFeito(atual.lead_id, f)} buscando={buscando === atual.lead_id} onBuscar={(pedido?: string, conversa?: boolean) => buscarPara(atual, pedido, conversa)} infoBusca={infoBusca[atual.lead_id]} onIr={onIr} onDesfeito={carregar} onConversa={(texto?: string) => setConversa({ id: atual.lead_id, telefone: atual.telefone, nome: atual.nome, texto })} />
                   </div>

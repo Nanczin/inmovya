@@ -1,4 +1,5 @@
 import { EntradaAutomatica } from "@/components/esteiras/EntradaAutomatica";
+import { SemRespostaEsteira } from "@/components/esteiras/SemRespostaEsteira";
 import { EntradaPorEtiqueta } from "@/components/esteiras/EntradaPorEtiqueta";
 import { FimDaEsteira } from "@/components/esteiras/FimDaEsteira";
 import { avisarTravaMudou } from "@/components/esteiras/TravaQuadro";
@@ -2595,6 +2596,12 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <p className="text-xs text-muted-foreground">Salve a esteira primeiro para ligar uma etiqueta.</p>
                     )}
                   </div>
+                  {rascunho.esteira.id && (
+                    <div className="grid gap-1 pt-2">
+                      <span className="text-xs font-semibold">Quando o lead parar de responder</span>
+                      <SemRespostaEsteira esteiraId={rascunho.esteira.id} />
+                    </div>
+                  )}
                   <div className="border-t" />
                   <div className="grid gap-1">
                     <span className="text-xs font-semibold">Pela coluna do Negócios</span>
