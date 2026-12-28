@@ -9,7 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock, Waypoints } from "lucide-react";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
@@ -20,6 +20,8 @@ import { confirmar } from "@/lib/confirmar";
 import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
 import { AgendarEnvioDialog, EnviosAgendados } from "@/components/AgendarEnvio";
 import { FontesBusca } from "@/components/FontesBusca";
+import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
+import { desdeDaEsteira } from "@/lib/varrerRespostas";
 
 const db = supabase as any;
 const TEMP: Record<string, { e: string; cls: string }> = {
@@ -63,7 +65,46 @@ export function IAAutomatica() {
 
 type Filtro = "todos" | "quentes" | "mudaram" | "imoveis" | "feitos";
 // "Feito": some da fila até chegar mensagem nova do lead (ou a IA analisar de novo uma conversa mais nova)
-const ehFeito = (x: any) => !!x.feito_em && (!x.ultima_msg || new Date(x.ultima_msg).getTime() <= new Date(x.feito_em).getTime());
+// e volta também quando responde na esteira ou quando a esteira dele termina (voltou_em)
+const ms = (iso?: string | null) => (iso ? new Date(iso).getTime() : 0);
+const ehFeito = (x: any) => !!x.feito_em && Math.max(ms(x.ultima_msg), ms(x.voltou_em)) <= ms(x.feito_em);
+
+const ETAPAS_FUNIL = ["20%", "50%", "70%", "75%"];
+/**
+ * Quem aparece na fila: leads do funil e quem saiu da esteira (respondeu ou terminou).
+ * Quem está em esteira fica escondido até responder ou receber a última mensagem dela.
+ */
+async function separarPorEsteira(linhas: any[]) {
+  const naEsteira = linhas.filter((x) => x.leads?.esteira_id);
+  const respostas = new Map<string, number>();
+  const total = new Map<string, number>();
+  if (naEsteira.length) {
+    const desde = Math.min(...naEsteira.map((x) => desdeDaEsteira(x.leads)));
+    const [{ data: passos }, { data: msgs }] = await Promise.all([
+      db.from("esteira_passos").select("esteira_id"),
+      db.from("mensagens_whatsapp").select("lead_id, enviada_em").eq("from_me", false).in("lead_id", naEsteira.map((x) => x.lead_id)).gt("enviada_em", new Date(desde).toISOString()).order("enviada_em", { ascending: false }).limit(1000),
+    ]);
+    for (const p of passos || []) total.set(p.esteira_id, (total.get(p.esteira_id) || 0) + 1);
+    for (const m of msgs || []) if (!respostas.has(m.lead_id)) respostas.set(m.lead_id, ms(m.enviada_em));
+  }
+  const fila: any[] = [];
+  let escondidos = 0;
+  for (const x of linhas) {
+    const l = x.leads;
+    if (!l) continue;
+    if (l.esteira_id) {
+      const resposta = respostas.get(x.lead_id) || 0;
+      const respondeu = resposta > desdeDaEsteira(l);
+      const passos = total.get(l.esteira_id) || 0;
+      const terminou = passos > 0 && (l.esteira_passo || 0) >= passos;
+      if (!respondeu && !terminou) { escondidos++; continue; }
+      fila.push({ ...x, voltou_em: respondeu ? new Date(resposta).toISOString() : l.esteira_ultimo_envio });
+    } else if (ETAPAS_FUNIL.includes(l.status) || l.status === "Respondeu" || (l.status === "Lista fria" && l.esteira_parou_em)) {
+      fila.push({ ...x, voltou_em: l.esteira_parou_em });
+    }
+  }
+  return { fila, escondidos };
+}
 
 export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any) => void; compacto?: boolean }) {
   const [cfg, setCfg] = useState<IAConfig | null>(null);
@@ -72,6 +113,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const [testando, setTestando] = useState(false);
   const [prog, setProg] = useState<Progresso | null>(null);
   const [itens, setItens] = useState<(LeadIA & { nome: string; status: string | null })[]>([]);
+  const [emEsteira, setEmEsteira] = useState(0);
   const [filtro, setFiltro] = useState<Filtro>("todos");
   const [buscando, setBuscando] = useState<string | null>(null);
   const [infoBusca, setInfoBusca] = useState<Record<string, { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }>>({});
@@ -82,12 +124,15 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     const c = await lerConfig().catch(() => null);
     setCfg(c);
     setCarregado(true);
-    const { data } = await db.from("lead_ia").select("*, leads(nome, status, esteira_id)").order("prioridade", { ascending: false }).order("analisado_em", { ascending: false }).limit(200);
-    // só leads do funil: 20%, 50%, 70% (ou 75%) e quem está em esteira
-    setItens(((data || []) as any[]).filter((x) => x.leads && (["20%", "50%", "70%", "75%"].includes(x.leads.status) || x.leads.esteira_id)).map((x) => ({ ...x, nome: x.leads.nome, status: x.leads.status })));
+    const { data } = await db.from("lead_ia").select("*, leads(nome, status, created_at, esteira_id, esteira_passo, esteira_entrada, esteira_ultimo_envio, esteira_parou_em)").order("prioridade", { ascending: false }).order("analisado_em", { ascending: false }).limit(200);
+    const { fila, escondidos } = await separarPorEsteira((data || []) as any[]);
+    setEmEsteira(escondidos);
+    setItens(fila.map((x) => ({ ...x, nome: x.leads.nome, status: x.leads.status })));
   }, []);
   useEffect(() => {
     carregar();
+    window.addEventListener("refreshLeads", carregar); // colocou/tirou da esteira: atualiza a fila
+    return () => window.removeEventListener("refreshLeads", carregar);
   }, [carregar]);
 
   // várias chaves do Groq (uma por conta): ficam juntas, separadas por vírgula; o servidor usa uma por vez
@@ -265,6 +310,12 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
             ))}
           </div>
 
+          {emEsteira > 0 && (
+            <p className="text-xs text-muted-foreground">
+              {emEsteira} {emEsteira === 1 ? "lead está em esteira e volta" : "leads estão em esteira e voltam"} para cá quando responder{emEsteira === 1 ? "" : "em"} ou quando a esteira terminar.
+            </p>
+          )}
+
           {!visiveis.length ? (
             <div className="rounded-xl border border-dashed p-8 text-center text-sm text-muted-foreground">
               {itens.length ? "Nenhum lead com esse filtro." : "Ainda não analisei nenhuma conversa. Com o WhatsApp Web aberto, clique em “Analisar agora”."}
@@ -384,6 +435,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
   const [agendar, setAgendar] = useState(false);
+  const [naEsteira, setNaEsteira] = useState(false);
   const desfazer = async () => {
     const antes = it.etapa_antes || "20%";
     if (!(await confirmar(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`))) return;
@@ -422,6 +474,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           {it.telefone && <span className="text-xs text-muted-foreground">{it.telefone}</span>}
         </div>
         {onConversa && <Button size="sm" className="gap-1.5 shrink-0 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={() => onConversa()}><MessageSquareText className="w-4 h-4" /> Ler a conversa</Button>}
+        <Button size="sm" variant="outline" className="gap-1.5 shrink-0" onClick={() => setNaEsteira(true)}><Waypoints className="w-4 h-4" /> Colocar na esteira</Button>
         {onFeito && (ehFeito(it)
           ? <Button size="sm" variant="outline" className="shrink-0" onClick={() => onFeito(false)}>Desfazer feito</Button>
           : <Button size="sm" className="gap-1 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white" title="Já trabalhei este lead: tirar da fila" onClick={() => onFeito(true)}><Check className="w-4 h-4" /> Feito</Button>)}
@@ -522,6 +575,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? (infoBusca ? "Nenhum imóvel achado com esses filtros (veja o aviso acima)." : "Clique em Buscar para procurar nas fontes marcadas.") : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
         )}
       </div>
+      <ColocarNaEsteiraDialog open={naEsteira} onOpenChange={setNaEsteira} leadIds={[it.lead_id]} />
       {agendar && <AgendarEnvioDialog aberto onFechar={() => setAgendar(false)} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} textoInicial={msg} />}
       {enviarLink && <EnviarImovelDialog aberto onFechar={() => setEnviarLink(null)} link={enviarLink} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} onAbrirEditor={(link, leadId) => { setEnviarLink(null); onIr?.("apresentacao", { link, leadId }); }} />}
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
