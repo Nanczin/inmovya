@@ -509,6 +509,9 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
     if (f.area_min && Number(b.max_area || 0) < f.area_min) return false;
     if (f.area_max && Number(b.min_area || 9999) > f.area_max) return false;
     const st = normal(`${b.status || ""} ${b.stage || ""}`);
+    // escritório, sala, loja, laje corporativa: fora (o lead procura apartamento para morar ou alugar)
+    if (/comercial|corporativ/i.test(String(b.finality || "")) && !/residencial/i.test(String(b.finality || ""))) return false;
+    if (/\b(offices?|office|corporate|sala[s]? comerciais|lajes?|lojas?|mall|business|empresarial|comercial)\b/i.test(String(b.name || ""))) return false;
     // usado na Órulo = apartamento de revenda anunciado por imobiliária (código no nome): só entra se pediram usado
     if (/usado/.test(st) && f.etapa !== "usado" && f.etapa !== "pronto") return false;
     if (f.etapa === "pronto" && !/pronto|usado/.test(st)) return false;
@@ -533,6 +536,7 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
   const unidadeServe = (u: any) => {
     const pr = Number(u.original_price || u.price) || 0, ar = Number(u.private_area) || 0, q = Number(u.bedrooms ?? -1);
     if (!pr || (u.available === false) || /vendid|reservad|indispon/i.test(String(u.status || ""))) return false;
+    if (/sala|loja|escrit|comercial|laje|garagem|vaga/i.test(String(u.type || ""))) return false;
     if (maxP && pr > maxP) return false;
     if (minP && pr < minP) return false;
     if (studioPedido && !(q <= 1 && (ar < 40 || /studio|kit/i.test(String(u.type || ""))))) return false;
