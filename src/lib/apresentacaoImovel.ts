@@ -356,6 +356,17 @@ export function tituloLimpo(t: string): string {
     .replace(/\s(?:em|no|na|nos|nas)\s+([A-ZÀ-Ú][^,·|]*)$/, (_, b) => ` ${noLugar(b.trim())}`);
 }
 
+/** Lançamento/obra sem a data de entrega (apresentação salva antes, ou leitura antiga): tira dos avisos da Órulo. */
+export function completarEntrega(a: Anuncio): Anuncio {
+  if (!a || a.entrega) return a;
+  const avisos = (a.avisos || []).join(" ");
+  const m = avisos.match(/entrega\s+(\d{1,2})\/(\d{4})/i);
+  if (m) a.entrega = formatarEntrega(`${m[1]}/${m[2]}`);
+  const e = avisos.match(/\((lan[çc]amento|em constru[çc][ãa]o|em obra|pronto novo|pronto|usado)\)/i);
+  if (e && !a.etapa) a.etapa = e[1][0].toUpperCase() + e[1].slice(1);
+  return a;
+}
+
 export async function lerAnuncio(link: string): Promise<Anuncio> {
   const { data, error } = await supabase.functions.invoke("ler-anuncio", { body: { url: link } });
   if (error) throw new Error("O servidor não respondeu. Tente de novo em alguns segundos.");
@@ -366,6 +377,7 @@ export async function lerAnuncio(link: string): Promise<Anuncio> {
   if (d) d.descricao = limparDescricao(d.descricao || "");
   if (d) d.titulo = tituloLimpo(d.titulo);
   if (d?.tipo) d.tipo = TIPOS[d.tipo] || d.tipo.replace(/([a-z])([A-Z])/g, "$1 $2");
+  if (d) completarEntrega(d);
   if (d) await Promise.all([juntarComparaveis(d), pesquisarRegiao(d)]);
   return d;
 }

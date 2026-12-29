@@ -11,7 +11,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { Check, Eye, FileDown, SendHorizonal, Link2, Loader2, Maximize2, Minimize2, RotateCcw, Search, Star, Trash2, X, Plus, ImagePlus, Newspaper, RefreshCw, CalendarClock, BookOpen } from "lucide-react";
 import { brl0 } from "@/lib/fluxoObra";
-import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, aluguelDeMercado, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes, formatarEntrega } from "@/lib/apresentacaoImovel";
+import { TEMAS, abrirPdf, calcular, htmlApresentacao, prepararFotos, type FotoPronta, fotoManual, fotosVariadas, lerFotoDoArquivo, pedirMinhaFoto, salvarFotoManual, ultimaFotoWhatsApp, lerAnuncio, completarLink, tituloLimpo, urlsParaPreparar, juntarComparaveis, aluguelDeMercado, pesquisarRegiao, lerExtra, lerImagemExtra, type PaginaNova, guardarEdicao, contextoExtra, contextoPadraoExtra, imovelDoContexto, type Extra, opcoesPadrao, salvarCorretor, textoAbertura, type Anuncio, type Opcoes, formatarEntrega, completarEntrega } from "@/lib/apresentacaoImovel";
 import { confirmar } from "@/lib/confirmar";
 import { enviarApresentacaoWhatsApp, fichaDoImovel, gerarPdfApresentacao, nomeArquivo } from "@/lib/enviarApresentacao";
 import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
@@ -323,8 +323,11 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
 
   const abrirSalva = (s: Salva) => {
     setLink(s.link);
-    setA(s.dados);
+    const dadosOk = completarEntrega({ ...s.dados });
+    setA(dadosOk);
     const op = { ...opcoesPadrao(s.dados), ...s.opcoes };
+    // a abertura automática antiga não citava a entrega: refaz (a escrita à mão fica)
+    if (dadosOk.entrega && !s.dados.entrega && op.abertura === textoAbertura(s.dados, op.cliente, op.objetivo)) op.abertura = textoAbertura(dadosOk, op.cliente, op.objetivo);
     // salvas antes do aluguel de mercado: se o aluguel era a estimativa automática de 1%, passa a usar o comparativo
     if (!s.opcoes?.aluguelFonte && op.aluguelEstimado && s.dados?.preco) {
       const ref1 = Math.round((s.dados.preco * 0.01) / 50) * 50;
