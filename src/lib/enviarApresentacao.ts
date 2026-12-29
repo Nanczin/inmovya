@@ -33,8 +33,8 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   if (naPlanta) linhas.push(`🗓️ Entrega: *${a.entrega}*`);
   if (investe && a.preco) linhas.push(`📈 Aluguel de referência: *≈ ${brl0(a.preco * 0.01)}/mês* (1% ao mês)`);
   else if (!investe && (a.condominio || a.iptu)) linhas.push(`🧾 Custo fixo ≈ ${brl0(c.custoMes)}/mês (condomínio + IPTU)`);
-  // perto de: só geradores de demanda (metrô/trem, hospital, faculdade, shopping), um de cada tipo, nessa ordem
-  const ORDEM_DEMANDA = ["Metrô/trem", "Hospital", "Faculdade", "Shopping"];
+  // perto de: só geradores de demanda (metrô/trem, faculdade, hospital, shopping), um de cada tipo, nessa ordem
+  const ORDEM_DEMANDA = ["Metrô/trem", "Faculdade", "Hospital", "Shopping"];
   const demanda = ORDEM_DEMANDA.map((t) => (a.perto || []).find((p) => p.tipo === t && p.nome)).filter(Boolean) as { nome: string; tipo: string }[];
   const rotulo = (p: { nome: string; tipo: string }) => (p.tipo === "Metrô/trem" ? (/esta[çc][ãa]o|metr[ôo]/i.test(p.nome) ? p.nome : `Estação ${p.nome}`) : p.tipo === "Shopping" && !/shopping/i.test(p.nome) ? `Shopping ${p.nome}` : p.nome);
   const lazer = (a.lazer || []).slice(0, 3).join(", ");

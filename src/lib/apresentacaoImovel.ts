@@ -440,6 +440,9 @@ async function lugaresPerto(c: { lat: number; lon: number }) {
       const todos = els
         .map((e) => ({ nome: String(e.tags?.name || "").trim(), tipo: tipo(e.tags || {}), m: dist(e.lat ?? e.center?.lat, e.lon ?? e.center?.lon) }))
         .filter((x) => x.nome && x.tipo && Number.isFinite(x.m))
+        // no mapa, clínica e escola de curso aparecem como "hospital" e "faculdade": só fica o que tem nome de verdade
+        .filter((x) => x.tipo !== "Hospital" || /hospital|maternidade|pronto.?socorro|santa casa|hcor|einstein|s[íi]rio|benefic[êe]ncia|sabar[áa]|hc\b/i.test(x.nome))
+        .filter((x) => x.tipo !== "Faculdade" || /universi|faculdade|centro universit|escola superior|instituto|insper|fiap|mackenzie|puc|unip|anhembi|uninove|senac|fgv|usp|unifesp|fmu|esp[mp]|belas artes|fecap|ibmec|faap|cruzeiro do sul|unisa|uniban|s[ãa]o judas/i.test(x.nome))
         .sort((a, b) => a.m - b.m);
       const perto = todos
         .filter((x) => { const k = `${x.tipo}|${semAc(x.nome)}`; if (vistos.has(k)) return false; vistos.add(k); return (conta[x.tipo] = (conta[x.tipo] || 0) + 1) <= (MAX[x.tipo] || 2); })
