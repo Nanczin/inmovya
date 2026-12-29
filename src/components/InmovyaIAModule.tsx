@@ -585,7 +585,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
         )}
       </div>
       <ColocarNaEsteiraDialog open={naEsteira} onOpenChange={setNaEsteira} leadIds={[it.lead_id]} />
-      {direcionar && <DefinirEtiquetaDialog lead={direcionar} onOpenChange={(v) => !v && setDirecionar(null)} aoConcluir={() => { setDirecionar(null); window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram")); }} />}
+      {direcionar && <DefinirEtiquetaDialog direcionar lead={direcionar} onOpenChange={(v) => !v && setDirecionar(null)} aoConcluir={() => { setDirecionar(null); window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram")); }} />}
       {agendar && <AgendarEnvioDialog aberto onFechar={() => setAgendar(false)} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} textoInicial={msg} />}
       {enviarLink && <EnviarImovelDialog aberto onFechar={() => setEnviarLink(null)} link={enviarLink} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} onAbrirEditor={(link, leadId) => { setEnviarLink(null); onIr?.("apresentacao", { link, leadId }); }} />}
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>

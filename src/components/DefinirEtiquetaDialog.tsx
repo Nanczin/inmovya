@@ -59,7 +59,9 @@ export function DefinirEtiquetaDialog({
   leads,
   onOpenChange,
   aoConcluir,
+  direcionar,
 }: {
+  direcionar?: boolean; // aberto fora do fim da esteira (ex.: Leads analisados)
   lead?: LeadMini | null;
   leads?: LeadMini[] | null;
   onOpenChange: (v: boolean) => void;
@@ -205,7 +207,7 @@ export function DefinirEtiquetaDialog({
             <div className="min-w-0">
               <DialogTitle className="truncate">{varios ? `${alvo.length} leads` : alvo[0]?.nome}</DialogTitle>
               <DialogDescription>
-                {alvo.some((l) => l.naEsteira) ? "Está no fim da esteira (sai dela ao decidir)." : "Terminou a esteira."} O que fazer com {varios ? "eles" : "ele"}? Fica só a etiqueta que você escolher: as outras saem do WhatsApp e do Inmovya.
+                {direcionar ? (alvo.some((l) => l.naEsteira) ? "Está numa esteira (sai dela ao decidir)." : "Escolha para onde ele vai.") : alvo.some((l) => l.naEsteira) ? "Está no fim da esteira (sai dela ao decidir)." : "Terminou a esteira."} O que fazer com {varios ? "eles" : "ele"}? Fica só a etiqueta que você escolher: as outras saem do WhatsApp e do Inmovya.
               </DialogDescription>
             </div>
           </div>
