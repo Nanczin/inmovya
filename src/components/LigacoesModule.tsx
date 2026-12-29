@@ -1860,7 +1860,7 @@ export function LigacoesModule() {
                         <input type="checkbox" className="accent-green-600" checked={usarAjudante} onChange={(e) => alternarAjudante(e.target.checked)} />
                         Apertar "Ligar" sozinho no Vincular ao Celular (ajudante do Windows)
                       </label>
-                      <p className="text-[11px] text-muted-foreground -mt-1">Um clique salva e já abre o próximo número (ou aperte o número no teclado). Cliente Interessado abre o quadro para completar.</p>
+                      <p className="text-[11px] text-muted-foreground -mt-1">Um clique salva e abre o próximo número.</p>
                       <div className="grid grid-cols-2 gap-2">
                         {classificacoes.map((c, i) => (
                           <Button

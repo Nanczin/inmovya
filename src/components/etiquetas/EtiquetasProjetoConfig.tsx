@@ -114,7 +114,7 @@ export function EtiquetasProjetoConfig() {
         <div>
           <h2 className="font-bold text-lg leading-tight">Etiquetas de projeto</h2>
           <p className="text-sm text-muted-foreground">
-            Qual etiqueta do WhatsApp cada lead recebe pelo <b>projeto de origem</b>. O Inmovya Scale só <b>adiciona</b> essa etiqueta (não mexe em 20%, 50%, Lead, Bitrix…).
+            Etiqueta do WhatsApp que cada lead recebe pelo <b>projeto de origem</b>.
           </p>
         </div>
       </div>
@@ -131,9 +131,7 @@ export function EtiquetasProjetoConfig() {
       ) : (
         <>
           <div className="text-xs text-muted-foreground rounded-lg bg-muted/50 p-3 leading-relaxed">
-            <b>Como escrever o padrão</b> (maiúsculas, acentos e hífens não importam): <code>collection + vila mariana</code> = precisa ter as duas;{" "}
-            <code>sarutai | saruutai</code> = qualquer uma; <code>*</code> = qualquer outro projeto (etiqueta reserva). Vale a primeira regra da lista que
-            casar. Projeto com <code>/</code> recebe a etiqueta de cada parte.
+            <code>a + b</code> = as duas · <code>a | b</code> = qualquer uma · <code>*</code> = qualquer outro projeto.
           </div>
 
           <div className="space-y-2">
@@ -220,8 +218,8 @@ export function EtiquetasProjetoConfig() {
           <div className="border-t pt-4">
             <h3 className="font-semibold mb-1">Sincronizar com o WhatsApp</h3>
             <p className="text-sm text-muted-foreground mb-3">
-              Confere todos os leads com projeto e põe no WhatsApp a etiqueta que estiver faltando. Não manda mensagem e não cria conversa.
-              {doWhats.em && ` Etiquetas do WhatsApp lidas em ${new Date(doWhats.em).toLocaleString("pt-BR")}.`}
+              Coloca no WhatsApp a etiqueta de projeto que estiver faltando, sem enviar mensagem.
+              {doWhats.em && ` Lidas em ${new Date(doWhats.em).toLocaleString("pt-BR")}.`}
             </p>
             <SincronizarEtiquetasProjeto />
           </div>

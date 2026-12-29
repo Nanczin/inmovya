@@ -859,7 +859,7 @@ export const lerDadosDoScale = (timeoutMs = 8000) =>
     const token = crypto.randomUUID();
     const timeout = window.setTimeout(() => {
       window.removeEventListener("INMOVYA_SCALE_DATA", onData as EventListener);
-      reject(new Error("A extensão não respondeu. Atualize o Inmovya Scale (Recarregar em chrome://extensions) ou importe o arquivo de backup."));
+      reject(new Error("A extensão não respondeu. Atualize o Inmovya Scale (Configurações → Inmovya Scale) ou importe o arquivo de backup."));
     }, timeoutMs);
     const onData = (event: CustomEvent) => {
       if (event.detail?.token !== token) return;

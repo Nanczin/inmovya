@@ -117,8 +117,7 @@ export function ConferenciaWhatsAppDialog({ open, onOpenChange }: { open: boolea
             <span className="text-xs text-muted-foreground">(só gera o relatório; corrigir é com você)</span>
           </div>
           <p className="text-xs text-muted-foreground">
-            Precisa do Inmovya Scale neste Chrome (e do WhatsApp Web conectado). Numa janelinha no canto, abre a conversa de cada lead pelo telefone e lê
-            quais etiquetas estão marcadas — sem mudar nada no WhatsApp. Uns 8 s por lead: 100 leads ≈ 15 min.
+            Lê as etiquetas de cada lead no WhatsApp Web, sem alterar nada (cerca de 8 s por lead).
           </p>
           <div className="flex items-center gap-2">
             {estado.rodando ? (
@@ -184,7 +183,7 @@ export function ConferenciaWhatsAppDialog({ open, onOpenChange }: { open: boolea
               <div className="rounded-lg border border-blue-200 bg-blue-50 p-3">
                 <div className="font-semibold text-sm">Na etiqueta do WhatsApp, mas sem lead conferido ({rel.foraDoInmovya.length})</div>
                 <div className="text-xs text-muted-foreground mb-1">
-                  Pode não estar cadastrado no Inmovya, ou estar com outro nome/etapa fora da conferência. Confira pelo telefone.
+                  Não encontrado no Inmovya com este nome ou etapa. Confira pelo telefone.
                 </div>
                 <ul className="text-sm space-y-0.5">
                   {rel.foraDoInmovya.map((f, k) => (

@@ -257,9 +257,7 @@ export function TaskerIntegration({ config, onConfigChange }: TaskerIntegrationP
               placeholder="https://abc123.ngrok-free.app ou http://192.168.10.116:8080"
             />
             <p className="text-xs text-muted-foreground mt-1">
-              ✅ Cole aqui a URL do servidor. Exemplos:<br/>
-              • Ngrok (recomendado): https://abc123.ngrok-free.app<br/>
-              • Local (apenas HTTP em desenvolvimento): http://192.168.10.116:8080
+              Endereço do servidor (ex.: https://seu-servidor.ngrok-free.app)
             </p>
             
             {config.ngrok_url?.includes('ngrok') && (

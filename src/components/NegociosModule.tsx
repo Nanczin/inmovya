@@ -1133,7 +1133,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
             <DialogTitle>Padronizar etapas</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            Estes leads estão gravados com nomes antigos ou alternativos. Ao aplicar, o status passa a ser o mesmo nas abas Leads, Funil e Negócios.
+            Estes leads estão com etapas de nome antigo. Aplicar deixa todos iguais em Leads, Funil e Negócios.
           </p>
           <div className="space-y-2">
             {normalizationGroups.map((g) => (
@@ -1175,7 +1175,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
               <input type="checkbox" className="h-4 w-4 mt-0.5" checked={limpezaTirarEtiquetas} disabled={!!limpezaFase} onChange={(e) => setLimpezaTirarEtiquetas(e.target.checked)} />
               <span>
                 <b>Tirar todas as etiquetas</b> dessas conversas no WhatsApp
-                <span className="block text-xs text-muted-foreground">O Inmovya Scale abre cada conversa numa janelinha e desmarca as etiquetas. Precisa do WhatsApp Web aberto neste Chrome.</span>
+                <span className="block text-xs text-muted-foreground">Precisa do WhatsApp Web aberto neste Chrome.</span>
               </span>
             </label>
             <div className="max-h-40 overflow-y-auto rounded-lg border divide-y text-xs">

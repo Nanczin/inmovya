@@ -276,7 +276,7 @@ export async function rodarConferencia(origem: "manual" | "automatica" = "manual
     } = await supabase.auth.getUser();
     if (!user) throw new Error("Entre no Inmovya para conferir.");
     if (!(await checarExtensao())) throw new Error("Inmovya Scale não encontrado neste Chrome.");
-    if (!extensaoAtualizada("1.5.0")) throw new Error("Atualize o Inmovya Scale (chrome://extensions → Recarregar). A conferência precisa da versão 1.5.0 ou mais nova.");
+    if (!extensaoAtualizada("1.5.0")) throw new Error("Atualize o Inmovya Scale (Configurações → Inmovya Scale). A conferência precisa da versão 1.5.0 ou mais nova.");
 
     const { data, error } = await supabase.from("leads").select("id, nome, telefone, status, tags, created_at").eq("user_id", user.id);
     if (error) throw error;

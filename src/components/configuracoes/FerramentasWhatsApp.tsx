@@ -85,9 +85,6 @@ export function FerramentasWhatsApp() {
               <Switch checked={!!f?.[it.campo]} disabled={!f || salvando} onCheckedChange={(v) => mudar(it.campo, v)} aria-label={it.nome} />
             </label>
           ))}
-          <p className="pt-3 text-xs text-muted-foreground">
-            Ao ligar ou desligar, o botão aparece ou some no WhatsApp Web na hora. Um disparo em andamento continua visível até terminar.
-          </p>
         </div>
       )}
     </section>

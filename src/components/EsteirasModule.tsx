@@ -735,7 +735,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
     if (!extensaoAtualizada("1.2.6")) {
       toast({
         title: "Atualize o Inmovya Scale",
-        description: "Abra chrome://extensions e clique em Recarregar no Inmovya Scale (versão 1.2.6 — etiquetas do WhatsApp e anexos de fotos/vídeos). Depois recarregue esta página e o WhatsApp Web.",
+        description: "Atualize o Inmovya Scale em Configurações → Inmovya Scale e recarregue esta página e o WhatsApp Web.",
         variant: "destructive",
       });
       return;
@@ -927,7 +927,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
       toast({
         title: ok ? "Atualize o Inmovya Scale" : "Inmovya Scale não encontrado",
         description: ok
-          ? "Para colar com as mídias, atualize para a versão 1.5.4 (chrome://extensions → Recarregar) e recarregue esta página e o WhatsApp."
+          ? "Para colar com as mídias, atualize para a versão 1.5.4 (Configurações → Inmovya Scale) e recarregue esta página e o WhatsApp."
           : "Abra este Inmovya no Chrome onde a extensão está ativa.",
         variant: "destructive",
       });
@@ -2291,14 +2291,13 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       </div>
                     </div>
                     <p className="text-xs text-muted-foreground">
-                      Para funcionar, deixe este Inmovya aberto numa aba do Chrome (pode ficar atrás) com o Inmovya Scale e o WhatsApp Web. O envio usa as mesmas regras
-                      de sempre: intervalo de 2 a 3 min, pausas de cada esteira, variações {"{a|b}"} e ninguém recebe duas vezes no dia.
+                      Funciona com o Inmovya aberto numa aba do Chrome, com o Inmovya Scale e o WhatsApp Web.
                     </p>
                   </div>
                 )}
                 <div className="flex flex-wrap items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
                   <span className="flex-1 min-w-[200px]">
-                    Quem responder no WhatsApp sai da esteira sozinho e vai para Respondeu (na hora, e uma conferência geral a cada 10 min com o WhatsApp Web aberto).
+                    Quem responder no WhatsApp sai da esteira sozinho.
                   </span>
                   <Button variant="outline" size="sm" className="h-8" disabled={conferindoRespostas} onClick={conferirRespostas}>
                     {conferindoRespostas ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null}
@@ -2626,7 +2625,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       </SelectContent>
                     </Select>
                     <p className="text-[11px] text-muted-foreground">
-                      Quem você mover para essa coluna (em Negócios ou Leads) entra no 1º passo; se sair da coluna, sai da esteira. Se mais de uma esteira usar a mesma coluna, o lead não entra sozinho: você escolhe.
+                      Quem entrar nesta coluna começa no 1º passo; quem sair, sai da esteira.
                     </p>
                     {foraDaEsteira.length > 0 && (
                       <div className="flex flex-wrap items-center gap-2 rounded-md bg-blue-50 border border-blue-200 px-2 py-1.5 text-xs">
@@ -2847,7 +2846,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                   <h3 className="text-sm font-bold">Mensagens (passos)</h3>
                 </div>
                   <p className="text-[11px] text-muted-foreground px-1">
-                    Variáveis: {"{{nome}}"} (primeiro nome), {"{{empreendimento}}"} (da descrição do lead; sem ela: "imóveis"), {"{{saudacao}}"}, {"{{meu_nome}}"}, {"{{data}}"}, {"{{hora}}"}. Separe mensagens com uma linha <code>===</code>.
+                    Variáveis: {"{{nome}}"}, {"{{empreendimento}}"}, {"{{saudacao}}"}, {"{{meu_nome}}"}, {"{{data}}"}, {"{{hora}}"} · <code>===</code> separa mensagens.
                   </p>
 
                 <div className="space-y-3">
@@ -3058,8 +3057,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
               e use-o para voltar tudo como estava.
             </p>
             <p className="text-xs text-muted-foreground">
-              Os anexos vão só com o nome: os arquivos continuam no seu computador. Restaurando neste mesmo computador e navegador, eles continuam
-              funcionando; em outro, anexe de novo.
+              Os anexos não vão no backup: em outro computador, anexe de novo.
             </p>
             <div className="flex flex-col sm:flex-row gap-2">
               <Button onClick={baixarBackup} disabled={baixandoBackup}>

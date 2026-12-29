@@ -347,9 +347,6 @@ export function PowerBIFunnel({ leadsCount, interacoesCount, periodo, onPeriodoC
                 <Input type="number" min="0" value={manualMetrics.venda} onChange={e => setManualMetrics({...manualMetrics, venda: parseInt(e.target.value) || 0})} className="w-1/2" />
               </div>
             </div>
-            <p className="text-xs text-muted-foreground mt-4">
-              * Leads e interações base são calculados automaticamente. Os ajustes manuais compõem o funil no período selecionado.
-            </p>
           </div>
         </div>
       </CardContent>

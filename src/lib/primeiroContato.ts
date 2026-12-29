@@ -491,7 +491,7 @@ export async function testarEnvio(
   const ext = await checarExtensao();
   if (!ext) return marcarPasso("Inmovya Scale", false, "não encontrado neste Chrome");
   const atual = extensaoAtualizada(VERSAO_SCALE_AGENTE);
-  marcarPasso("Inmovya Scale", atual, atual ? "conectado" : `versão antiga: recarregue em chrome://extensions (precisa da ${VERSAO_SCALE_AGENTE})`);
+  marcarPasso("Inmovya Scale", atual, atual ? "conectado" : `versão antiga: atualize em Configurações (precisa da ${VERSAO_SCALE_AGENTE})`);
 
   await naVezDoWhatsApp(async () => {
     marcarPasso("Ler a conversa no WhatsApp", null, "abrindo a janelinha...");

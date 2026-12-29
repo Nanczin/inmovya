@@ -354,30 +354,6 @@ export function BulkAudioGeneratorCoqui() {
         </Card>
       )}
 
-      {/* Informações sobre uso */}
-      <Card className="shadow-card">
-        <CardContent className="pt-6">
-          <div className="space-y-3">
-            <div className="p-3 rounded-lg bg-primary/10 border-l-4 border-primary">
-              <div className="font-medium text-sm mb-1">🚀 Nova Tecnologia Coqui TTS</div>
-              <div className="text-xs text-muted-foreground">
-                • 100% Gratuito, sem APIs externas<br/>
-                • Vozes realistas em português brasileiro<br/>
-                • Processamento local (sem custos mensais)
-              </div>
-            </div>
-
-            <div className="p-3 rounded-lg bg-accent/50 border-l-4 border-accent">
-              <div className="font-medium text-sm mb-1">⚡ Compatibilidade Total</div>
-              <div className="text-xs text-muted-foreground">
-                • URLs funcionam diretamente para streaming<br/>
-                • Compatível com Android/Tasker<br/>
-                • Substituiu 100% o sistema LuvVoice/Lovo
-              </div>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
     </div>
   );
 }

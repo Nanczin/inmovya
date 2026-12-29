@@ -70,7 +70,7 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
         setAviso(`Não consegui ler o WhatsApp agora (${e?.message || "erro"}).`);
       }
     } else {
-      setAviso(st.ligado ? "O WhatsApp do OpenWA não está conectado (Configurações → Conectar WhatsApp). Mostrando o que já foi guardado." : "O OpenWA não está ligado neste aparelho. Mostrando as mensagens já guardadas no Inmovya.");
+      setAviso(st.ligado ? "O WhatsApp não está conectado (Configurações → Conectar WhatsApp). Mostrando o que já foi guardado." : "O WhatsApp não está conectado neste aparelho. Mostrando as mensagens já guardadas.");
     }
     // sem OpenWA: conversas guardadas
     const { data } = await db.from("mensagens_whatsapp").select("lead_id, telefone, nome, texto, enviada_em, from_me, chat_id").order("enviada_em", { ascending: false }).limit(3000);
@@ -294,7 +294,7 @@ export function ConversasModule({ onIr }: { onIr?: (m: string, p?: any) => void 
               {fonte === "whatsapp" ? (
                 <CaixaEnvio destino={aberto.chat || aberto.telefone} nome={aberto.nome} leadId={aberto.lead?.id} onEnviado={(m) => setMsgs((a) => [...(a || []), m])} />
               ) : (
-                <p className="text-[11px] text-muted-foreground">O OpenWA não está ligado neste PC: para responder, toque em WhatsApp.</p>
+                <p className="text-[11px] text-muted-foreground">O WhatsApp não está conectado neste computador: para responder, toque em WhatsApp.</p>
               )}
             </div>
           </>

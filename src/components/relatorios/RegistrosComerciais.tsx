@@ -272,7 +272,7 @@ export function RegistrosComerciais({ inicio, fim, inicioAnt, fimAnt, corAtual, 
             </>
           ) : (
             <div className="text-xs text-muted-foreground mt-1">
-              Defina a meta de <b className="text-foreground">VGV do mês</b> em “Definir metas” (Arena ou Ligações) para a meta de vendas andar pelo valor vendido.
+              Defina a meta de <b className="text-foreground">VGV do mês</b> em “Definir metas”.
             </div>
           )}
         </div>

@@ -198,8 +198,7 @@ export function TravaConfigEsteira({ esteiraId, nome }: { esteiraId: string; nom
             {campo("Esperar resposta (min)", "janelaMin", 10, 1440)}
           </div>
           <span className="text-[11px] text-muted-foreground">
-            A cada {cfg.cada} envios mede quantos responderam (só conta mensagem com mais de {cfg.janelaMin} min). {cfg.verde}% ou mais: normal. Entre {cfg.amarelo}% e {cfg.verde}%: o tempo entre os
-            envios dobra. Abaixo de {cfg.amarelo}%: esta esteira pausa até amanhã. Salva na hora.
+            A cada {cfg.cada} envios mede a taxa de resposta: abaixo de {cfg.verde}% o intervalo dobra; abaixo de {cfg.amarelo}% a esteira pausa até amanhã.
           </span>
         </>
       ) : (
@@ -247,7 +246,7 @@ export function TravaPainel({ esteiras }: { esteiras: { id: string; nome: string
         {travado ? <ShieldAlert className="w-5 h-5 text-red-600 shrink-0" aria-hidden="true" /> : <ShieldCheck className="w-5 h-5 text-success shrink-0" aria-hidden="true" />}
         <div className="flex-1 min-w-0">
           <div className="text-sm font-extrabold">Trava de engajamento</div>
-          <div className="text-xs text-muted-foreground">Freia as esteiras e o disparo quando muita gente ignora as mensagens. O 1º contato de lead novo não entra na conta.</div>
+          <div className="text-xs text-muted-foreground">Freia os envios quando muita gente ignora as mensagens.</div>
         </div>
       </div>
 

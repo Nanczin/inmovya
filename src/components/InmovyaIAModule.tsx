@@ -257,7 +257,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
         {!compacto && <Brain className="w-7 h-7 text-amber-500" />}
         <div className={compacto ? "hidden" : "flex-1 min-w-[220px]"}>
           <h1 className="text-xl font-bold">Inmovya IA</h1>
-          <p className="text-sm text-muted-foreground">Lê suas conversas do WhatsApp, atualiza a etapa dos leads em Negócios, dá os insights do dia e procura imóveis para cada perfil.</p>
+          <p className="text-sm text-muted-foreground">Lê as conversas, atualiza as etapas dos leads, mostra os insights do dia e procura imóveis para cada perfil.</p>
         </div>
         {cfg?.groq_key && (
           <div className="flex items-center gap-3">
@@ -287,7 +287,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
               {testando ? <Loader2 className="w-4 h-4 animate-spin" /> : <Sparkles className="w-4 h-4" />} Salvar e testar
             </Button>
           </div>
-          <p className="text-xs text-muted-foreground">A chave fica guardada só na sua conta do Inmovya. O plano grátis do Groq não pede cartão: tem um limite por dia e só cobraria se você mesmo mudasse para um plano pago.</p>
+          <p className="text-xs text-muted-foreground">A chave fica guardada só na sua conta. O plano grátis do Groq não pede cartão.</p>
         </div>
       ) : (
         <>
@@ -603,14 +603,14 @@ function OpenWAStatus() {
   const ligado = instalado && c.status !== "desconectado" && c.status !== "esperando_qr" && min != null && min < 24 * 60;
   const cor = !instalado ? "bg-slate-400" : c.status === "esperando_qr" ? "bg-amber-400" : ligado ? "bg-emerald-500" : "bg-red-500";
   const texto = !instalado
-    ? "OpenWA ainda não instalado no PC"
+    ? "WhatsApp ainda não conectado"
     : c.status === "esperando_qr"
-      ? "OpenWA esperando você escanear o QR Code"
+      ? "Esperando você escanear o QR Code"
       : c.status === "desconectado"
-        ? "OpenWA desconectado — rode “Ligar OpenWA” no PC"
-        : `OpenWA ligado · ${c.msgs_hoje || 0} mensagem(ns) hoje${c.ultima_msg ? ` · última há ${Math.max(0, Math.round((agora - new Date(c.ultima_msg).getTime()) / 60000))} min` : ""}`;
+        ? "WhatsApp desconectado"
+        : `WhatsApp conectado · ${c.msgs_hoje || 0} mensagem(ns) hoje${c.ultima_msg ? ` · última há ${Math.max(0, Math.round((agora - new Date(c.ultima_msg).getTime()) / 60000))} min` : ""}`;
   return (
-    <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" title="O OpenWA roda no seu PC e manda cada mensagem do WhatsApp para o Inmovya: histórico no lead, IA atualizando a etapa e criando tarefas.">
+    <div className="flex items-center gap-2 rounded-lg border px-3 py-2 text-sm" title="Conecte seu WhatsApp para ver as conversas em cada lead e deixar a IA atualizar etapas e tarefas.">
       <span className={`w-2.5 h-2.5 rounded-full ${cor}`} />
       <span>{texto}</span>
     </div>

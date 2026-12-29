@@ -263,15 +263,6 @@ export function AudioGeneratorCoqui() {
             {isGenerating ? 'Gerando com Coqui TTS…' : 'Gerar Áudio Coqui TTS (Gratuito)'}
           </Button>
 
-          <div className="p-3 rounded-lg bg-gradient-primary/10 border-l-4 border-primary">
-            <div className="font-medium text-sm mb-1">🚀 Nova Tecnologia Coqui TTS</div>
-            <div className="text-xs text-muted-foreground">
-              • 100% Gratuito e sem limites<br/>
-              • Processamento local (sem APIs externas)<br/>
-              • Vozes realistas em português brasileiro<br/>
-              • Compatível com Tasker e automações
-            </div>
-          </div>
         </CardContent>
       </Card>
 

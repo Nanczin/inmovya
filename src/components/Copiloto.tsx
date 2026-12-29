@@ -179,7 +179,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
         if (u.lead_id) await (supabase as any).from("leads").update({ ultimo_contato: new Date().toISOString() }).eq("id", u.lead_id);
         log("", false, [`Mensagem enviada para ${u.nome}`]);
       } catch (e: any) {
-        log(`Não consegui enviar para ${u.nome}: ${e?.message || "erro no OpenWA"}. Deixei pronta para você enviar.`, true);
+        log(`Não consegui enviar para ${u.nome}: ${e?.message || "erro no envio"}. Deixei pronta para você enviar.`, true);
         setMsgs((m) => [...m, { role: "assistant", content: "", ui: [{ tipo: "mensagem", lead_id: u.lead_id, nome: u.nome, telefone: u.telefone, texto: u.texto }] }]);
       } finally {
         setRodandoAcao("");

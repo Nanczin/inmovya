@@ -30,7 +30,7 @@ export function CaixaEnvio({ destino, nome, leadId, inicial = "", onEnviado }: {
       toast.success(`Mensagem enviada para ${nome?.split(" ")[0] || "o contato"}`);
       if (leadId) await (supabase as any).from("leads").update({ ultimo_contato: m.quando }).eq("id", leadId);
     } catch (e: any) {
-      toast.error("Não enviei", { description: e?.message || "Erro no OpenWA." });
+      toast.error("Não enviei", { description: e?.message || "Erro no WhatsApp conectado." });
     } finally {
       setEnviando(false);
     }
@@ -60,7 +60,7 @@ export function CaixaEnvio({ destino, nome, leadId, inicial = "", onEnviado }: {
         </Button>
       </div>
       <p className="text-[10px] text-muted-foreground">
-        Envia pelo seu WhatsApp (OpenWA ligado neste PC). Ctrl + Enter envia.{espera > 0 ? " Aguarde o tempo entre envios (para não bloquear o número)." : ""}
+        Ctrl + Enter envia.{espera > 0 ? " Aguarde o tempo entre envios." : ""}
       </p>
     </div>
   );

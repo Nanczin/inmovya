@@ -1528,7 +1528,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                   <DialogTitle>Leads duplicados</DialogTitle>
                 </DialogHeader>
                 <p className="text-sm text-muted-foreground">
-                  Leads com o mesmo número de telefone (com ou sem 55 e o 9 da frente). Nome e e-mail não contam. Abra cada um para conferir e apague ou atualize o que sobrar.
+                  Leads com o mesmo telefone. Abra cada um e apague ou atualize os repetidos.
                 </p>
                 {gruposDuplicados.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhum lead duplicado. 👍</div>

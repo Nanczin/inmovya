@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { supabase } from "@/integrations/supabase/client";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -50,11 +51,14 @@ export function EmailTestModule() {
         }
 
         // Processar variáveis no HTML
+        // dados do corretor logado (nome, telefone e e-mail da conta)
+        const { data: eu } = await supabase.auth.getUser();
+        const md: any = eu?.user?.user_metadata || {};
         let processedHTML = customBody
           .replace(/{{nome}}/g, recipientName)
-          .replace(/{{consultor}}/g, 'Estevão')
-          .replace(/{{telefone}}/g, '(11) 93930-2207')
-          .replace(/{{email}}/g, 'estevao@inmovya.com.br');
+          .replace(/{{consultor}}/g, md.full_name || md.nome || md.name || '')
+          .replace(/{{telefone}}/g, md.telefone || md.phone || '')
+          .replace(/{{email}}/g, eu?.user?.email || '');
 
         result = await emailMarketing({
           to: recipient,
@@ -251,17 +255,9 @@ export function EmailTestModule() {
                   <p><strong>Variáveis disponíveis:</strong></p>
                   <ul className="list-disc list-inside space-y-1">
                     <li><code>{"{{nome}}"}</code> - Nome do cliente</li>
-                    <li><code>{"{{consultor}}"}</code> - Estevão (fixo)</li>
-                    <li><code>{"{{telefone}}"}</code> - (11) 93930-2207 (fixo)</li>
-                    <li><code>{"{{email}}"}</code> - estevao@inmovya.com.br (fixo)</li>
-                  </ul>
-                  <p className="mt-4"><strong>Recursos:</strong></p>
-                  <ul className="list-disc list-inside space-y-1">
-                    <li>Design responsivo para desktop e mobile</li>
-                    <li>Enviado via Gmail API para máxima entregabilidade</li>
-                    <li>Call-to-action para agendamento de visita</li>
-                    <li>Informações de plantas e preços</li>
-                    <li>Footer com dados completos do consultor</li>
+                    <li><code>{"{{consultor}}"}</code> - Seu nome</li>
+                    <li><code>{"{{telefone}}"}</code> - Seu telefone</li>
+                    <li><code>{"{{email}}"}</code> - Seu e-mail</li>
                   </ul>
                 </div>
               </CardContent>
@@ -274,13 +270,6 @@ export function EmailTestModule() {
                   Template genérico para novos leads interessados em empreendimentos
                 </CardDescription>
               </CardHeader>
-              <CardContent>
-                <div className="text-sm text-muted-foreground space-y-2">
-                  <p><strong>Ideal para:</strong> Primeiros contatos, leads de formulários web, captação geral</p>
-                  <p><strong>Inclui:</strong> Mensagem de bienvenida, próximos passos, dados de contato</p>
-                  <p><strong>Entrega:</strong> Via Gmail API para garantir chegada na caixa de entrada</p>
-                </div>
-              </CardContent>
             </Card>
           </div>
         </TabsContent>

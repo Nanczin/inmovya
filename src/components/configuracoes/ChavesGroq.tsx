@@ -73,7 +73,7 @@ export function ChavesGroq() {
         </Button>
       </div>
       <p className="text-xs text-muted-foreground">
-        Crie a chave em <a className="underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys</a> (Create API Key → Copy). Cada pedido à IA usa a próxima chave da lista e, se uma bater no limite grátis, passa para a seguinte. Para ter mais limite, use contas diferentes do Groq: várias chaves na mesma conta dividem o mesmo limite.
+        Crie a chave em <a className="underline" href="https://console.groq.com/keys" target="_blank" rel="noreferrer">console.groq.com/keys</a>. Com várias chaves, quando uma chega ao limite, o sistema usa a próxima.
       </p>
     </section>
   );

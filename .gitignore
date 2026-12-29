@@ -28,3 +28,6 @@ vite.config.ts.timestamp*
 # Segredos da captura de leads
 captura-leads-config.txt
 inmovya-openwa/config.json
+
+# gerado no build (scripts/empacotar-scale.mjs)
+public/downloads/

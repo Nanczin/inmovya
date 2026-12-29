@@ -64,7 +64,7 @@ export function RoboAnunciosPainel() {
       toast({
         title: titulo,
         description: precisaAtualizar
-          ? `A extensão não recebeu: atualize o Inmovya Scale para a versão ${VERSAO_SCALE_ROBO} (chrome://extensions → Recarregar) e abra esta tela de novo.`
+          ? `A extensão não recebeu: atualize o Inmovya Scale para a versão ${VERSAO_SCALE_ROBO} (Configurações → Inmovya Scale) e abra esta tela de novo.`
           : novo.ativo
             ? "Deixe o WhatsApp Web aberto numa aba deste Chrome. Nenhuma mensagem é enviada: só o cadastro."
             : undefined,
@@ -106,8 +106,7 @@ export function RoboAnunciosPainel() {
             <div>
               <div className="font-semibold">Cadastro automático de leads de anúncio</div>
               <div className="text-xs text-muted-foreground">
-                Quando alguém de anúncio escreve no seu WhatsApp (número não salvo, com a frase do anúncio e fora do Inmovya), a extensão
-                cadastra no Inmovya. <b>Não manda nenhuma mensagem</b> — o atendimento é seu.
+                Cadastra no Inmovya quem escrever pelo anúncio. <b>Não envia mensagens.</b>
               </div>
             </div>
           </div>

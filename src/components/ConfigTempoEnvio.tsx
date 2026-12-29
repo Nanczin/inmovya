@@ -12,7 +12,7 @@ export function ConfigTempoEnvio() {
     <div className="rounded-xl border p-4 space-y-3">
       <div>
         <p className="text-sm font-semibold">⏱ Tempo entre envios</p>
-        <p className="text-xs text-muted-foreground">Quanto o Inmovya espera entre uma mensagem e outra no WhatsApp. Mínimo de {INTERVALO_MINIMO_MIN} min, para não correr risco de bloqueio.</p>
+        <p className="text-xs text-muted-foreground">Intervalo entre mensagens no WhatsApp (mínimo de {INTERVALO_MINIMO_MIN} min).</p>
       </div>
       <label className="flex flex-wrap items-center gap-2 text-sm">
         <span className="min-w-[230px]">Mensagens avulsas <span className="text-xs text-muted-foreground">(Copiloto, apresentações, conversas)</span></span>

@@ -232,7 +232,7 @@ export function EntradaPorEtiqueta({ esteira, esteiras }: { esteira: Esteira; es
             <Loader2 className="w-3 h-3 animate-spin" /> Lendo as etiquetas do WhatsApp…
           </p>
         ) : etiquetasWA.length === 0 ? (
-          <p className="text-[11px] text-muted-foreground">Abra o WhatsApp Web com o Inmovya Scale e toque em “atualizar” para escolher pela lista. Ou digite o nome da etiqueta abaixo.</p>
+          <p className="text-[11px] text-muted-foreground">Abra o WhatsApp Web e toque em “atualizar” para ver a lista, ou digite o nome da etiqueta.</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
             {disponiveis.map((n) => {
@@ -282,8 +282,7 @@ export function EntradaPorEtiqueta({ esteira, esteiras }: { esteira: Esteira; es
         </div>
       </div>
       <p className="text-[11px] text-muted-foreground">
-        Pôs a etiqueta no lead (no computador ou no celular) → ele entra no 1º passo desta esteira. Se responder, sai sozinho. Quem fechou, perdeu, está na Deny List ou já está noutra esteira
-        não entra. Salva na hora.
+        O lead que ganhar esta etiqueta entra no 1º passo. Se responder, sai sozinho.
       </p>
     </div>
   );

@@ -624,7 +624,7 @@ export function TemplatesModule() {
                             {isUploading ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Abrindo...</> : <><Upload className="mr-2 h-4 w-4" /> {anexosDoTemplate(formData).length ? "Adicionar mais arquivos" : "Selecionar arquivos do computador (imagem, PDF, vídeo, áudio, documentos)"}</>}
                         </Button>
                         <p className="text-xs text-muted-foreground">
-                            Os arquivos <strong>ficam no seu computador</strong> (não ocupam espaço no Inmovya) e são lidos na hora do envio — não mova nem apague da pasta. Também dá para <strong>arrastar</strong> da pasta para cá.
+                            Os arquivos ficam no seu computador e são lidos na hora do envio: não mova nem apague da pasta.
                         </p>
                     </div>
 

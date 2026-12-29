@@ -177,9 +177,8 @@ export function IAConfigSection({ config, onConfigChange }: IAConfigSectionProps
             </Button>
           </div>
           <p className="text-xs text-muted-foreground mt-1">
-            Usado pelo agente da esteira para analisar as respostas dos leads. Crie grátis em{" "}
+            Analisa as respostas dos leads nas esteiras. Chave grátis em{" "}
             <a href="https://aistudio.google.com/apikey" target="_blank" rel="noreferrer" className="underline">aistudio.google.com/apikey</a>.
-            Tem prioridade sobre a OpenAI.
           </p>
         </div>
 

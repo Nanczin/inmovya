@@ -464,8 +464,7 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
                         ))}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Começam {puxar.regra.comecar_hoje ? "hoje" : "amanhã"} pelo 1º passo. O piloto automático manda no ritmo de sempre (2 a 3 min entre mensagens e as pausas da esteira),
-                        então muitos leads podem levar mais de um dia para receber.
+                        Começam {puxar.regra.comecar_hoje ? "hoje" : "amanhã"} pelo 1º passo.
                       </p>
                       <div className="flex gap-2">
                         <Button className="h-9" disabled={!escolhidos.length || puxar.colocando} onClick={colocarEscolhidos}>
@@ -581,16 +580,14 @@ export function EntradaAutomatica({ esteiras }: { esteiras: Esteira[] }) {
                         ))}
                       </div>
                       <p className="text-xs text-muted-foreground">
-                        Desmarque as etapas que não devem entrar. Eles começam {nova.comecar_hoje ? "hoje" : "amanhã"} pelo 1º passo, no ritmo do piloto automático.
+                        Desmarque as etapas que não devem entrar.
                       </p>
                     </>
                   )}
                 </div>
               )}
               <p className="text-xs text-muted-foreground">
-                A regra pega lead novo (Midrah, Bitrix, Meta Ads, cadastro, importação) e quem ganhar a etiqueta depois. Para quem já tinha a etiqueta antes da regra, use “Puxar quem já tem”. Confere origem, tags, etiqueta de projeto e etapa
-                (20%, 50%…). Nunca puxa quem está em 20%, 50% ou 70%, nem quem já está numa esteira, respondeu ou fechou. “No dia seguinte” deixa o 1º contato sair antes, sem mensagem repetida
-                no mesmo dia. O envio dos passos continua pelo piloto automático.
+                Vale para leads novos e para quem ganhar a etiqueta depois. Para quem já tem a etiqueta, use “Puxar quem já tem”.
               </p>
             </>
           )}

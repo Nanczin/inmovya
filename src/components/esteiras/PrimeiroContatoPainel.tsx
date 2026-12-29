@@ -102,7 +102,7 @@ export function PrimeiroContatoPainel() {
       const entregue = extensao?.atual ? await entregarParaExtensao(novo.ativo) : false;
       toast({
         title: aviso?.title || "Configuração salva",
-        description: [aviso?.description, novo.ativo && !entregue && `Atualize o Inmovya Scale para a versão ${VERSAO_SCALE_AGENTE} (chrome://extensions → Recarregar).`]
+        description: [aviso?.description, novo.ativo && !entregue && `Atualize o Inmovya Scale para a versão ${VERSAO_SCALE_AGENTE} (Configurações → Inmovya Scale).`]
           .filter(Boolean)
           .join(" "),
         variant: novo.ativo && !entregue ? "destructive" : undefined,
@@ -145,7 +145,7 @@ export function PrimeiroContatoPainel() {
       toast({
         title: !ok ? "A extensão não respondeu" : naFila ? `${naFila} lead(s) na fila` : "Nenhum lead esperando o 1º contato",
         description: !ok
-          ? `Recarregue o Inmovya Scale em chrome://extensions (precisa da ${VERSAO_SCALE_AGENTE}) e esta página.`
+          ? `Atualize o Inmovya Scale (precisa da ${VERSAO_SCALE_AGENTE}) em Configurações.`
           : naFila
             ? "A extensão começou a atender agora (1 por vez, a cada 2 a 5 minutos, sorteado)."
             : fora
@@ -248,17 +248,14 @@ export function PrimeiroContatoPainel() {
               <Bot className="w-5 h-5" /> 1º contato automático
             </h2>
             <p className="text-sm text-muted-foreground">
-              Lead novo entrou → em 1 a 2 minutos ele recebe a primeira mensagem no WhatsApp, com a sua mensagem pronta (spintax, sem IA). 24 horas por dia,
-              sem custo.
+              Lead novo recebe a primeira mensagem no WhatsApp em 1 a 2 minutos, 24 horas por dia.
             </p>
           </div>
           <Switch checked={cfg.ativo} disabled={salvando} onCheckedChange={ligar} />
         </div>
         <div className="text-xs text-muted-foreground space-y-1">
           <div>
-            Quem envia é o <b>Inmovya Scale</b>: funciona com o Inmovya <b>fechado</b>. Precisa só do Chrome aberto (pode ficar minimizado), do WhatsApp
-            Web conectado e do computador sem entrar em suspensão. Com o computador desligado, os leads esperam e são atendidos quando ele voltar
-            (até 3 dias).
+            Funciona com o Inmovya fechado: basta o Chrome aberto com o WhatsApp Web conectado.
           </div>
           <div>
             Depois de enviar, <b>salva o contato</b> no WhatsApp com o nome do lead e marca as <b>etiquetas que você escolher</b> para cada origem
@@ -273,7 +270,7 @@ export function PrimeiroContatoPainel() {
           <div className="flex items-start gap-2 rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
             <AlertTriangle className="w-4 h-4 shrink-0" />
             {extensao.ok
-              ? `Este Chrome está com o Inmovya Scale ${extensao.versao || "antigo"}. O agente precisa da ${VERSAO_SCALE_AGENTE}: abra chrome://extensions e clique em Recarregar no Inmovya Scale; depois recarregue esta página.`
+              ? `Este Chrome está com o Inmovya Scale ${extensao.versao || "antigo"}. O agente precisa da ${VERSAO_SCALE_AGENTE}: baixe a versão nova em Configurações → Inmovya Scale.`
               : "Inmovya Scale não encontrado neste Chrome."}
           </div>
         )}
@@ -292,7 +289,7 @@ export function PrimeiroContatoPainel() {
                 <AlertTriangle className="w-3.5 h-3.5" />
                 {sinal?.ultimoSinal
                   ? `A extensão não confere desde ${hora(sinal.ultimoSinal)} (Chrome fechado, computador dormindo ou extensão desatualizada)`
-                  : "A extensão ainda não conferiu nenhuma vez — recarregue o Inmovya Scale em chrome://extensions"}
+                  : "A extensão ainda não conferiu nenhuma vez — atualize o Inmovya Scale em Configurações"}
               </span>
             )}
             {sinal?.ultimoSinal && extensaoRodando && <span className="text-muted-foreground">conferido às {hora(sinal.ultimoSinal)}</span>}
@@ -400,7 +397,7 @@ export function PrimeiroContatoPainel() {
       <div className="rounded-lg border bg-white p-4 grid gap-4 md:grid-cols-2">
         <div className="space-y-1.5">
           <Label htmlFor="pc-nome">Seu nome (vai no {"{{meu_nome}}"})</Label>
-          <Input id="pc-nome" value={cfg.meuNome} placeholder="Ex.: Estevão" onChange={(e) => mudar({ meuNome: e.target.value })} />
+          <Input id="pc-nome" value={cfg.meuNome} placeholder="Ex.: Ana" onChange={(e) => mudar({ meuNome: e.target.value })} />
         </div>
 
         <div className="space-y-2">
@@ -418,7 +415,7 @@ export function PrimeiroContatoPainel() {
               <input type="checkbox" className="h-4 w-4 mt-0.5" checked={!!cfg.incluirMidrah} onChange={(e) => mudar({ incluirMidrah: e.target.checked })} />
               <span>
                 Enviar também para os leads do Midrah
-                <span className="block text-xs text-muted-foreground">Ligue quando o envio do próprio Midrah estiver falhando. Vale para os leads do Midrah que chegarem a partir de agora.</span>
+                <span className="block text-xs text-muted-foreground">Vale para os leads que chegarem a partir de agora.</span>
               </span>
             </label>
           </div>
@@ -472,8 +469,7 @@ export function PrimeiroContatoPainel() {
           <Textarea id="pc-reserva" rows={5} value={cfg.mensagemReserva} onChange={(e) => mudar({ mensagemReserva: e.target.value })} />
           <div className="text-xs text-muted-foreground space-y-0.5">
             <div>
-              <b>Spintax:</b> escreva as opções entre chaves separadas por barra — {"{Oi|Olá|Oii}"} — e cada lead recebe uma combinação diferente
-              (ajuda a não ser bloqueado no WhatsApp). Pode pôr um dentro do outro.
+              <b>Spintax:</b> {"{Oi|Olá|Oii}"} — cada lead recebe uma variação diferente.
             </div>
             <div>
               <b>Variáveis:</b> {"{{nome}}"}, {"{{saudacao}}"} (bom dia/boa tarde/boa noite), {"{{meu_nome}}"}, {"{{empreendimento}}"}
@@ -520,7 +516,7 @@ export function PrimeiroContatoPainel() {
       <div className="rounded-lg border bg-white p-4 space-y-2">
         <h3 className="font-semibold text-sm">Testar envio</h3>
         <p className="text-xs text-muted-foreground">
-          Faz o caminho completo (lê a conversa → escreve com a IA → envia) para um número seu e mostra em qual passo parou. Não grava nada no Inmovya.
+          Teste completo para um número seu. Não grava nada no Inmovya.
         </p>
         <div className="flex flex-col sm:flex-row gap-2">
           <Input value={telTeste} placeholder="Seu WhatsApp com DDD, ex.: 11 99999-9999" onChange={(e) => setTelTeste(e.target.value)} className="sm:w-72" />

@@ -53,7 +53,7 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
         setMsgs(m);
         setFonte("guardada");
         setAviso(
-          st.ligado ? "O WhatsApp do OpenWA não está conectado. Mostrando o que já foi guardado." : "O OpenWA não está ligado neste computador. Mostrando as mensagens já guardadas no Inmovya.",
+          st.ligado ? "O WhatsApp não está conectado. Mostrando o que já foi guardado." : "O WhatsApp não está conectado neste computador. Mostrando as mensagens já guardadas.",
         );
       }
     } catch (e: any) {
@@ -72,7 +72,7 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
     const st = await statusOpenWA();
     if (!st.ligado || st.status !== "ready") {
       setFoto("");
-      setAviso("Para buscar a foto, ligue o OpenWA neste PC (Conectar WhatsApp).");
+      setAviso("Para buscar a foto, conecte o WhatsApp (Configurações → Conectar WhatsApp).");
       return;
     }
     setFoto((await fotoPeloOpenWA(leadId, telefone)) ? "ok" : "sem");
@@ -139,7 +139,7 @@ export function ConversaWhatsApp({ leadId, telefone, nome, autoLer = false, alto
       )}
       {msgs && fonte !== "whatsapp" && textoInicial && (
         <div className="mt-2 rounded-xl border p-2 space-y-1.5">
-          <p className="text-xs font-semibold">Mensagem preparada (o OpenWA está desligado: copie ou abra no WhatsApp Web)</p>
+          <p className="text-xs font-semibold">Mensagem preparada (WhatsApp não conectado: copie ou abra no WhatsApp Web)</p>
           <p className="text-sm whitespace-pre-wrap">{textoInicial}</p>
           <div className="flex gap-2">
             <Button size="sm" variant="outline" className="h-7" onClick={() => navigator.clipboard.writeText(textoInicial)}>Copiar</Button>

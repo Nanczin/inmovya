@@ -7,7 +7,7 @@ import { Button } from "@/components/ui/button";
 const db = supabase as any;
 type Linha = { dia: string; modelo: string; onde: string; chamadas: number; tokens_entrada: number; tokens_saida: number };
 
-const ONDE: Record<string, string> = { copiloto: "Copiloto", analisar: "Leitura das conversas", openwa: "OpenWA (mensagens novas)", resumo_dia: "Insights do dia", testar: "Teste da chave", outros: "Outros" };
+const ONDE: Record<string, string> = { copiloto: "Copiloto", analisar: "Leitura das conversas", openwa: "WhatsApp (mensagens novas)", resumo_dia: "Insights do dia", testar: "Teste da chave", outros: "Outros" };
 const fmt = (n: number) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(".", ",")} mi` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(".", ",")} mil` : String(n));
 const diaSP = (d = new Date()) => d.toLocaleDateString("sv-SE", { timeZone: "America/Sao_Paulo" });
 
@@ -56,7 +56,7 @@ export function UsoIA() {
           </div>
           <div>
             <h2 className="font-bold text-lg leading-tight">Uso da Inmovya IA (Groq)</h2>
-            <p className="text-sm text-muted-foreground">Tokens gastos pelo Copiloto, pela leitura das conversas e pelo OpenWA. A conta grátis do Groq não cobra — só tem limites.</p>
+            <p className="text-sm text-muted-foreground">Uso da IA pelo Copiloto, pela leitura das conversas e pelo WhatsApp conectado.</p>
           </div>
         </div>
         <Button variant="ghost" size="sm" className="gap-1" onClick={ler}>
@@ -102,7 +102,7 @@ export function UsoIA() {
               <div className="h-2.5 rounded-full bg-muted overflow-hidden">
                 <div className={`h-full rounded-full ${reqPct > 85 ? "bg-red-500" : reqPct > 60 ? "bg-amber-400" : "bg-emerald-500"}`} style={{ width: `${Math.max(2, reqPct)}%` }} />
               </div>
-              <p className="text-[11px] text-muted-foreground mt-1">Medido na última resposta do Groq{lim.em ? ` (${new Date(lim.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})` : ""}. Cada chave tem o próprio limite (se forem de contas diferentes do Groq); quando uma acaba, o sistema passa para a próxima. Os totais de tokens e pedidos acima somam todas as chaves.</p>
+              <p className="text-[11px] text-muted-foreground mt-1">Medido na última resposta{lim.em ? ` (${new Date(lim.em).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })})` : ""}. Os totais somam todas as chaves.</p>
             </div>
           )}
 

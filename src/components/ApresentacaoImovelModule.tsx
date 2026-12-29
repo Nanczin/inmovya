@@ -293,7 +293,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
       const r = await enviarApresentacaoWhatsApp(a, { ...o, cliente: lead.nome || o.cliente }, lead, textoEnvio, setEnviando);
       if (leadId) await db.from("lead_timeline").insert({ lead_id: leadId, type: "note", title: r === "enviado" ? "Apresentação de imóvel enviada pelo WhatsApp" : "Apresentação de imóvel baixada", description: `${a.titulo || "Imóvel"}${a.preco ? ` · ${brl0(a.preco)}` : ""}`, author: "Inmovya" }).then(() => {}, () => {});
       if (r === "enviado") { toast.success(`Apresentação enviada para ${lead.nome || "o lead"}.`); setTextoEnvio(null); }
-      else toast.info("O OpenWA está desligado: baixei o PDF e copiei o texto. É só anexar no WhatsApp e colar.");
+      else toast.info("O WhatsApp não está conectado: baixei o PDF e copiei o texto. É só anexar no WhatsApp e colar.");
     } catch (e: any) {
       toast.error(e?.message || "Não consegui enviar.");
     } finally {
@@ -551,7 +551,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
 
             <div className="rounded-xl border p-4 space-y-3">
               <h2 className="font-semibold flex items-center gap-1.5"><Newspaper className="w-4 h-4" /> Adicionar ao material</h2>
-              <p className="text-xs text-muted-foreground">Cole o link de uma notícia sobre a região (metrô novo, obra, valorização…), uma manchete ou qualquer texto. O Inmovya lê, explica ao cliente por que aquilo importa para este imóvel e coloca no lugar certo: assuntos da região vão logo depois da localização; assuntos de mercado vão junto do investimento. Também dá para mandar uma imagem (print de jornal, mapa…).</p>
+              <p className="text-xs text-muted-foreground">Notícias, manchetes ou imagens sobre a região entram no material com o contexto para o cliente.</p>
               <Textarea value={textoExtra} onChange={(e) => setTextoExtra(e.target.value)} rows={2} placeholder="Ex.: https://g1.globo.com/… ou “Linha 17-Ouro do metrô começa a operar em 2027”" onKeyDown={(e) => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) adicionarExtra(); }} />
               <div className="flex gap-2">
                 <Button size="sm" onClick={adicionarExtra} disabled={lendoExtra || !textoExtra.trim()}>
@@ -1132,7 +1132,6 @@ function Previa({ a, o, cache, onTema, onMudar }: { a: Anuncio; o: Opcoes; cache
           ))}
         </div>
       )}
-      <p className="text-xs text-muted-foreground">Em cada página da prévia: <b>Escrever</b> põe um texto seu, <b>Ocultar</b> tira a página do material e <b>+ Página</b> cria uma página nova logo depois (título, texto e imagem). O PDF sai igual à prévia.</p>
       </>) : (
         <button type="button" onClick={() => setAberta(true)} className="w-full rounded-lg border border-dashed py-6 text-sm text-muted-foreground hover:bg-muted flex items-center justify-center gap-2">
           <Eye className="w-4 h-4" /> Clique para abrir a prévia da apresentação

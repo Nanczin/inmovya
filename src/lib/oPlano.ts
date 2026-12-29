@@ -233,8 +233,8 @@ export type MotivoWA = "pronto" | "sem_extensao" | "desatualizada" | "sem_aba" |
 export type ProntidaoWA = { pronto: boolean; motivo: MotivoWA; texto: string; dica: string; total?: number; parcial?: { lidos: number; total: number; faltam: string[] } };
 
 const PRONTIDAO: Record<Exclude<MotivoWA, "pronto">, { texto: string; dica: string }> = {
-  sem_extensao: { texto: "A extensão Inmovya Scale não respondeu", dica: "Confira se o Inmovya Scale está ligado em chrome://extensions e recarregue esta página (F5)." },
-  desatualizada: { texto: "O Inmovya Scale está desatualizado", dica: "Em chrome://extensions, clique em ↻ Recarregar no Inmovya Scale e depois F5 aqui." },
+  sem_extensao: { texto: "A extensão Inmovya Scale não respondeu", dica: "Confira se o Inmovya Scale está instalado (Configurações → Inmovya Scale) e recarregue esta página (F5)." },
+  desatualizada: { texto: "O Inmovya Scale está desatualizado", dica: "Baixe a versão nova em Configurações → Inmovya Scale e depois aperte F5 aqui." },
   sem_aba: { texto: "O WhatsApp Web não está aberto", dica: "Abra web.whatsapp.com neste Chrome e espere as conversas aparecerem. (O Inmovya Scale 1.44 ou mais novo abre sozinho.)" },
   carregando: { texto: "O WhatsApp Web ainda está carregando as conversas", dica: "Espere a lista de conversas aparecer no WhatsApp Web. Se demorar, recarregue a aba do WhatsApp (F5)." },
   sem_resposta: { texto: "O WhatsApp Web não respondeu", dica: "Recarregue a aba do WhatsApp Web (F5) e espere as conversas carregarem." },

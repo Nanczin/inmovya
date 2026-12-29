@@ -6,6 +6,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { FerramentasWhatsApp } from "@/components/configuracoes/FerramentasWhatsApp";
 import { ChavesGroq } from "@/components/configuracoes/ChavesGroq";
+import { ExtensaoScale } from "@/components/configuracoes/ExtensaoScale";
 import { Database, HardDrive, Moon, Sun, Monitor, RefreshCw, AlertTriangle, Check } from "lucide-react";
 
 type Uso = {
@@ -165,6 +166,7 @@ export function ConfiguracoesModule() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <ConectarWhatsAppModule embutido />
+      <ExtensaoScale />
       <ChavesGroq />
       <UsoIA />
       <FerramentasWhatsApp />
@@ -272,7 +274,7 @@ export function ConfiguracoesModule() {
             </div>
             <div>
               <h2 className="font-bold text-lg leading-tight">Arquivos guardados</h2>
-              <p className="text-sm text-muted-foreground">Materiais, áudios e anexos que estão no Supabase (não conta o que fica no seu computador).</p>
+              <p className="text-sm text-muted-foreground">Materiais, áudios e anexos guardados na nuvem.</p>
             </div>
           </div>
           <Medidor usado={uso.storage_bytes} limite={limites.storage} />

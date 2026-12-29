@@ -46,7 +46,7 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
     const vaiPdf = pdfPronto || ap || manter;
     if (!texto.trim() && !vaiPdf) return toast.error("Escreva a mensagem ou escolha a apresentação.");
     if (editando && !(await confirmar(`Salvar as mudanças do envio para ${lead.nome || lead.telefone}?\nVai sair ${dataHora(d)}${vaiPdf ? ", com a apresentação em PDF" : ", só com a mensagem"}.`, { ok: "Salvar", titulo: "Editar envio agendado", perigo: false }))) return;
-    if (!editando && !(await confirmar(`Agendar para ${dataHora(d)}, para ${lead.nome || lead.telefone}:\n${vaiPdf ? "• a apresentação em PDF\n" : ""}${texto.trim() ? "• a mensagem que você escreveu\n" : ""}\nO Inmovya precisa estar aberto no PC com o OpenWA ligado nessa hora (se estiver fechado, sai assim que você abrir).`, { ok: "Agendar", titulo: "Agendar envio", perigo: false }))) return;
+    if (!editando && !(await confirmar(`Agendar para ${dataHora(d)}, para ${lead.nome || lead.telefone}:\n${vaiPdf ? "• a apresentação em PDF\n" : ""}${texto.trim() ? "• a mensagem que você escreveu\n" : ""}\nO Inmovya precisa estar aberto com o WhatsApp conectado nessa hora.`, { ok: "Agendar", titulo: "Agendar envio", perigo: false }))) return;
     try {
       let pdf: PdfPronto | null = pdfPronto;
       if (!pdf && ap) {
@@ -106,10 +106,9 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
               {envio?.pdf_caminho && escolhida === "__manter" && (
                 <button type="button" className="inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground" onClick={async () => { const u = await linkDoPdf(envio.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); else toast.error("Não consegui abrir o PDF."); }}><Eye className="w-3 h-3" /> Ver o PDF atual</button>
               )}
-              {!!salvas.length && <p className="text-[11px] text-muted-foreground">Mudou a apresentação no editor (Apresentação de imóvel)? Salve lá e escolha ela aqui: o PDF é gerado de novo com as mudanças.</p>}
               </div>
             ) : (
-              <p className="text-xs text-muted-foreground">Só a mensagem. Para mandar uma apresentação em PDF, crie a apresentação deste lead (ela aparece aqui) ou agende pela janela "Enviar apresentação".</p>
+              <p className="text-xs text-muted-foreground">Só a mensagem (este lead ainda não tem apresentação salva).</p>
             )}
           </div>
           <div className="space-y-1.5">
@@ -201,7 +200,7 @@ export function EnviosAgendados() {
           {cfg.ativa && <Button size="sm" variant="ghost" className="h-7 text-xs gap-1" onClick={() => setVerCfg((v) => !v)}><Settings2 className="w-3.5 h-3.5" /> Ajustes</Button>}
         </div>
       </div>
-      {!cfg.ativa && <p className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Fila desligada: os envios saem na hora marcada, só com o intervalo mínimo de {getIntervaloEnvioMin()} min entre um e outro (sem variação, sem limites e sem horário de envio).</p>}
+      {!cfg.ativa && <p className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Fila desligada: os envios saem na hora marcada.</p>}
       {cfg.pausada && <p className="rounded-md bg-amber-500/10 px-2 py-1 text-xs text-amber-700 dark:text-amber-300">Fila pausada: nada sai até você clicar em “Retomar fila”.</p>}
       {verCfg && cfg.ativa && (
         <div className="rounded-lg border bg-muted/30 p-2.5 space-y-2 text-xs">
@@ -214,7 +213,6 @@ export function EnviosAgendados() {
             <label className="space-y-0.5"><span className="text-muted-foreground">Envia a partir de</span><Input type="time" value={cfg.inicio} onChange={(x) => mudarCfg({ inicio: x.target.value || "08:00" })} className="h-8 text-xs" /></label>
             <label className="space-y-0.5"><span className="text-muted-foreground">Até</span><Input type="time" value={cfg.fim} onChange={(x) => mudarCfg({ fim: x.target.value || "20:00" })} className="h-8 text-xs" /></label>
           </div>
-          <p className="text-[11px] text-muted-foreground">Um envio por vez. Depois de cada um, a fila espera o intervalo mínimo + uma variação sorteada (de 0 até o valor acima). Passou do máximo por hora ou por dia, ou fora do horário, o resto espera. 0 = sem limite.</p>
         </div>
       )}
       {pendentes.map(linha)}
@@ -225,7 +223,7 @@ export function EnviosAgendados() {
         </details>
       )}
       {editarEnvio && <AgendarEnvioDialog aberto envio={editarEnvio} onFechar={() => setEditarEnvio(null)} lead={{ id: editarEnvio.lead_id, nome: editarEnvio.nome, telefone: editarEnvio.telefone }} />}
-      <p className="text-[11px] text-muted-foreground">Os envios saem do Inmovya aberto no seu PC, com o OpenWA ligado. Se o Inmovya estiver fechado na hora, sai assim que você abrir.</p>
+      <p className="text-[11px] text-muted-foreground">Os envios saem com o Inmovya aberto e o WhatsApp conectado.</p>
     </div>
   );
 }

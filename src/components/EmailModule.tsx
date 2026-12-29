@@ -197,12 +197,6 @@ export function EmailModule() {
             </CardHeader>
             <CardContent>
               <EmailSetup />
-              <div className="mt-4 p-4 bg-muted/50 rounded-lg">
-                <p className="text-sm text-muted-foreground">
-                  <strong>Nota:</strong> O Resend é mantido como opção de backup. 
-                  Configure o SMTP como método principal para maior controle e personalização.
-                </p>
-              </div>
             </CardContent>
           </Card>
         </TabsContent>

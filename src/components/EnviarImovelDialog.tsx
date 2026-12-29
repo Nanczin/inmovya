@@ -105,7 +105,7 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
         await navigator.clipboard.writeText(texto).catch(() => {});
         await registrar("baixada");
         setEtapa("");
-        toast.info("O OpenWA está desligado: baixei o PDF e copiei o texto. É só anexar no WhatsApp e colar.");
+        toast.info("O WhatsApp não está conectado: baixei o PDF e copiei o texto. É só anexar no WhatsApp e colar.");
         return;
       }
       const falta = esperaParaEnviar();

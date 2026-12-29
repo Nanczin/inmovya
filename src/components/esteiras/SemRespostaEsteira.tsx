@@ -50,7 +50,7 @@ export function SemRespostaEsteira({ esteiraId }: { esteiraId: string }) {
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        Lead com a etiqueta do projeto que ficar sem responder à sua última mensagem entra sozinho nesta esteira (volta do passo onde parou). Funciona com o Inmovya fechado. Quem você tirar da esteira não volta sozinho.
+        Lead com a etiqueta que ficar sem responder entra nesta esteira, do passo onde parou. Quem você tirar não volta sozinho.
       </p>
       {carregando ? <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" /> : regras.map((r) => (
         <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border px-2 py-1.5 text-sm">

@@ -157,7 +157,7 @@ export function DefinirEtiquetaDialog({
       const tags = Array.from(new Set([...tagsQueFicam(l.tags, todas), ...op.porTags]));
       const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: op.status, tags } as any).eq("id", l.id);
       if (error) throw error;
-      await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → ${op.titulo}`, description: "Decisão do Estevão ao terminar a esteira.", author: "Inmovya" } as any);
+      await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → ${op.titulo}`, description: "Decisão do corretor ao terminar a esteira.", author: "Inmovya" } as any);
       if (!temScale || !l.telefone) return "semWA";
       const w = await soEssaNoWhatsApp(l.telefone, op.etiqueta, todas);
       return w?.ok ? true : "semWA";
@@ -172,7 +172,7 @@ export function DefinirEtiquetaDialog({
       // sai da Lista fria: fica sem etapa, só com a etiqueta escolhida (que vira tag)
       const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: "Nenhuma", tags } as any).eq("id", l.id);
       if (error) throw error;
-      await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → etiqueta ${nome}`, description: "Decisão do Estevão ao terminar a esteira.", author: "Inmovya" } as any);
+      await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → etiqueta ${nome}`, description: "Decisão do corretor ao terminar a esteira.", author: "Inmovya" } as any);
       if (!temScale || !l.telefone) return "semWA";
       const w = await soEssaNoWhatsApp(l.telefone, nome, todas);
       return w?.ok ? true : "semWA";

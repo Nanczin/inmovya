@@ -161,7 +161,7 @@ export function EmailSetup() {
           
           <div className="bg-muted/50 p-4 rounded-lg">
             <p className="text-sm text-muted-foreground">
-              <strong>Nota:</strong> A chave API será armazenada de forma segura no Supabase Secrets e usada apenas para envio de emails através da plataforma.
+              A chave fica guardada com segurança e é usada só para enviar e-mails.
             </p>
           </div>
         </div>

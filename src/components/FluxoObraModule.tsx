@@ -495,7 +495,7 @@ export function FluxoObraModule() {
 
           {modo === "colar" && (
             <section className="rounded-xl border bg-card/60 p-3.5 space-y-3">
-              <p className="text-xs text-muted-foreground">Cole o fluxo como você manda para o cliente (ato, sinais, mensais, anuais, chaves, financiamento, valor total). Datas como "entrega dez/2029" ou "(jan/2027 a abr/2029)" também são lidas.</p>
+              <p className="text-xs text-muted-foreground">Cole o fluxo de pagamento como você manda para o cliente.</p>
               <Textarea value={textoColado} onChange={(x) => setTextoColado(x.target.value)} rows={9} className="font-mono text-[12.5px]" placeholder={"Ato de R$ 23.016,00 (6,00%)\n5 sinais de R$ 5.800,00 (1,51% cada), total de R$ 29.000,00 (7,56%)\n28 mensais de R$ 1.400,00 …\n2 anuais de R$ 16.192,00 …\n\nFinanciamento bancário: R$ 260.000,00\nValor total do imóvel: R$ 383.600,00"} />
               <Button className="w-full gap-1.5 rounded-full" disabled={!textoColado.trim()} onClick={montarDoTexto}>
                 <Wand2 className="w-4 h-4" /> Montar fluxo

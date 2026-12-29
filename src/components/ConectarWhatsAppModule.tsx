@@ -51,7 +51,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
     }
   };
   const sair = async () => {
-    if (!(await confirmar("Desconectar o OpenWA do seu WhatsApp? O Inmovya para de receber as mensagens até você escanear o QR Code de novo."))) return;
+    if (!(await confirmar("Desconectar o seu WhatsApp? O Inmovya para de receber as mensagens até você escanear o QR Code de novo."))) return;
     setAgindo(true);
     try {
       await desconectar();
@@ -75,7 +75,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
         </div>
         <div>
           <h2 className="font-bold text-lg leading-tight">Conectar WhatsApp</h2>
-          <p className="text-sm text-muted-foreground">O OpenWA roda no seu PC e manda cada mensagem do WhatsApp para o Inmovya: conversa e foto em cada lead, IA mudando a etapa e criando tarefas.</p>
+          <p className="text-sm text-muted-foreground">Conecte seu WhatsApp para ver as conversas em cada lead e deixar a IA atualizar etapas e tarefas.</p>
         </div>
       </div>
 
@@ -86,7 +86,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
           </div>
         )}
 
-        {st && !st.ligado && (st as any).motivo === "sem_chave" && <p>O OpenWA ainda não foi instalado. Peça ao Claude para instalar.</p>}
+        {st && !st.ligado && (st as any).motivo === "sem_chave" && <p>O WhatsApp ainda não foi conectado neste computador.</p>}
 
         {st && !st.ligado && (st as any).motivo === "desligado" && (
           <div className="space-y-3">
@@ -95,7 +95,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
             </div>
             <ol className="list-decimal pl-5 text-sm space-y-1">
               <li>
-                Na Área de Trabalho do PC, dê dois cliques em <b>Ligar OpenWA (Inmovya)</b>.
+                Na Área de Trabalho do PC, dê dois cliques em <b>Conectar o WhatsApp</b>.
               </li>
               <li>Espere uns 30 segundos — esta tela atualiza sozinha.</li>
               <li>
@@ -146,9 +146,9 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
                 </>
               ) : (
                 <>
-                  <p>O OpenWA está ligado, mas o WhatsApp não está conectado.</p>
-                  <p className="text-xs text-muted-foreground">Estado no OpenWA: <b>{({ created: "criada", initializing: "iniciando…", qr_ready: "esperando o QR", disconnected: "desconectado", action_required: "precisa de ação", failed: "falhou", sem_sessao: "sem sessão" } as Record<string, string>)[st.status] || st.status}</b>{st.detalhe ? ` · ${st.detalhe}` : ""}</p>
-                  {st.status === "initializing" && <p className="text-xs flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Abrindo o WhatsApp no OpenWA… o QR Code aparece aqui em alguns segundos.</p>}
+                  <p>O WhatsApp não está conectado.</p>
+                  <p className="text-xs text-muted-foreground">Estado: <b>{({ created: "criada", initializing: "iniciando…", qr_ready: "esperando o QR", disconnected: "desconectado", action_required: "precisa de ação", failed: "falhou", sem_sessao: "sem sessão" } as Record<string, string>)[st.status] || st.status}</b>{st.detalhe ? ` · ${st.detalhe}` : ""}</p>
+                  {st.status === "initializing" && <p className="text-xs flex items-center gap-1.5"><Loader2 className="w-3.5 h-3.5 animate-spin" /> Abrindo o WhatsApp… o QR Code aparece aqui em alguns segundos.</p>}
                   <Button onClick={conectar} disabled={agindo} className="gap-2">
                     {agindo ? <Loader2 className="w-4 h-4 animate-spin" /> : <Power className="w-4 h-4" />} Conectar (gerar QR Code)
                   </Button>
@@ -160,7 +160,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
       </div>
 
       <div className="flex items-center justify-between text-xs text-muted-foreground">
-        <span>O OpenWA só lê as mensagens: não envia nada. Funciona enquanto o PC estiver ligado.</span>
+        <span>Só lê as mensagens: não envia nada.</span>
         <Button variant="ghost" size="sm" className="h-7 gap-1" onClick={atualizar}>
           <RefreshCw className="w-3.5 h-3.5" /> Atualizar
         </Button>

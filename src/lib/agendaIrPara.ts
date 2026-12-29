@@ -78,7 +78,7 @@ export async function abrirWhatsApp(telefone?: string | null, texto?: string): P
   const r = await pedirExtensao(tel, texto);
   if (r?.ok && r.naFila) return { ok: true, naFila: true, aviso: `Entrou na fila do WhatsApp (${r.posicao} na frente). A conversa abre sozinha assim que terminar o que está rodando.` };
   if (r?.ok) return { ok: true };
-  if (!r) return { ok: false, aviso: "O WhatsApp ainda não respondeu. Se a conversa não abrir, atualize o Inmovya Scale (chrome://extensions → ↻) e aperte F5 no WhatsApp Web." };
+  if (!r) return { ok: false, aviso: "O WhatsApp ainda não respondeu. Se a conversa não abrir, atualize o Inmovya Scale (Configurações → Inmovya Scale) e aperte F5 no WhatsApp Web." };
   return { ok: false, aviso: r.erro || "Não consegui abrir a conversa." };
 }
 

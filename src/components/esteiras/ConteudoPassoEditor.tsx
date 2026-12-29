@@ -284,7 +284,7 @@ export function ConteudoPassoEditor({ mensagem, anexos, onMensagem, onAnexos, pl
           {arrastando ? "Solte aqui para anexar" : "Anexar PDF ou imagem: clique ou arraste o arquivo aqui"}
         </button>
         <span className="text-[11px] text-muted-foreground">
-          PDF, JPG, PNG (e vídeo) · até {ANEXO_MAX_MB} MB · uma cópia fica guardada neste navegador (não vai para a internet) · separe as mensagens com === para escolher depois de qual vai cada arquivo
+          PDF, JPG, PNG ou vídeo · até {ANEXO_MAX_MB} MB
         </span>
         {aviso && (
           <div

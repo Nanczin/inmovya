@@ -161,7 +161,6 @@ export function CopilotoTreino() {
           ))}
         </ul>
       )}
-      <p className="text-[11px] text-muted-foreground">Dica: na conversa, quando o Copiloto errar, venha aqui e escreva a orientação certa. Ele passa a seguir na próxima pergunta.</p>
     </div>
   );
 }

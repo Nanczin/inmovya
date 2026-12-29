@@ -1,4 +1,5 @@
 import { useState, useEffect, lazy, Suspense, type ReactNode } from "react";
+import { AvisoNovaVersaoScale } from "@/components/configuracoes/ExtensaoScale";
 import { useLocation, useNavigate } from "react-router-dom";
 import { PonteScale } from "@/components/PonteScale";
 import { SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
@@ -284,6 +285,7 @@ const Index = () => {
 
           <main className="flex-1 overflow-auto">
             <div className="h-full p-3 sm:p-4 md:p-6 pb-[calc(var(--barra-mobile,0px)+6rem)] md:pb-24">
+              <AvisoNovaVersaoScale />
               <Suspense
                 fallback={
                   <div className="flex h-40 items-center justify-center" aria-label="Abrindo">
