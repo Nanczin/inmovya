@@ -1,6 +1,7 @@
 // Tela "Inmovya IA": configuração (chave do Groq), rodada automática a cada 2h, insights do dia e
 // um cartão por lead (etapa, resumo, próximo passo, mensagem sugerida, perfil e imóveis do QuintoAndar).
 // Também exporta IAAutomatica: roda sozinha enquanto o Inmovya e o WhatsApp Web estão abertos.
+import { DefinirEtiquetaDialog, type LeadMini } from "@/components/DefinirEtiquetaDialog";
 import { FotoLead } from "@/components/FotoLead";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
@@ -9,7 +10,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock, Waypoints } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock, Waypoints , Tag } from "lucide-react";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
@@ -429,6 +430,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
 }
 
 function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca, onFeito }: { onFeito?: (feito: boolean) => void; it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+  const [direcionar, setDirecionar] = useState<LeadMini | null>(null);
   const [verTodos, setVerTodos] = useState(false);
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
@@ -473,6 +475,10 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
         </div>
         {onConversa && <Button size="sm" className="gap-1.5 shrink-0 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={() => onConversa()}><MessageSquareText className="w-4 h-4" /> Ler a conversa</Button>}
         <Button size="sm" variant="outline" className="gap-1.5 shrink-0" onClick={() => setNaEsteira(true)}><Waypoints className="w-4 h-4" /> Colocar na esteira</Button>
+        <Button size="sm" variant="outline" className="gap-1.5 shrink-0" title="Trocar a etiqueta no WhatsApp e no Inmovya (igual ao fim da esteira)" onClick={async () => {
+          const { data } = await (supabase as any).from("leads").select("id, nome, telefone, tags, esteira_id").eq("id", it.lead_id).maybeSingle();
+          setDirecionar(data ? { id: data.id, nome: data.nome, telefone: data.telefone, tags: data.tags, naEsteira: !!data.esteira_id } : { id: it.lead_id, nome: it.nome, telefone: it.telefone });
+        }}><Tag className="w-4 h-4" /> Direcionar etiqueta</Button>
         {onFeito && (ehFeito(it)
           ? <Button size="sm" variant="outline" className="shrink-0" onClick={() => onFeito(false)}>Desfazer feito</Button>
           : <Button size="sm" className="gap-1 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white" title="Já trabalhei este lead: tirar da fila" onClick={() => onFeito(true)}><Check className="w-4 h-4" /> Feito</Button>)}
@@ -579,6 +585,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
         )}
       </div>
       <ColocarNaEsteiraDialog open={naEsteira} onOpenChange={setNaEsteira} leadIds={[it.lead_id]} />
+      {direcionar && <DefinirEtiquetaDialog lead={direcionar} onOpenChange={(v) => !v && setDirecionar(null)} aoConcluir={() => { setDirecionar(null); window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram")); }} />}
       {agendar && <AgendarEnvioDialog aberto onFechar={() => setAgendar(false)} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} textoInicial={msg} />}
       {enviarLink && <EnviarImovelDialog aberto onFechar={() => setEnviarLink(null)} link={enviarLink} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} onAbrirEditor={(link, leadId) => { setEnviarLink(null); onIr?.("apresentacao", { link, leadId }); }} />}
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
