@@ -28,15 +28,18 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   linhas.push("");
   // 2) o essencial
   const ficha = [studio ? "Studio" : a.quartos ? plural(a.quartos, "dorm.", "dorms.") : tipo, a.area ? `${a.area} m²` : "", a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga"].filter(Boolean);
-  linhas.push(`🏢 *${ficha.join(" · ")}*${a.pertoMetro ? " · perto do metrô" : ""}`);
+  linhas.push(`🏢 *${ficha.join(" · ")}*`);
   if (a.preco) linhas.push(`💰 ${/órulo/i.test(a.fonte || "") ? "A partir de " : ""}*${brl0(a.preco)}*`);
   if (naPlanta) linhas.push(`🗓️ Entrega: *${a.entrega}*`);
   if (investe && a.preco) linhas.push(`📈 Aluguel de referência: *≈ ${brl0(a.preco * 0.01)}/mês* (1% ao mês)`);
   else if (!investe && (a.condominio || a.iptu)) linhas.push(`🧾 Custo fixo ≈ ${brl0(c.custoMes)}/mês (condomínio + IPTU)`);
-  // um destaque só (o melhor que tiver)
-  const destaque = (a.perto || []).map((p) => p.nome).filter(Boolean).slice(0, 2).join(" e ");
+  // perto de: só geradores de demanda (metrô/trem, hospital, faculdade, shopping), um de cada tipo, nessa ordem
+  const ORDEM_DEMANDA = ["Metrô/trem", "Hospital", "Faculdade", "Shopping"];
+  const demanda = ORDEM_DEMANDA.map((t) => (a.perto || []).find((p) => p.tipo === t && p.nome)).filter(Boolean) as { nome: string; tipo: string }[];
+  const rotulo = (p: { nome: string; tipo: string }) => (p.tipo === "Metrô/trem" ? (/esta[çc][ãa]o|metr[ôo]/i.test(p.nome) ? p.nome : `Estação ${p.nome}`) : p.tipo === "Shopping" && !/shopping/i.test(p.nome) ? `Shopping ${p.nome}` : p.nome);
   const lazer = (a.lazer || []).slice(0, 3).join(", ");
-  if (destaque) linhas.push(`📍 Perto de ${destaque}`);
+  if (demanda.length) linhas.push(`📍 Perto de: ${demanda.slice(0, 3).map(rotulo).join(" · ")}`);
+  else if (a.pertoMetro) linhas.push("📍 Perto do metrô");
   else if (lazer) linhas.push(`🏊 ${lazer}`);
   linhas.push("");
   linhas.push("📎 Na apresentação estão as fotos, as plantas e as contas completas.");

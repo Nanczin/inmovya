@@ -409,13 +409,13 @@ async function centroDoBairro(bairro: string, cidade: string, uf: string) {
 }
 async function lugaresPerto(c: { lat: number; lon: number }) {
   const R = 1500, at = `(around:${R},${c.lat},${c.lon})`;
-  const q = `[out:json][timeout:20];(node${at}["railway"="station"];node${at}["public_transport"="station"]["subway"="yes"];nwr${at}["shop"="mall"]["name"];nwr${at}["shop"="supermarket"]["name"];nwr${at}["leisure"="park"]["name"];nwr${at}["amenity"="hospital"]["name"];nwr${at}["amenity"="university"]["name"];);out center tags 300;`;
+  const q = `[out:json][timeout:20];(node${at}["railway"="station"];node${at}["public_transport"="station"]["subway"="yes"];nwr${at}["shop"="mall"]["name"];nwr${at}["shop"="supermarket"]["name"];nwr${at}["leisure"="park"]["name"];nwr${at}["amenity"="hospital"]["name"];nwr${at}["amenity"="university"]["name"];nwr${at}["amenity"="college"]["name"];);out center tags 300;`;
   for (const host of ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"]) {
     try {
       const r = await fetch(host, { method: "POST", body: `data=${encodeURIComponent(q)}`, headers: { "Content-Type": "application/x-www-form-urlencoded" } });
       if (!r.ok) continue;
       const els: any[] = (await r.json())?.elements || [];
-      const tipo = (t: any) => (t.railway === "station" || t.subway === "yes" ? "Metrô/trem" : t.shop === "mall" ? "Shopping" : t.shop === "supermarket" ? "Mercado" : t.leisure === "park" ? "Parque" : t.amenity === "hospital" ? "Hospital" : t.amenity === "university" ? "Faculdade" : "");
+      const tipo = (t: any) => (t.railway === "station" || t.subway === "yes" ? "Metrô/trem" : t.shop === "mall" ? "Shopping" : t.shop === "supermarket" ? "Mercado" : t.leisure === "park" ? "Parque" : t.amenity === "hospital" ? "Hospital" : t.amenity === "university" || t.amenity === "college" ? "Faculdade" : "");
       const dist = (la: number, lo: number) => Math.hypot((la - c.lat) * 111000, (lo - c.lon) * 111000 * Math.cos((c.lat * Math.PI) / 180));
       const vistos = new Set<string>(), conta: Record<string, number> = {};
       const MAX: Record<string, number> = { "Metrô/trem": 3, Shopping: 2, Mercado: 2, Parque: 2, Hospital: 2, Faculdade: 2 };
