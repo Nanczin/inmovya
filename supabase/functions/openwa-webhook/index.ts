@@ -1,6 +1,6 @@
 // openwa-webhook: recebe as mensagens do WhatsApp que o OpenWA (rodando no PC do Estevão) manda.
 // Guarda cada mensagem, junta no histórico do lead (uma linha por dia), e quando o lead escreve
-// a Inmovya IA lê a conversa: avança a etapa (20→50→70), cria tarefa se o lead pediu algo e deixa
+// a Inmovya IA lê a conversa: avança a etapa (20→50→70) e deixa
 // a etiqueta do WhatsApp pendente para a extensão trocar.
 // Gerado a partir de inmovya-ia (REGRAS/FORMATO/Groq) — ao mudar lá, copie para cá.
 import { createClient } from "jsr:@supabase/supabase-js@2";
@@ -335,7 +335,7 @@ async function analisar(sb: any, uid: string, lead: any, quando: Date) {
   const lembretes = (tarefas || []).map((t: any) => `${t.title} (${new Date(t.due_date).toLocaleDateString("pt-BR")})`).join("; ");
   let r: any = null;
   for (let t = 0; t < 3; t++) {
-    r = await chamarGroq(cfg.groq_key, cfg.modelo || "", [{ role: "system", content: REGRAS + extraOrient }, { role: "user", content: promptConversa({ nome: l.nome, etapa: l.status, etiquetas: [], tags: l.tags, origem: l.origem, observacoes: l.observacoes, lembretes }, mensagens) + FORMATO_TAREFA }]);
+    r = await chamarGroq(cfg.groq_key, cfg.modelo || "", [{ role: "system", content: REGRAS + extraOrient }, { role: "user", content: promptConversa({ nome: l.nome, etapa: l.status, etiquetas: [], tags: l.tags, origem: l.origem, observacoes: l.observacoes, lembretes }, mensagens) }]);
     if (r?.erro === "limite") { await dormir(Math.min(30, Math.max(5, Number(r.espera) || 15)) * 1000); continue; }
     break;
   }
@@ -359,14 +359,9 @@ async function analisar(sb: any, uid: string, lead: any, quando: Date) {
     etiqueta_pendente: avanca ? etapaIA : antes?.etiqueta_pendente || null,
   }, { onConflict: "lead_id" });
 
-  const titulo = String(a.tarefa?.titulo || "").trim();
-  if (titulo) {
-    const ja = (tarefas || []).some((t: any) => t.title.toLowerCase().includes(titulo.toLowerCase().slice(0, 18)));
-    if (!ja) {
-      const q = /^\d{4}-\d{2}-\d{2}$/.test(String(a.tarefa?.quando || "")) ? new Date(`${a.tarefa.quando}T09:00:00-03:00`) : new Date(Date.now() + 2 * 3600e3);
-      await sb.from("tasks").insert({ user_id: uid, lead_id: l.id, title: `${primeiro(l.nome)}: ${titulo}`.slice(0, 140), description: `Criada pela Inmovya IA a partir da conversa no WhatsApp. ${a.proximo_passo || ""}`.trim(), due_date: q.toISOString(), status: "pending", acao_tipo: "whatsapp", acao_alvo: l.id });
-    }
-  }
+  // A agenda NÃO é preenchida aqui: tarefa "de agora" (mandar material, buscar opções) só polui.
+  // Compromissos de verdade (o cliente pediu: "me chama sexta às 15h", "quero visitar sábado") são marcados
+  // pela rotina "agenda" (inmovya-rotinas, a cada 10 min), com o dia e a hora que o cliente disse.
 }
 
 Deno.serve(async (req) => {
