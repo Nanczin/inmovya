@@ -256,7 +256,8 @@ function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: stri
     avisos.push(`Sem valor máximo: usei ${brl(ticket_max)} (entrada de ${brl(entrada)} como 20%).`);
   }
   let ticket_min = num(extra.ticket_min);
-  if (!ticket_min && ticket_max && extra.ordenar !== "menor_preco") ticket_min = Math.round(ticket_max * 0.45 / 10000) * 10000;
+  // "até 900 mil" = algo perto do teto (de ~65% a 100%), não um studio de 400 mil
+  if (!ticket_min && ticket_max && extra.ordenar !== "menor_preco") ticket_min = Math.round(ticket_max * 0.65 / 10000) * 10000;
   const tipo = String(extra.tipo || "").toLowerCase();
   const doPedido = !!extra.__pedido; // com pedido escrito, quartos/vaga/área vêm só do pedido
   const dorms = num(extra.dorms) ?? (doPedido ? null : num(perfil?.dorms));
@@ -392,7 +393,7 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
   const ranqueados = unicos
     .map((h) => ({ h, ...pontuar(h, f, pedidos) }))
     .sort((a, b) => Number(b.naRegiao) - Number(a.naRegiao) || (f.ordenar === "menor_preco" ? a.h.salePrice - b.h.salePrice : f.ordenar === "maior_preco" ? b.h.salePrice - a.h.salePrice : f.ordenar === "maior_area" ? (b.h.area || 0) - (a.h.area || 0) : f.ordenar === "rentabilidade" ? (b.h.yield || 0) - (a.h.yield || 0) : b.s - a.s))
-    .slice(0, 8)
+    .slice(0, 40)
     .map(({ h, naRegiao, motivos }) => ({
       fonte: "QuintoAndar",
       id: String(h.id),
@@ -524,27 +525,76 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
   const noBairro = bons.filter((b) => !pedidos.length || casa(String(b.address?.area || "")));
   const vizinhos = noBairro.length < 4 ? bons.filter((b) => { const a = norm(b.address?.area || ""); return !casa(a) && viz.some((v) => a.includes(v) || v.includes(a)); }) : [];
   bons = [...noBairro, ...vizinhos];
-  const lista = bons.map((b: any) => {
+  // 3) confere as UNIDADES disponíveis de cada prédio (o "a partir de" da Órulo é a unidade mais barata do prédio,
+  //    muitas vezes um studio): fica só quem tem unidade do perfil pedido, com o preço e a metragem dela
+  const studioPedido = f.tipo === "studio";
+  const unidadeServe = (u: any) => {
+    const pr = Number(u.original_price || u.price) || 0, ar = Number(u.private_area) || 0, q = Number(u.bedrooms ?? -1);
+    if (!pr || (u.available === false) || /vendid|reservad|indispon/i.test(String(u.status || ""))) return false;
+    if (maxP && pr > maxP) return false;
+    if (minP && pr < minP) return false;
+    if (studioPedido && !(q <= 1 && (ar < 40 || /studio|kit/i.test(String(u.type || ""))))) return false;
+    if (!studioPedido && f.dorms && q !== f.dorms) return false;
+    if (f.vagas && Number(u.parking ?? 0) < f.vagas) return false;
+    if (f.area_min && ar < f.area_min) return false;
+    if (f.area_max && ar > f.area_max) return false;
+    return true;
+  };
+  const alvo = f.ticket_max ? f.ticket_max * 0.88 : 0;
+  bons.sort((a, b) => Number(!casa(String(a.address?.area || ""))) - Number(!casa(String(b.address?.area || ""))) || (alvo ? Math.abs(Number(a.min_price) - alvo) - Math.abs(Number(b.min_price) - alvo) : 0));
+  const conferir = bons.slice(0, 45);
+  const unidadesDe = new Map<number, any[] | null>();
+  for (let i = 0; i < conferir.length; i += 12) {
+    await Promise.all(conferir.slice(i, i + 12).map(async (b) => {
+      try {
+        const r = await fetch(`${ORULO}/api/portal/v2/buildings/${b.id}/units`, { headers: { "User-Agent": UA, Accept: "application/json", Referer: `${ORULO}/empreendimentos/${b.id}` } });
+        const j: any = r.ok ? await r.json().catch(() => null) : null;
+        unidadesDe.set(b.id, Array.isArray(j?.units) ? j.units : null);
+      } catch { unidadesDe.set(b.id, null); }
+    }));
+  }
+  const refinados: any[] = [];
+  for (const b of bons) {
+    const us = unidadesDe.get(b.id);
+    if (us === undefined) continue; // fora dos conferidos
+    if (us === null || !us.length) {
+      // sem lista de unidades: só fica se o prédio inteiro já cabe (todas as plantas no perfil)
+      const unico = (!f.dorms || (Number(b.min_bedrooms) === f.dorms && Number(b.max_bedrooms) === f.dorms)) && (!f.vagas || Number(b.min_parking ?? 0) >= f.vagas);
+      if (unico) refinados.push({ b, sem_tabela: true });
+      continue;
+    }
+    const servem = us.filter(unidadeServe);
+    if (!servem.length) continue;
+    servem.sort((x, y) => Number(x.original_price || x.price) - Number(y.original_price || y.price));
+    const areas = servem.map((u) => Number(u.private_area) || 0).filter(Boolean);
+    refinados.push({ b, u: servem[0], qtd: servem.length, aMin: Math.min(...areas), aMax: Math.max(...areas), pMax: Number(servem[servem.length - 1].original_price || servem[servem.length - 1].price) });
+  }
+  const lista = refinados.map(({ b, u, qtd, aMin, aMax, pMax, sem_tabela }: any) => {
     const bairro = String(b.address?.area || "");
-    const preco = Number(b.min_price) || 0;
+    const preco = u ? Number(u.original_price || u.price) : Number(b.min_price) || 0;
     const aluguel = Number(b.min_rental_price) || null;
     const etapa = String(b.stage || b.status || "");
+    const dq = u ? Number(u.bedrooms) : null;
     return {
       fonte: "Órulo",
       id: `orulo-${b.id}`,
       titulo: `${b.name}${bairro ? ` · ${bairro}` : ""}`,
       bairro,
       preco,
-      area: Number(b.min_area) || null,
-      quartos: b.min_bedrooms == null ? null : Number(b.min_bedrooms),
-      vagas: b.min_parking ?? null,
+      area: u ? Number(u.private_area) || null : Number(b.min_area) || null,
+      quartos: u ? dq : b.min_bedrooms == null ? null : Number(b.min_bedrooms),
+      vagas: u ? Number(u.parking ?? 0) : b.min_parking ?? null,
       condominio_iptu: (Number(b.min_condominium_value) || 0) + (Number(b.min_urban_land_tax_value) || 0) || null,
       aluguel,
       rentabilidade: aluguel && preco ? aluguel / preco : null,
       foto: b.default_image?.["520x280"] || b.default_image?.["1024x1024"] || b.default_image?.["200x140"] || null,
       link: `${ORULO}/empreendimentos/${b.id}`,
       vizinho: pedidos.length ? !casa(bairro) : false,
-      porque: [etapa, b.developer?.name, b.opening_date ? `entrega ${String(b.opening_date).slice(3)}` : "", b.min_area && b.max_area && b.min_area !== b.max_area ? `${Math.round(b.min_area)} a ${Math.round(b.max_area)} m²` : "", b.min_bedrooms != null && b.max_bedrooms != null && b.min_bedrooms !== b.max_bedrooms ? `${b.min_bedrooms} a ${b.max_bedrooms} dorms.` : "", "a partir de"].filter(Boolean).join(" · "),
+      porque: [etapa, b.developer?.name, b.opening_date ? `entrega ${String(b.opening_date).slice(3)}` : "",
+        u ? `${qtd} ${qtd === 1 ? "unidade" : "unidades"} no perfil${aMin && aMax && Math.round(aMin) !== Math.round(aMax) ? ` (${Math.round(aMin)} a ${Math.round(aMax)} m²)` : ""}${pMax && pMax !== preco ? ` · até ${brl(pMax)}` : ""}` : sem_tabela ? "sem tabela de unidades na Órulo" : "",
+        preco && (u?.private_area || b.min_area) ? `${brl(preco / Number(u?.private_area || b.min_area))}/m²` : "",
+        "a partir de"].filter(Boolean).join(" · "),
+      sem_tabela: !!sem_tabela,
       empreendimento: true,
       etapa,
       entrega: entregaOrulo(b),
@@ -580,11 +630,11 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   else if (f.ordenar === "maior_preco") lisOr.sort((a, b) => b.preco - a.preco);
   else if (f.ordenar === "maior_area") lisOr.sort((a, b) => (b.area || 0) - (a.area || 0));
   else if (f.ordenar === "entrega") lisOr.sort((a, b) => String(a.entrega || "9999").localeCompare(String(b.entrega || "9999")));
-  else lisOr.sort((a, b) => Number(a.vizinho) - Number(b.vizinho) || (f.ticket_max ? Math.abs(a.preco - f.ticket_max * 0.88) - Math.abs(b.preco - f.ticket_max * 0.88) : 0));
+  else lisOr.sort((a, b) => Number(a.vizinho) - Number(b.vizinho) || Number(!!a.sem_tabela) - Number(!!b.sem_tabela) || (f.ticket_max ? Math.abs(a.preco - f.ticket_max * 0.88) - Math.abs(b.preco - f.ticket_max * 0.88) : 0));
   const lqa: any[] = base.imoveis || [];
   // intercala as duas fontes (o melhor de cada uma primeiro)
   const juntos: any[] = [];
-  for (let i = 0; i < Math.max(lqa.length, lisOr.length) && juntos.length < 12; i++) { if (lqa[i]) juntos.push(lqa[i]); if (lisOr[i] && juntos.length < 12) juntos.push(lisOr[i]); }
+  for (let i = 0; i < Math.max(lqa.length, lisOr.length) && juntos.length < 60; i++) { if (lqa[i]) juntos.push(lqa[i]); if (lisOr[i]) juntos.push(lisOr[i]); }
   const nomes = [usaQA ? "QuintoAndar" : "", usaOR && temOrulo ? "Órulo" : ""].filter(Boolean).join(" + ");
   return { ...base, imoveis: juntos, avisos, filtros: { ...f, resumo: `${f.resumo || ""}${nomes ? ` · ${nomes}` : ""}`.replace(/^ · /, "") }, analisados: (base.analisados || 0) + lisOr.length };
 }
@@ -641,14 +691,14 @@ async function filtrosDaConversa(chave: string, modelo: string, mensagens: any[]
 // entre as opções achadas, escolhe as que mais combinam com o lead e diz por quê
 async function escolherIdeais(chave: string, modelo: string, entendi: string, f: any, imoveis: any[]) {
   if (imoveis.length < 2) return imoveis;
-  const lista = imoveis.map((x, i) => `${i + 1}. ${x.titulo} · ${brl(x.preco)} · ${x.area || "?"} m² · ${x.quartos ?? "?"} dorm · ${x.vagas ?? 0} vaga · cond+IPTU ${x.condominio_iptu ? brl(x.condominio_iptu) : "?"} · aluguel ${x.rentabilidade ? (x.rentabilidade * 100).toFixed(2) + "% a.m." : "?"}${x.vizinho ? " · bairro vizinho" : ""}`).join("\n");
+  const lista = imoveis.slice(0, 25).map((x, i) => `${i + 1}. ${x.titulo} · ${brl(x.preco)} · ${x.area || "?"} m² · ${x.quartos ?? "?"} dorm · ${x.vagas ?? 0} vaga · cond+IPTU ${x.condominio_iptu ? brl(x.condominio_iptu) : "?"} · aluguel ${x.rentabilidade ? (x.rentabilidade * 100).toFixed(2) + "% a.m." : "?"}${x.vizinho ? " · bairro vizinho" : ""}`).join("\n");
   const r = await chamarGroq(chave, modelo, [
     { role: "system", content: "Você é um corretor sênior de São Paulo que atende investidores. Responda só JSON, em português." },
     { role: "user", content: `O lead procura: ${entendi || JSON.stringify(f)}\nOpções:\n${lista}\n\nEscolha até 3 opções que melhor atendem (por número) e diga em 1 frase por que cada uma combina com ele. Responda: {"ideais":[{"n":1,"porque":"..."}]}` },
   ], 700);
   const ideais: any[] = Array.isArray(r?.json?.ideais) ? r.json.ideais : [];
   const marcados = new Map<number, string>();
-  ideais.forEach((x: any) => { const n = Number(x?.n); if (n >= 1 && n <= imoveis.length && !marcados.has(n)) marcados.set(n, String(x?.porque || "")); });
+  ideais.forEach((x: any) => { const n = Number(x?.n); if (n >= 1 && n <= Math.min(25, imoveis.length) && !marcados.has(n)) marcados.set(n, String(x?.porque || "")); });
   const out = imoveis.map((x, i) => (marcados.has(i + 1) ? { ...x, ideal: true, porque_ia: marcados.get(i + 1) } : x));
   return [...out.filter((x: any) => x.ideal), ...out.filter((x: any) => !x.ideal)];
 }

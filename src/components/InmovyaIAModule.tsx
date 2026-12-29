@@ -429,6 +429,7 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
 }
 
 function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca, onFeito }: { onFeito?: (feito: boolean) => void; it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
+  const [verTodos, setVerTodos] = useState(false);
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
   const [agendar, setAgendar] = useState(false);
@@ -549,7 +550,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
         {infoBusca?.avisos?.map((a, i) => <p key={i} className="text-[11px] text-amber-700 dark:text-amber-300">⚠ {a}</p>)}
         {(it.imoveis || []).length > 0 ? (
           <div className="grid grid-cols-2 gap-2">
-            {(it.imoveis || []).slice(0, 6).map((im: Imovel) => (
+            {(it.imoveis || []).slice(0, verTodos ? undefined : 6).map((im: Imovel) => (
               <div key={im.id} className={`rounded-lg border overflow-hidden text-xs ${im.ideal ? "ring-2 ring-amber-500 border-amber-500" : ""}`}>
                 {im.foto && <img src={im.foto} alt="" loading="lazy" className="w-full h-20 object-cover" />}
                 <div className="p-2 space-y-0.5">
@@ -567,6 +568,11 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
                 </div>
               </div>
             ))}
+            {(it.imoveis || []).length > 6 && (
+              <button type="button" onClick={() => setVerTodos((v) => !v)} className="col-span-2 rounded-lg border border-dashed py-2 text-xs font-semibold text-primary hover:bg-primary/5">
+                {verTodos ? "Mostrar só os 6 primeiros" : `Ver todos os ${(it.imoveis || []).length} resultados`}
+              </button>
+            )}
           </div>
         ) : (
           <p className="text-xs text-muted-foreground">{p.regioes?.length || p.ticket_max || p.entrada ? (infoBusca ? "Nenhum imóvel achado com esses filtros (veja o aviso acima)." : "Clique em Buscar para procurar nas fontes marcadas.") : "A IA ainda não sabe região ou valor deste lead: escreva o que buscar no campo acima."}</p>
