@@ -196,7 +196,7 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
         const etapaIA = String(a?.etapa || "").replace("75%", "70%");
         const confianca = Number(a?.confianca) || 0;
         // muda sozinha só quando AVANÇA entre 20/50/70 com boa confiança; "Fechado" e voltar de etapa ficam como sugestão
-        const avanca = ["20%", "50%", "70%"].includes(etapaIA) && (ORDEM[etapaIA] || 0) > (ORDEM[etapaWA] || 0) && confianca >= 0.6;
+        const avanca = ["20%", "50%", "70%"].includes(etapaIA) && (ORDEM[etapaIA] || 0) > (ORDEM[etapaWA] || 0) && confianca >= 0.75;
         let mudou = false;
         if (avanca && conversa.telefone) {
           const w = await pedirEtiquetas(conversa.telefone, etapaIA);

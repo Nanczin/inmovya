@@ -37,12 +37,12 @@ const responder = (body: unknown, status = 200) => new Response(JSON.stringify(b
 const REGRAS = `Você é a Inmovya IA, assistente de um corretor de imóveis de São Paulo (Estevão), que atende principalmente investidores.
 Etapas do funil (use exatamente estes nomes):
 - "20%": primeiro contato; o lead ainda não foi qualificado ou ainda não recebeu material.
-- "50%": já recebeu material E está qualificado (sabemos o objetivo e pelo menos região ou ticket/entrada).
-- "70%": em negociação: pediu/recebeu simulação ou proposta, visita marcada ou feita, mandou documentos, discute valores/condições.
+- "50%": QUALIFICADO. Só quando: (1) o lead já recebeu material E (2) o próprio LEAD informou o VALOR (ticket máximo ou entrada disponível) E (3) pelo menos mais DOIS destes: objetivo (investimento/moradia), região, dormitórios/tipo, vaga, planta ou pronto. Perguntar preço, pedir valores ou dizer só "investimento no Brooklin" NÃO qualifica: fica em 20%.
+- "70%": NEGOCIAÇÃO. Só quando: visita marcada ou feita, OU o lead pediu proposta/simulação de uma UNIDADE ESPECÍFICA que escolheu, OU mandou/está mandando documentos. Dúvida geral sobre fluxo de pagamento, "precisa ser à vista?", pedir tabela ou condições NÃO é negociação: fica em 50%.
 - "Fechado": venda fechada (assinou, pagou sinal/ato, confirmou a compra).
 Qualificação que o corretor busca: objetivo (investimento ou moradia), dormitórios, vaga, região, ticket (valor máximo), entrada disponível, planta ou pronto, prazo.
 IMPORTANTE — quem disse o quê: só o que o LEAD escreveu conta para a etapa e para o perfil. Mensagens do CORRETOR (perguntas, materiais, fichas, simulações, propostas e esteiras enviadas) NÃO são respostas do lead: nunca tire objetivo, região, ticket ou entrada do texto do corretor.
-Lead que não respondeu nada fica na etapa em que está (ou 20%). "70%" exige que o próprio LEAD tenha pedido ou discutido simulação, proposta, valores, visita ou documentos. No "motivo", cite a frase do LEAD que justifica a etapa.
+Lead que não respondeu nada fica na etapa em que está (ou 20%). Na dúvida, fique na etapa menor. Nunca pule etapa: de 20% só vai para 50%. No "motivo", cite a frase do LEAD que justifica a etapa.
 Regras das mensagens sugeridas: escreva como o corretor, espelhando o jeito de escrever do lead (formal/informal, tamanho, emojis); curta (no máximo 3 frases);
 SEMPRE termine com uma pergunta inteligente que leve o cliente a um próximo passo; nunca cite descontos, bônus ou "novo valor" (só o preço cheio);
 quando falar de rentabilidade, use SEMPRE a referência de 1% ao mês sobre o valor do imóvel (ex.: imóvel de R$ 500 mil ≈ R$ 5 mil/mês de aluguel); em imóvel que ainda não está pronto (lançamento, na planta, em obra), cite SEMPRE a data de entrega prevista;
@@ -146,6 +146,8 @@ function corrigirEtapa(a: any, mensagens: any[], etapaAtual: string) {
     return a;
   }
   let teto = doLead.length >= 2 ? 4 : 2; // com 1 resposta só, no máximo 50%
+  // um passo por vez: de 20% só vai para 50% (nunca direto para 70%)
+  teto = Math.min(teto, (ORD[atual] || 1) + 1);
   const nova = ORD[pedida] ? Math.min(ORD[pedida], Math.max(teto, ORD[atual] || 1)) : ORD[atual] || 1;
   const nome = Object.keys(ORD).find((k) => ORD[k] === nova) || atual;
   if (nome !== pedida) {
