@@ -3,58 +3,53 @@
 // Regras do Estevão: sem link do anúncio, sem portal e sem rua; só o preço cheio; termina com pergunta.
 import { supabase } from "@/integrations/supabase/client";
 import { brl0 } from "@/lib/fluxoObra";
-import { calcular, entregaFutura, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { calcular, entregaFutura, noLugar, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const pn = (n?: string | null) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ""; };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
 /** Texto do WhatsApp com cada especificação do imóvel (cabe na legenda do WhatsApp: até ~1000 caracteres). */
 export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
+  // texto curto que vai junto do PDF: gancho, o essencial em poucas linhas e UMA chamada clara para responder
   const c = calcular(a, o);
   const nome = pn(cliente);
-  const tipo = /studio|kitnet|kitchenette/i.test(a.tipo || "") ? "Studio" : (a.tipo || "Imóvel").replace(/([a-z])([A-Z])/g, "$1 $2");
+  const studio = /studio|kitnet|kitchenette/i.test(a.tipo || "");
+  const tipo = studio ? "Studio" : (a.tipo || "Imóvel").replace(/([a-z])([A-Z])/g, "$1 $2");
+  const investe = o.objetivo === "investimento";
+  const naPlanta = entregaFutura(a);
+  const ondeTxt = a.bairro ? ` ${noLugar(a.bairro)}` : "";
   const linhas: string[] = [];
-  linhas.push(`${nome ? `${nome}, separei` : "Separei"} esta opção pra você 👇`);
+  // 1) gancho
+  linhas.push(
+    investe
+      ? `${nome ? `${nome}, achei` : "Achei"} uma oportunidade${naPlanta ? " na planta" : ""}${ondeTxt} que encaixa no que você procura 👇`
+      : `${nome ? `${nome}, achei` : "Achei"} um${/^(casa|cobertura)/i.test(tipo) ? "a" : ""} ${tipo.toLowerCase()}${ondeTxt} com a sua cara 👇`,
+  );
   linhas.push("");
-  linhas.push(`🏢 *${tipo}${a.bairro ? ` · ${a.bairro}` : ""}*`);
-  const tam: string[] = [];
-  if (a.area) tam.push(`${a.area} m²`);
-  if (a.quartos) tam.push(plural(a.quartos, "dormitório", "dormitórios"));
-  if (a.suites) tam.push(plural(a.suites, "suíte", "suítes"));
-  if (a.banheiros) tam.push(plural(a.banheiros, "banheiro", "banheiros"));
-  if (tam.length) linhas.push(`📐 ${tam.join(" · ")}`);
-  const extra: string[] = [];
-  extra.push(a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga");
-  if (a.andar) extra.push(/andar/i.test(a.andar) ? a.andar : `${a.andar}º andar`);
-  if (a.mobiliado === true) extra.push(/^(casa|cobertura|kitnet|sala|loja)/i.test(a.tipo || "") ? "mobiliada" : "mobiliado");
-  if (a.pertoMetro) extra.push("perto do metrô");
-  linhas.push(`🚗 ${extra.join(" · ")}`);
-  if (a.preco) linhas.push(`💰 Valor: ${/órulo/i.test(a.fonte || "") ? "a partir de " : ""}*${brl0(a.preco)}*`);
-  if (entregaFutura(a)) linhas.push(`🗓️ Entrega prevista: *${a.entrega}*`);
-  const custos: string[] = [];
-  if (a.condominio) custos.push(`condomínio ${brl0(a.condominio)}`);
-  if (a.iptu) custos.push(`IPTU ${brl0(a.iptu)}`);
-  if (custos.length) linhas.push(`🧾 ${custos.join(" · ")}${custos.length > 1 ? ` (≈ ${brl0(c.custoMes)}/mês)` : ""}`);
-  // rentabilidade nas mensagens: sempre pela referência de 1% ao mês sobre o valor
-  if (a.preco) linhas.push(`📈 Referência de rentabilidade: *1% ao mês* ≈ ${brl0(a.preco * 0.01)}/mês de aluguel`);
-  if (a.preco && o.entradaPct) linhas.push(`🏦 Financiado: entrada de ${brl0(c.financiamento.entrada)} (${o.entradaPct}%) e parcela a partir de ${brl0(c.financiamento.price)}`);
-  const com = [...(a.comodidades || [])].slice(0, 6);
-  if (com.length) linhas.push(`✨ ${com.join(", ")}`);
-  const laz = [...(a.lazer || [])].slice(0, 6);
-  if (laz.length) linhas.push(`🏊 Lazer: ${laz.join(", ")}`);
-  const perto = (a.perto || []).slice(0, 3).map((p) => p.nome).filter(Boolean);
-  if (perto.length) linhas.push(`📍 Perto de: ${perto.join(", ")}`);
+  // 2) o essencial
+  const ficha = [studio ? "Studio" : a.quartos ? plural(a.quartos, "dorm.", "dorms.") : tipo, a.area ? `${a.area} m²` : "", a.vagas ? plural(a.vagas, "vaga", "vagas") : "sem vaga"].filter(Boolean);
+  linhas.push(`🏢 *${ficha.join(" · ")}*${a.pertoMetro ? " · perto do metrô" : ""}`);
+  if (a.preco) linhas.push(`💰 ${/órulo/i.test(a.fonte || "") ? "A partir de " : ""}*${brl0(a.preco)}*`);
+  if (naPlanta) linhas.push(`🗓️ Entrega: *${a.entrega}*`);
+  if (investe && a.preco) linhas.push(`📈 Aluguel de referência: *≈ ${brl0(a.preco * 0.01)}/mês* (1% ao mês)`);
+  else if (!investe && (a.condominio || a.iptu)) linhas.push(`🧾 Custo fixo ≈ ${brl0(c.custoMes)}/mês (condomínio + IPTU)`);
+  // um destaque só (o melhor que tiver)
+  const destaque = (a.perto || []).map((p) => p.nome).filter(Boolean).slice(0, 2).join(" e ");
+  const lazer = (a.lazer || []).slice(0, 3).join(", ");
+  if (destaque) linhas.push(`📍 Perto de ${destaque}`);
+  else if (lazer) linhas.push(`🏊 ${lazer}`);
   linhas.push("");
-  linhas.push("No PDF estão as fotos, os custos e as contas completas.");
-  linhas.push(o.objetivo === "investimento" ? "Faz sentido pra você eu já levantar a disponibilidade e marcar uma visita essa semana?" : "Quer que eu veja um horário pra você conhecer pessoalmente essa semana?");
-  let t = linhas.join("\n");
-  // garante o limite da legenda do WhatsApp
-  while (t.length > 1000 && linhas.some((l) => /^(✨|🏊|📍)/.test(l))) {
-    const i = linhas.findIndex((l) => /^(📍|🏊|✨)/.test(l));
-    linhas.splice(i, 1);
-    t = linhas.join("\n");
-  }
-  return t.slice(0, 1024);
+  linhas.push("📎 Na apresentação estão as fotos, as plantas e as contas completas.");
+  linhas.push("");
+  // 3) chamada para ação: uma pergunta, resposta fácil
+  linhas.push(
+    investe
+      ? naPlanta
+        ? "👉 Quer que eu separe a melhor unidade disponível e te mande a simulação de pagamento? Me responde *SIM*."
+        : "👉 Quer que eu confirme a disponibilidade e te mostre os números de perto? Me responde *SIM* que eu agendo."
+      : "👉 Quer conhecer pessoalmente? Me diz o melhor dia que eu agendo a visita.",
+  );
+  return linhas.join("\n").slice(0, 1024);
 }
 
 /** Monta o PDF (uma página A4 por seção) a partir da mesma apresentação da tela. */
