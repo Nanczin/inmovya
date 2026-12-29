@@ -407,17 +407,32 @@ async function centroDoBairro(bairro: string, cidade: string, uf: string) {
   } catch { /* sem centro */ }
   return null;
 }
+/** O primeiro pedido que der certo (os outros que falharem não importam). */
+function primeiroQueResponde<T>(lista: Promise<T>[]): Promise<T> {
+  return new Promise((ok, falha) => {
+    let falhas = 0;
+    lista.forEach((p) => p.then(ok, () => { if (++falhas === lista.length) falha(new Error("nenhum respondeu")); }));
+  });
+}
 async function lugaresPerto(c: { lat: number; lon: number }) {
   const R = 1500, at = `(around:${R},${c.lat},${c.lon})`;
   const q = `[out:json][timeout:20];(node${at}["railway"="station"];node${at}["public_transport"="station"]["subway"="yes"];nwr${at}["shop"="mall"]["name"];nwr${at}["shop"="supermarket"]["name"];nwr${at}["leisure"="park"]["name"];nwr${at}["amenity"="hospital"]["name"];nwr${at}["amenity"="university"]["name"];nwr${at}["amenity"="college"]["name"];);out center tags 300;`;
-  // vários servidores do OpenStreetMap: se um estiver fora do ar (ou lento), tenta o próximo
-  for (const host of ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"]) {
-    try {
-      const ctl = new AbortController();
-      const relogio = setTimeout(() => ctl.abort(), 12000);
-      const r = await fetch(host, { method: "POST", body: `data=${encodeURIComponent(q)}`, headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal }).finally(() => clearTimeout(relogio));
-      if (!r.ok) continue;
-      const els: any[] = (await r.json())?.elements || [];
+  // vários servidores do OpenStreetMap ao mesmo tempo: fica com o primeiro que responder (um costuma estar fora ou lento)
+  const HOSTS = ["https://overpass-api.de/api/interpreter", "https://overpass.private.coffee/api/interpreter", "https://overpass.kumi.systems/api/interpreter", "https://maps.mail.ru/osm/tools/overpass/api/interpreter"];
+  const ctl = new AbortController();
+  const relogio = setTimeout(() => ctl.abort(), 25000);
+  let els: any[] | null = null;
+  try {
+    els = await primeiroQueResponde(HOSTS.map(async (host) => {
+      const r = await fetch(host, { method: "POST", body: `data=${encodeURIComponent(q)}`, headers: { "Content-Type": "application/x-www-form-urlencoded" }, signal: ctl.signal });
+      if (!r.ok) throw new Error(String(r.status));
+      const j = await r.json();
+      if (!Array.isArray(j?.elements)) throw new Error("sem dados");
+      return j.elements as any[];
+    }));
+  } catch { els = null; } finally { clearTimeout(relogio); ctl.abort(); }
+  if (els) {
+    {
       const tipo = (t: any) => (t.railway === "station" || t.subway === "yes" ? "Metrô/trem" : t.shop === "mall" ? "Shopping" : t.shop === "supermarket" ? "Mercado" : t.leisure === "park" ? "Parque" : t.amenity === "hospital" ? "Hospital" : t.amenity === "university" || t.amenity === "college" ? "Faculdade" : "");
       const dist = (la: number, lo: number) => Math.hypot((la - c.lat) * 111000, (lo - c.lon) * 111000 * Math.cos((c.lat * Math.PI) / 180));
       const vistos = new Set<string>(), conta: Record<string, number> = {};
@@ -431,7 +446,7 @@ async function lugaresPerto(c: { lat: number; lon: number }) {
         .map((x) => ({ nome: x.tipo === "Metrô/trem" && !/^(esta[çc][ãa]o|metr[ôo])/i.test(x.nome) ? `Estação ${x.nome}` : x.nome, tipo: x.tipo }));
       const metro = todos.find((x) => x.tipo === "Metrô/trem");
       return { perto, pertoMetro: !!metro && metro.m <= 1200 };
-    } catch { /* tenta o outro */ }
+    }
   }
   return { perto: [], pertoMetro: false };
 }
