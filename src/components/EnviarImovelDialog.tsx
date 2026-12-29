@@ -9,11 +9,11 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
-import { CalendarClock, Check, Download, ExternalLink, Eye, Loader2, Maximize2, SendHorizonal, Star } from "lucide-react";
+import { CalendarClock, Check, Download, ExternalLink, Eye, Loader2, Maximize2, RefreshCw, SendHorizonal, Star } from "lucide-react";
 import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
 import { FotoLead } from "@/components/FotoLead";
 import { brl0 } from "@/lib/fluxoObra";
-import { abrirPdf, lerAnuncio, opcoesPadrao, textoAbertura, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { abrirPdf, juntarComparaveis, lerAnuncio, opcoesPadrao, pesquisarRegiao, textoAbertura, tituloLimpo, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 import { baixarBlob, fichaDoImovel, gerarPdfApresentacao, guardarPdf, nomeArquivo } from "@/lib/enviarApresentacao";
 import { confirmar } from "@/lib/confirmar";
 
@@ -67,6 +67,27 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
   }, [leads, busca]);
 
   const mudarA = (p: Partial<Anuncio>) => { setA((x) => (x ? { ...x, ...p } : x)); setPdf(null); };
+  // o anúncio pode marcar o bairro errado (ex.: diz Itaim Bibi e é Brooklin): corrige e refaz título, abertura, região e comparativo
+  const [refazendo, setRefazendo] = useState(false);
+  const refazerBuscas = async (base: Anuncio) => {
+    setRefazendo(true);
+    try {
+      const d: Anuncio = { ...base, centro: null, perto: [], pertoMetro: false, comparaveis: [], alugueis: [], mercado: null } as any;
+      await Promise.all([juntarComparaveis(d), pesquisarRegiao(d)]);
+      setA((x) => (x ? { ...x, centro: d.centro || null, perto: d.perto || [], pertoMetro: !!d.pertoMetro, comparaveis: d.comparaveis || [], alugueis: d.alugueis || [], mercado: d.mercado || null } : x));
+      setPdf(null);
+    } finally { setRefazendo(false); }
+  };
+  const trocarBairro = async (novo: string) => {
+    const b = novo.trim();
+    if (!a || !o || !b || b === a.bairro) return;
+    const antes = a.bairro;
+    const titulo = antes && a.titulo?.includes(antes) ? tituloLimpo(a.titulo.split(antes).join(b)) : a.titulo;
+    const nova: Anuncio = { ...a, bairro: b, titulo };
+    setA(nova);
+    if (o.abertura === textoAbertura(a, o.cliente, o.objetivo)) mudarO({ abertura: textoAbertura(nova, o.cliente, o.objetivo) });
+    await refazerBuscas(nova);
+  };
   const mudarO = (p: Partial<Opcoes>) => { setO((x) => (x ? { ...x, ...p } : x)); setPdf(null); };
   const escolherLead = (l: LeadMin) => {
     setLead(l); setBusca(""); setPdf(null);
@@ -200,6 +221,7 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
               <div className="flex items-center gap-2"><p className="text-xs font-semibold">Especificações do imóvel {a.bairro ? `· ${a.bairro}` : ""}</p>
                 <a href={link} target="_blank" rel="noreferrer" title="Só para você (não mande ao cliente)" className="ml-auto inline-flex items-center gap-1 text-[11px] underline text-muted-foreground"><ExternalLink className="w-3 h-3" /> Ver no {a.fonte || "anúncio"}</a></div>
               <div className="grid grid-cols-3 sm:grid-cols-4 gap-2" key={`${a.titulo}-${a.preco}`}>
+                <label className="block text-[11px] col-span-2"><span className="text-muted-foreground">Bairro (região)</span><Input defaultValue={a.bairro} key={`b-${a.bairro}`} onBlur={(e) => trocarBairro(e.target.value)} onKeyDown={(e) => e.key === "Enter" && (e.target as HTMLInputElement).blur()} className="h-8 text-xs" /></label>
                 <Campo r="Valor" v={a.preco} on={(n) => mudarA({ preco: n })} suf="R$" />
                 <Campo r="Área" v={a.area} on={(n) => mudarA({ area: n })} suf="m²" />
                 <Campo r="Dormitórios" v={a.quartos} on={(n) => mudarA({ quartos: n })} />
@@ -215,17 +237,42 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
               {(!!a.comodidades?.length || !!a.lazer?.length) && <p className="text-[11px] text-muted-foreground">✨ {[...(a.comodidades || []), ...(a.lazer || [])].slice(0, 12).join(" · ")}</p>}
             </div>
 
-            {/* páginas do comparativo de mercado no material (liga/desliga sem abrir o editor completo) */}
+            {/* comparativo de mercado: resultado, liga/desliga e tirar imóvel, sem abrir o editor completo */}
             <div className="rounded-xl border p-3 space-y-2">
-              <p className="text-xs font-semibold">Comparativo de mercado no material</p>
-              <label className="flex items-center justify-between gap-2 text-xs">
-                <span>Compra <span className="text-muted-foreground">· {(a.comparaveis || []).length ? `${(a.comparaveis || []).length} ${(a.comparaveis || []).length === 1 ? "imóvel" : "imóveis"} à venda` : "nenhum parecido à venda"}</span></span>
-                <Switch checked={o.mostrarComparaveis !== false && !!(a.comparaveis || []).length} disabled={!(a.comparaveis || []).length} onCheckedChange={(v) => mudarO({ mostrarComparaveis: v })} />
-              </label>
-              <label className="flex items-center justify-between gap-2 text-xs">
-                <span>Aluguel <span className="text-muted-foreground">· {(a.alugueis || []).length ? `${(a.alugueis || []).length} ${(a.alugueis || []).length === 1 ? "imóvel" : "imóveis"} para alugar` : "nenhum parecido para alugar"}</span></span>
-                <Switch checked={o.mostrarAlugueis !== false && !!(a.alugueis || []).length} disabled={!(a.alugueis || []).length} onCheckedChange={(v) => mudarO({ mostrarAlugueis: v })} />
-              </label>
+              <div className="flex items-center gap-2">
+                <p className="text-xs font-semibold flex-1">Comparativo de mercado no material</p>
+                <button type="button" disabled={refazendo} onClick={() => refazerBuscas(a)} className="inline-flex items-center gap-1 text-[11px] underline text-muted-foreground disabled:opacity-50">
+                  {refazendo ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />} buscar de novo
+                </button>
+              </div>
+              {a.mercado?.rendaP50 ? <p className="text-[11px] text-muted-foreground">Aluguel na região: {(a.mercado.rendaP25! * 100).toFixed(2).replace(".", ",")}% a {(a.mercado.rendaP75! * 100).toFixed(2).replace(".", ",")}% ao mês{a.mercado.aluguelP50 ? ` · aluguel típico ${brl0(a.mercado.aluguelP50)}` : ""}</p> : null}
+              {([["comparaveis", "Compra", "mostrarComparaveis", "à venda"], ["alugueis", "Aluguel", "mostrarAlugueis", "para alugar"]] as const).map(([campo, rotulo, chave, onde]) => {
+                const lista = (a[campo] || []) as any[];
+                const ligado = (o as any)[chave] !== false && !!lista.length;
+                return (
+                  <div key={campo} className="space-y-1.5">
+                    <label className="flex items-center justify-between gap-2 text-xs">
+                      <span><b>{rotulo}</b> <span className="text-muted-foreground">· {lista.length ? `${lista.length} ${lista.length === 1 ? "imóvel" : "imóveis"} ${onde}` : `nenhum parecido ${onde}`}</span></span>
+                      <Switch checked={ligado} disabled={!lista.length} onCheckedChange={(v) => mudarO({ [chave]: v } as any)} />
+                    </label>
+                    {ligado && (
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
+                        {lista.map((x, k) => (
+                          <div key={k} className="relative rounded-lg border overflow-hidden text-[11px]">
+                            {x.foto && <img src={x.foto} alt="" loading="lazy" className="w-full h-14 object-cover" />}
+                            <button type="button" title="Tirar do material" onClick={() => mudarA({ [campo]: lista.filter((_, n) => n !== k) } as any)} className="absolute top-1 right-1 rounded-full bg-black/60 text-white w-5 h-5 text-xs leading-none">×</button>
+                            <div className="p-1.5">
+                              <b className="block truncate">{x.titulo}</b>
+                              <span className="block">{campo === "alugueis" ? `${brl0(x.aluguel || 0)}/mês` : brl0(x.preco)}{x.area ? ` · ${Math.round(x.area)} m²` : ""}</span>
+                              <span className="block text-muted-foreground truncate">{x.situacao || ""}{x.mobiliado === true ? " · mobiliado" : ""}</span>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
             </div>
 
             {/* fotos */}
