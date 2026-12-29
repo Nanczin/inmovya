@@ -329,7 +329,7 @@ function passa(h: any, f: Filtros) {
   return true;
 }
 
-function pontuar(h: any, f: Filtros, pedidos: string[]) {
+function pontuar(h: any, f: Filtros, pedidos: string[], medM2 = 0) {
   let s = 0;
   const motivos: string[] = [];
   const bairro = norm(h.neighbourhood || h.regionName || "");
@@ -349,6 +349,12 @@ function pontuar(h: any, f: Filtros, pedidos: string[]) {
   if (h.area && h.salePrice) {
     const m2 = h.salePrice / h.area;
     motivos.push(`${brl(m2)}/m²`);
+    // custo-benefício: R$/m² abaixo da média das opções do bairro sobe, acima desce
+    if (medM2) {
+      const dif = (medM2 - m2) / medM2;
+      s += Math.max(-20, Math.min(20, dif * 60));
+      if (dif > 0.12) motivos.push(`${Math.round(dif * 100)}% abaixo do m² médio`);
+    }
   }
   if (!invest && h.area) s += Math.min(8, h.area / 15);
   const cond = Number(h.condoIptu || 0);
@@ -390,8 +396,10 @@ async function buscarQuintoAndar(perfil: any, extra: any = {}) {
     vistos.add(k);
     return true;
   });
+  const m2s = unicos.map((h) => Number(h.salePrice) / Number(h.area)).filter((x) => Number.isFinite(x) && x > 1000).sort((a, b) => a - b);
+  const medM2 = m2s.length >= 4 ? m2s[Math.floor(m2s.length / 2)] : 0;
   const ranqueados = unicos
-    .map((h) => ({ h, ...pontuar(h, f, pedidos) }))
+    .map((h) => ({ h, ...pontuar(h, f, pedidos, medM2) }))
     .sort((a, b) => Number(b.naRegiao) - Number(a.naRegiao) || (f.ordenar === "menor_preco" ? a.h.salePrice - b.h.salePrice : f.ordenar === "maior_preco" ? b.h.salePrice - a.h.salePrice : f.ordenar === "maior_area" ? (b.h.area || 0) - (a.h.area || 0) : f.ordenar === "rentabilidade" ? (b.h.yield || 0) - (a.h.yield || 0) : b.s - a.s))
     .slice(0, 40)
     .map(({ h, naRegiao, motivos }) => ({
@@ -629,7 +637,7 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   if (pediuQA && soNovos) avisos.push(`QuintoAndar ficou de fora: ${fx.construtora ? "ele não informa a construtora" : fx.entrega_ate ? "ele não tem data de entrega (só imóveis prontos)" : "ele só tem imóveis prontos"}. ${usaOR ? "Busquei só na Órulo." : "Marque Órulo em \"Buscar em\" para achar esses."}`);
   const lisOr: any[] = (or as any)?.imoveis || [];
   if ((or as any)?.erro) avisos.push(`Órulo: ${(or as any).erro}`);
-  else if (usaOR && !lisOr.length) avisos.push("Na Órulo nada passou nesses filtros. Tente subir o valor máximo, tirar a vaga ou incluir um bairro vizinho.");
+  else if (usaOR && !lisOr.length) avisos.push(`Na Órulo não há lançamento nem obra com unidade nesse perfil${fx.regioes.length ? ` em ${fx.regioes.join(", ")}` : ""}${fx.ticket_max ? ` até ${mil(fx.ticket_max)}` : ""}${fx.vagas ? " com vaga" : ""}. Para achar: suba o valor, tire a vaga ou inclua um bairro vizinho.`);
   if (fx.etapa === "lancamento") lisOr.sort((a, b) => Number(!/lanc/i.test(a.etapa || "")) - Number(!/lanc/i.test(b.etapa || "")));
   const f = base.filtros || {};
   if (f.ordenar === "menor_preco") lisOr.sort((a, b) => a.preco - b.preco);
