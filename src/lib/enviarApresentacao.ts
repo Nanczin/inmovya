@@ -3,7 +3,7 @@
 // Regras do Estevão: sem link do anúncio, sem portal e sem rua; só o preço cheio; termina com pergunta.
 import { supabase } from "@/integrations/supabase/client";
 import { brl0 } from "@/lib/fluxoObra";
-import { calcular, entregaFutura, noLugar, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
+import { calcular, entregaFutura, lugarDeVerdade, noLugar, htmlApresentacao, pedirMinhaFoto, prepararFotos, urlsParaPreparar, fotoManual, ultimaFotoWhatsApp, type Anuncio, type Opcoes } from "@/lib/apresentacaoImovel";
 
 const pn = (n?: string | null) => { const p = String(n || "").trim().split(/\s+/)[0] || ""; return p ? p.charAt(0).toUpperCase() + p.slice(1).toLowerCase() : ""; };
 const plural = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
@@ -35,7 +35,7 @@ export function fichaDoImovel(a: Anuncio, o: Opcoes, cliente = ""): string {
   else if (!investe && (a.condominio || a.iptu)) linhas.push(`🧾 Custo fixo ≈ ${brl0(c.custoMes)}/mês (condomínio + IPTU)`);
   // perto de: só geradores de demanda (metrô/trem, faculdade, hospital, shopping), um de cada tipo, nessa ordem
   const ORDEM_DEMANDA = ["Metrô/trem", "Faculdade", "Hospital", "Shopping"];
-  const demanda = ORDEM_DEMANDA.map((t) => (a.perto || []).find((p) => p.tipo === t && p.nome)).filter(Boolean) as { nome: string; tipo: string }[];
+  const demanda = ORDEM_DEMANDA.map((t) => (a.perto || []).find((p) => p.tipo === t && p.nome && lugarDeVerdade(p))).filter(Boolean) as { nome: string; tipo: string }[];
   const rotulo = (p: { nome: string; tipo: string }) => (p.tipo === "Metrô/trem" ? (/esta[çc][ãa]o|metr[ôo]/i.test(p.nome) ? p.nome : `Estação ${p.nome}`) : p.tipo === "Shopping" && !/shopping/i.test(p.nome) ? `Shopping ${p.nome}` : p.nome);
   const lazer = (a.lazer || []).slice(0, 3).join(", ");
   if (demanda.length) linhas.push(`📍 Perto de: ${demanda.slice(0, 3).map(rotulo).join(" · ")}`);
