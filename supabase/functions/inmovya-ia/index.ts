@@ -366,7 +366,8 @@ function pontuar(h: any, f: Filtros, pedidos: string[], medM2 = 0) {
 const ROTULO_ETAPA: Record<string, string> = { pronto: "pronto", pronto_novo: "pronto novo", usado: "usado", planta: "na planta / em obra", lancamento: "lançamento", em_obra: "em obra" };
 async function buscarQuintoAndar(perfil: any, extra: any = {}) {
   const { f, avisos } = montarFiltros(perfil, extra);
-  const pedidos = f.regioes.map(norm);
+  // "Brooklin" inclui Brooklin Novo/Paulista e Cidade Monções (não são "vizinhos")
+  const pedidos = [...new Set(f.regioes.map(norm).flatMap((r) => [r, ...(NOMES_ORULO[r] || []).map(norm)]))];
   const lugares = f.regioes.length ? f.regioes.map((r) => `${slug(r)}-sao-paulo-sp-brasil`) : ["sao-paulo-sp-brasil"];
   const achados = new Map<string, any>();
   const juntar = (lista: any[]) => lista.forEach((h) => h?.id && !achados.has(String(h.id)) && achados.set(String(h.id), h));
