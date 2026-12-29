@@ -7,6 +7,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { CalendarClock, Check, Download, ExternalLink, Eye, Loader2, Maximize2, SendHorizonal, Star } from "lucide-react";
 import { AgendarEnvioDialog } from "@/components/AgendarEnvio";
@@ -212,6 +213,19 @@ export function EnviarImovelDialog({ aberto, onFechar, link, lead: leadInicial, 
                 <label className="block text-[11px] col-span-2"><span className="text-muted-foreground">Andar</span><Input defaultValue={a.andar} onBlur={(e) => mudarA({ andar: e.target.value })} className="h-8 text-xs" /></label>
               </div>
               {(!!a.comodidades?.length || !!a.lazer?.length) && <p className="text-[11px] text-muted-foreground">✨ {[...(a.comodidades || []), ...(a.lazer || [])].slice(0, 12).join(" · ")}</p>}
+            </div>
+
+            {/* páginas do comparativo de mercado no material (liga/desliga sem abrir o editor completo) */}
+            <div className="rounded-xl border p-3 space-y-2">
+              <p className="text-xs font-semibold">Comparativo de mercado no material</p>
+              <label className="flex items-center justify-between gap-2 text-xs">
+                <span>Compra <span className="text-muted-foreground">· {(a.comparaveis || []).length ? `${(a.comparaveis || []).length} ${(a.comparaveis || []).length === 1 ? "imóvel" : "imóveis"} à venda` : "nenhum parecido à venda"}</span></span>
+                <Switch checked={o.mostrarComparaveis !== false && !!(a.comparaveis || []).length} disabled={!(a.comparaveis || []).length} onCheckedChange={(v) => mudarO({ mostrarComparaveis: v })} />
+              </label>
+              <label className="flex items-center justify-between gap-2 text-xs">
+                <span>Aluguel <span className="text-muted-foreground">· {(a.alugueis || []).length ? `${(a.alugueis || []).length} ${(a.alugueis || []).length === 1 ? "imóvel" : "imóveis"} para alugar` : "nenhum parecido para alugar"}</span></span>
+                <Switch checked={o.mostrarAlugueis !== false && !!(a.alugueis || []).length} disabled={!(a.alugueis || []).length} onCheckedChange={(v) => mudarO({ mostrarAlugueis: v })} />
+              </label>
             </div>
 
             {/* fotos */}
