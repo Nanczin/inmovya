@@ -281,9 +281,10 @@ function montarFiltros(perfil: any, extra: any = {}): { f: Filtros; avisos: stri
   // situação do imóvel: pronto (novo ou usado), pronto_novo, usado, planta (lançamento ou em obra), lancamento, em_obra
   const et = normal(String(extra.etapa || "")).replace(/[^a-z_ ]/g, "");
   f.etapa = /lanc/.test(et) ? "lancamento" : /obra|constru/.test(et) ? "em_obra" : /planta/.test(et) ? "planta" : /usad/.test(et) ? "usado" : /novo/.test(et) ? "pronto_novo" : /pront/.test(et) ? "pronto" : "";
-  if (!f.etapa && f.planta_ou_pronto === "planta") f.etapa = "planta";
-  if (!f.etapa && f.planta_ou_pronto === "pronto") f.etapa = "pronto";
-  if (f.planta_ou_pronto === "planta" && !extra.etapa) avisos.push("O lead prefere na planta: o QuintoAndar só tem imóveis prontos (usados ou novos). Use como comparação de preço do bairro.");
+  // com um pedido escrito, a situação (planta/pronto) vem só do pedido: o perfil antigo não manda
+  if (!f.etapa && !doPedido && f.planta_ou_pronto === "planta") f.etapa = "planta";
+  if (!f.etapa && !doPedido && f.planta_ou_pronto === "pronto") f.etapa = "pronto";
+  if (f.planta_ou_pronto === "planta" && !extra.etapa && !doPedido) avisos.push("O lead prefere na planta: o QuintoAndar só tem imóveis prontos (usados ou novos). Use como comparação de preço do bairro.");
   if (!f.ticket_max && !f.ordenar) avisos.push("Sem valor máximo nem entrada: a busca ficou ampla. Pergunte o ticket ao lead para acertar.");
   return { f, avisos };
 }
@@ -625,8 +626,11 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   const fx = montarFiltros(perfil, extra).f;
   const soNovos = ["planta", "lancamento", "em_obra", "pronto_novo"].includes(fx.etapa) || !!fx.construtora || !!fx.entrega_ate;
   const pediuQA = quer.some((x) => /quinto/.test(x));
-  const usaQA = pediuQA && !soNovos;
   const usaOR = quer.some((x) => /orulo/.test(x));
+  // marcou só o QuintoAndar: busca nele mesmo assim (prontos), em vez de devolver nada
+  const soQA = pediuQA && !usaOR;
+  const usaQA = pediuQA && (!soNovos || soQA);
+  if (soQA && soNovos) extra = { ...extra, etapa: "", entrega_ate: "", construtora: "" };
   const [qa, or] = await Promise.all([
     usaQA ? buscarQuintoAndar(perfil, extra) : Promise.resolve(null),
     usaOR && temOrulo ? buscarOrulo(perfil, extra).catch((e) => ({ erro: (e as Error).message })) : Promise.resolve(null),
@@ -634,7 +638,8 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   const base: any = qa || { imoveis: [], avisos: [], filtros: { ...montarFiltros(perfil, extra).f, resumo: "" }, analisados: 0 };
   if (!qa) base.filtros = { ...fx, resumo: [fx.regioes.join(", ") || "São Paulo", fx.dorms ? `${fx.dorms} dorm.` : "", fx.vagas ? `${fx.vagas}+ vaga` : "", fx.ticket_max ? `até ${mil(fx.ticket_max)}` : "", ROTULO_ETAPA[fx.etapa] || "", fx.entrega_ate ? `entrega até ${fx.entrega_ate.slice(5)}/${fx.entrega_ate.slice(0, 4)}` : "", fx.construtora ? `construtora ${fx.construtora}` : ""].filter(Boolean).join(" · ") };
   const avisos = [...(base.avisos || [])];
-  if (pediuQA && soNovos) avisos.push(`QuintoAndar ficou de fora: ${fx.construtora ? "ele não informa a construtora" : fx.entrega_ate ? "ele não tem data de entrega (só imóveis prontos)" : "ele só tem imóveis prontos"}. ${usaOR ? "Busquei só na Órulo." : "Marque Órulo em \"Buscar em\" para achar esses."}`);
+  if (soQA && soNovos) avisos.push("O QuintoAndar só tem imóveis prontos: mostrei os prontos. Para lançamentos e obras, marque Órulo em \"Buscar em\".");
+  else if (pediuQA && soNovos) avisos.push(`QuintoAndar ficou de fora: ${fx.construtora ? "ele não informa a construtora" : fx.entrega_ate ? "ele não tem data de entrega (só imóveis prontos)" : "ele só tem imóveis prontos"}. ${usaOR ? "Busquei só na Órulo." : "Marque Órulo em \"Buscar em\" para achar esses."}`);
   const lisOr: any[] = (or as any)?.imoveis || [];
   if ((or as any)?.erro) avisos.push(`Órulo: ${(or as any).erro}`);
   else if (usaOR && !lisOr.length) avisos.push(`Na Órulo não há lançamento nem obra com unidade nesse perfil${fx.regioes.length ? ` em ${fx.regioes.join(", ")}` : ""}${fx.ticket_max ? ` até ${mil(fx.ticket_max)}` : ""}${fx.vagas ? " com vaga" : ""}. Para achar: suba o valor, tire a vaga ou inclua um bairro vizinho.`);
@@ -651,6 +656,27 @@ async function buscarImoveisFontes(sb: any, cfg: any, uid: string, perfil: any, 
   for (let i = 0; i < Math.max(lqa.length, lisOr.length) && juntos.length < 60; i++) { if (lqa[i]) juntos.push(lqa[i]); if (lisOr[i]) juntos.push(lisOr[i]); }
   const nomes = [usaQA ? "QuintoAndar" : "", usaOR && temOrulo ? "Órulo" : ""].filter(Boolean).join(" + ");
   return { ...base, imoveis: juntos, avisos, filtros: { ...f, resumo: `${f.resumo || ""}${nomes ? ` · ${nomes}` : ""}`.replace(/^ · /, "") }, analisados: (base.analisados || 0) + lisOr.length };
+}
+
+// leitura simples do pedido, sem IA: "2 dorms com vaga até 600 mil em Pinheiros, pronto"
+function pedidoSimples(t: string) {
+  const x = normal(t);
+  const valor = (m: RegExpMatchArray | null) => (m ? Math.round(Number(m[1].replace(",", ".")) * (/^(mil|k)$/.test(m[2] || "") ? 1e3 : /^mi/.test(m[2] || "") ? 1e6 : 1)) : null);
+  const ate = valor(x.match(/(?:ate|max(?:imo)?|teto)\s*(?:r\s*)?(\d+(?:[.,]\d+)?)\s*(mil|k|mi|milhao|milhoes)?/));
+  const regioes = [...new Set([...Object.keys(VIZINHOS), ...Object.keys(NOMES_ORULO)].filter((b) => b.length > 3 && new RegExp(`\\b${b}\\b`).test(x)))];
+  const dorms = x.match(/(\d)\s*(?:dorm|quarto|qto)/);
+  const vagas = x.match(/(\d)\s*vaga/) ? Number(x.match(/(\d)\s*vaga/)![1]) : /\bvaga\b|garagem/.test(x) && !/sem vaga/.test(x) ? 1 : null;
+  return {
+    __pedido: true,
+    regioes,
+    ticket_max: ate && ate < 1000 ? ate * 1000 : ate,
+    dorms: dorms ? Number(dorms[1]) : null,
+    vagas,
+    tipo: /studio|kitnet|kitchenette/.test(x) ? "studio" : /\bcasa\b/.test(x) ? "casa" : /apart|apto/.test(x) ? "apartamento" : "",
+    etapa: /lancamento/.test(x) ? "lancamento" : /planta|obra|construcao/.test(x) ? "planta" : /usado/.test(x) ? "usado" : /pronto/.test(x) ? "pronto" : "",
+    ordenar: /barat/.test(x) ? "menor_preco" : /rentab|aluguel/.test(x) ? "rentabilidade" : "",
+    entendi: "",
+  };
 }
 
 // entende um pedido em texto livre ("algo mais barato", "studio até 450 mil com vaga em Pinheiros") e vira filtros
@@ -1108,7 +1134,9 @@ Deno.serve(async (req) => {
         const imoveis = await escolherIdeais(chave, modelo, String(lido?.entendi || ""), r.filtros, r.imoveis).catch(() => r.imoveis);
         return responder({ ok: true, ...r, imoveis, entendi_pedido: doPedido?.entendi || "", entendi: lido?.entendi || "", evidencias: Array.isArray(lido?.evidencias) ? lido.evidencias.slice(0, 4) : [], falta_saber: Array.isArray(lido?.falta_saber) ? lido.falta_saber.slice(0, 4) : [], perfil: perfilNovo });
       }
-      const extra: any = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil, corpo.anteriores).catch(() => ({})) : {};
+      let extra: any = corpo.pedido ? await filtrosDoPedido(chave, modelo, String(corpo.pedido), corpo.perfil, corpo.anteriores).catch(() => ({})) : {};
+      // a IA não respondeu (limite do Groq): lê o pedido do jeito simples, para não cair no perfil antigo
+      if (corpo.pedido && !extra?.__pedido) extra = pedidoSimples(String(corpo.pedido));
       return responder({ ok: true, ...(await buscarImoveisFontes(sb, cfg, u.user.id, corpo.perfil || {}, extra, corpo.fontes)), entendi_pedido: extra?.entendi || "" });
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
