@@ -40,7 +40,7 @@ export type Anuncio = {
   alugueis?: Comparavel[]; // imóveis parecidos PARA ALUGAR (quanto se cobra de aluguel por perto)
   mercado?: Mercado | null;
 };
-export type Comparavel = { fonte: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; m2: number | null; renda: number | null; foto: string | null; situacao: string; aluguel?: number | null; condominio?: number | null };
+export type Comparavel = { fonte: string; titulo: string; bairro: string; preco: number; area: number | null; quartos: number | null; vagas: number | null; m2: number | null; renda: number | null; foto: string | null; situacao: string; aluguel?: number | null; condominio?: number | null; mobiliado?: boolean | null };
 export type Mercado = { bairro: string; mes: string; anuncios: number; comRenda: number; rendaP25: number | null; rendaP50: number | null; rendaP75: number | null; m2Medio: number | null; m2P25: number | null; m2P75: number | null; paraAlugar?: number; aluguelP25?: number | null; aluguelP50?: number | null; aluguelP75?: number | null; aluguelMedio?: number | null; aluguelM2?: number | null };
 export type LinhaPlanta = { tipo: string; quartos: number | null; suites: number | null; banheiros: number | null; vagas: number | null; areaMin: number; areaMax: number; precoMin: number; precoMedio: number; precoMax: number; disponiveis: number; total: number | null };
 export type TabelaEmp = { mes: string; disponiveis: number; precoMedio: number; m2Medio: number; precoMin: number; precoMax: number; plantas: LinhaPlanta[] };
@@ -452,7 +452,7 @@ export async function juntarComparaveis(d: Anuncio) {
   if (!d?.bairro || !d.preco) return d;
   try {
     const r: any = await Promise.race([
-      supabase.functions.invoke("ler-anuncio", { body: { comparaveis: { bairro: d.bairro, preco: d.preco, area: d.area, quartos: d.quartos, tipo: d.tipo, titulo: d.titulo, empreendimento: d.fonte === "Órulo" } } }),
+      supabase.functions.invoke("ler-anuncio", { body: { comparaveis: { bairro: d.bairro, preco: d.preco, area: d.area, quartos: d.quartos, tipo: d.tipo, titulo: d.titulo, empreendimento: d.fonte === "Órulo", mobiliado: d.mobiliado } } }),
       new Promise((ok) => setTimeout(() => ok(null), 25000)),
     ]);
     if (r?.data?.ok) {
@@ -1168,7 +1168,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
       <div class="cmp-txt">
         <b>${esc(x.titulo)}</b>
         <div class="cmp-l"><em>Valor</em><strong>${brl0(x.preco)}</strong></div>
-        <div class="cmp-l"><em>Área</em><strong>${x.area ? `${Math.round(x.area)} m²` : "—"}${x.vagas != null ? ` · ${Number(x.vagas) ? plural(Number(x.vagas), "vaga", "vagas") : "sem vaga"}` : ""}</strong></div>
+        <div class="cmp-l"><em>Área</em><strong>${x.area ? `${Math.round(x.area)} m²` : "—"}${x.vagas != null ? ` · ${Number(x.vagas) ? plural(Number(x.vagas), "vaga", "vagas") : "sem vaga"}` : ""}${x.mobiliado === true ? " · mobiliado" : ""}</strong></div>
         <div class="cmp-l"><em>Por m²</em><strong>${x.m2 ? brl0(x.m2) : "—"}</strong></div>
         ${x.renda ? `<div class="cmp-l"><em>Aluguel</em><strong>${p2(x.renda * 100)} a.m.</strong></div>` : ""}
       </div>
@@ -1199,7 +1199,7 @@ function montarHtml(a: Anuncio, o: Opcoes, prontas?: Map<string, FotoPronta>, ex
       <div class="cmp-txt">
         <b>${esc(x.titulo)}</b>
         <div class="cmp-l"><em>Aluguel</em><strong>${brl0(Number(x.aluguel) || 0)}/mês</strong></div>
-        <div class="cmp-l"><em>Área</em><strong>${x.area ? `${Math.round(x.area)} m²` : "—"}${x.vagas != null ? ` · ${Number(x.vagas) ? plural(Number(x.vagas), "vaga", "vagas") : "sem vaga"}` : ""}</strong></div>
+        <div class="cmp-l"><em>Área</em><strong>${x.area ? `${Math.round(x.area)} m²` : "—"}${x.vagas != null ? ` · ${Number(x.vagas) ? plural(Number(x.vagas), "vaga", "vagas") : "sem vaga"}` : ""}${x.mobiliado === true ? " · mobiliado" : ""}</strong></div>
         <div class="cmp-l"><em>Por m²</em><strong>${x.m2 ? `${brl0(x.m2)}/mês` : "—"}</strong></div>
         ${a.preco && x.aluguel ? `<div class="cmp-l"><em>Rende sobre este</em><strong>${p2((Number(x.aluguel) / a.preco) * 100)} a.m.</strong></div>` : ""}
       </div>

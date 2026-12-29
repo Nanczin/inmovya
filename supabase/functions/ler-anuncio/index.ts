@@ -391,16 +391,22 @@ async function comparaveis(c: any) {
   const juntar = (l: any[]) => l.forEach((h) => h?.id && h.forSale && h.salePrice && achados.set(String(h.id), h));
   const ehStudioQA = (h: any) => /studio|kitnet|loft/i.test(String(h.type || "")) || (Number(h.area) < 32 && Number(h.bedrooms ?? 1) <= 1);
   // mesmo perfil de verdade: mesma tipologia (studio com studio, 2 dorms. com 2 dorms.), metragem parecida (±25%) e preço parecido
+  // mobiliado com mobiliado, vazio com vazio (o aluguel e o preço mudam muito); sem informação no anúncio, passa
+  const mobAlvo: boolean | null = typeof c?.mobiliado === "boolean" ? c.mobiliado : null;
+  const mobQA = (h: any): boolean | null => (typeof h.hasFurniture === "boolean" ? h.hasFurniture : typeof h.isFurnished === "boolean" ? h.isFurnished : /semi.?mobiliad/i.test(String(h.title || "")) ? null : /mobiliad/i.test(String(h.title || "")) ? true : null);
+  const mesmoMob = (h: any) => mobAlvo === null || mobQA(h) === null || mobQA(h) === mobAlvo;
+  let folga = 0.2; // metragem: ±20% (sobe para ±30% só se faltar opção)
   const mesmoPerfil = (quartos: number, ehStudio: boolean, ar: number) => {
     if (studio !== ehStudio) return false;
     if (dorms && !studio && quartos !== dorms) return false;
-    if (area && ar && Math.abs(ar - area) / area > 0.25) return false;
+    if (area && ar && Math.abs(ar - area) / area > folga) return false;
     return true;
   };
   const parecido = (h: any) => {
     const ar = Number(h.area || 0), p = Number(h.salePrice || 0);
     if (!ar || !p || p < min || p > max) return false;
     if (!mesmoPerfil(Number(h.bedrooms), ehStudioQA(h), ar)) return false;
+    if (!mesmoMob(h)) return false;
     if (Math.abs(p - preco) < 1000 && Math.abs(ar - area) < 1) return false; // o próprio imóvel
     return true;
   };
@@ -409,6 +415,7 @@ async function comparaveis(c: any) {
   const doBairro = (h: any) => nomes.some((n) => semAcento(h.neighbourhood || h.regionName || "").includes(semAcento(n)) || semAcento(n).includes(semAcento(h.neighbourhood || "zz")));
   (await Promise.all(nomes.flatMap((n) => [`${faixa}${q}`, faixa].map((s) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(n)}-sao-paulo-sp-brasil${s}`))))).forEach(juntar);
   let iguais = [...achados.values()].filter(parecido);
+  if (iguais.length < 3 && area) { folga = 0.3; iguais = [...achados.values()].filter(parecido); folga = 0.2; }
   // bairro vizinho só entra se o próprio bairro não tiver o suficiente
   if (iguais.filter(doBairro).length < 3 && vizinhos.length) {
     (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(`https://www.quintoandar.com.br/comprar/imovel/${slugQA(v)}-sao-paulo-sp-brasil${faixa}${q}`)))).forEach(juntar);
@@ -431,6 +438,7 @@ async function comparaveis(c: any) {
       renda: Number(h.yield) > 0 ? Number(h.yield) : null,
       foto: h.banner ? `https://www.quintoandar.com.br/img/med/${h.banner}` : null,
       situacao: "Pronto",
+      mobiliado: mobQA(h),
     }));
   // lançamentos e obras da Órulo no mesmo perfil (mesmo bairro primeiro)
   let novos: any[] = [];
@@ -478,11 +486,12 @@ async function comparaveis(c: any) {
   const parecidoAluguel = (h: any) => {
     const ar = Number(h.area || 0);
     if (!ar) return false;
-    return mesmoPerfil(Number(h.bedrooms), ehStudioQA(h), ar) || (area > 0 && Math.abs(ar - area) / area <= 0.3 && (studio ? ehStudioQA(h) : !ehStudioQA(h) && Number(h.bedrooms) === dorms));
+    return mesmoPerfil(Number(h.bedrooms), ehStudioQA(h), ar) && mesmoMob(h);
   };
   const urlAluguel = (b: string) => `https://www.quintoandar.com.br/alugar/imovel/${slugQA(b)}-sao-paulo-sp-brasil${q}`;
   (await Promise.all(nomes.map((n) => paginaQA(urlAluguel(n))))).forEach(juntarAluguel);
   let paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
+  if (paraAlugar.length < 3 && area) { folga = 0.3; paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel); folga = 0.2; }
   if (paraAlugar.filter(doBairro).length < 3 && vizinhos.length) {
     (await Promise.all(vizinhos.slice(0, 2).map((v) => paginaQA(urlAluguel(v))))).forEach(juntarAluguel);
     paraAlugar = [...alugueisAchados.values()].filter(parecidoAluguel);
@@ -509,6 +518,7 @@ async function comparaveis(c: any) {
       renda: null,
       foto: h.banner ? `https://www.quintoandar.com.br/img/med/${h.banner}` : null,
       situacao: "Para alugar",
+      mobiliado: mobQA(h),
     }));
   const mes = (() => { const d = new Date(); return `${MESES[d.getMonth()]} de ${d.getFullYear()}`; })();
   const temAluguel = valoresAluguel.length >= 3;
