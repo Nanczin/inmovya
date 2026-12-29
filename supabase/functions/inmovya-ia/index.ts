@@ -509,6 +509,8 @@ async function buscarOrulo(perfil: any, extra: any = {}) {
     if (f.area_min && Number(b.max_area || 0) < f.area_min) return false;
     if (f.area_max && Number(b.min_area || 9999) > f.area_max) return false;
     const st = normal(`${b.status || ""} ${b.stage || ""}`);
+    // usado na Órulo = apartamento de revenda anunciado por imobiliária (código no nome): só entra se pediram usado
+    if (/usado/.test(st) && f.etapa !== "usado" && f.etapa !== "pronto") return false;
     if (f.etapa === "pronto" && !/pronto|usado/.test(st)) return false;
     if (f.etapa === "pronto_novo" && !/pronto novo/.test(st)) return false;
     if (f.etapa === "usado" && !/usado/.test(st)) return false;
