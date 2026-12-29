@@ -49,6 +49,7 @@ export type FluxoEntrada = {
   intermQtd: number; // quantas intermediárias
   intermPeriodo: Periodicidade;
   intermMes: number; // 1-12: mês da 1ª intermediária (ex.: 12 = dezembro)
+  intermPrimeira?: string; // "AAAA-MM": data exata da 1ª intermediária (vence intermMes)
   chavesPct: number; // % pago na entrega das chaves (sem financiar)
   incc: number; // % ao ano estimado de correção durante a obra (0 = sem correção)
   // financiamento do saldo
@@ -228,15 +229,15 @@ export function calcularFluxo(entrada: FluxoEntrada): FluxoResultado {
   const intMeses: string[] = [];
   if (intTotal > 0 && (e.intermQtd || 0) > 0) {
     const [ai] = inicio.split("-").map(Number);
-    let m = `${ai}-${String(Math.min(12, Math.max(1, e.intermMes || 12))).padStart(2, "0")}`;
+    let m = valido(e.intermPrimeira || "") && difMeses(inicio, e.intermPrimeira!) >= 1 ? e.intermPrimeira! : `${ai}-${String(Math.min(12, Math.max(1, e.intermMes || 12))).padStart(2, "0")}`;
     while (difMeses(inicio, m) < 1) m = somarMeses(m, passo);
     for (let i = 0; i < Math.round(e.intermQtd); i++) {
-      if (difMeses(m, ultimoObra) < 0) break;
+      if (difMeses(m, ultimoObra) < 0 && m !== entrega) break; // pode cair junto com as chaves
       intMeses.push(m);
       m = somarMeses(m, passo);
     }
     if (intMeses.length < Math.round(e.intermQtd))
-      avisos.push(`Só cabem ${intMeses.length} intermediária(s) ${e.intermPeriodo === "semestral" ? "semestrais" : "anuais"} até ${mesBonito(ultimoObra)} (pediu ${Math.round(e.intermQtd)}). O valor foi dividido entre as que cabem.`);
+      avisos.push(`Só cabem ${intMeses.length} intermediária(s) ${e.intermPeriodo === "semestral" ? "semestrais" : "anuais"} até ${mesBonito(entrega)} (pediu ${Math.round(e.intermQtd)}). O valor foi dividido entre as que cabem.`);
     if (!intMeses.length) avisos.push("Nenhuma intermediária cabe no período de obra.");
   }
   dividir(intTotal, intMeses.length).forEach((v, i) => brutas.push({ mes: intMeses[i], tipo: "Intermediária", valor: v }));
@@ -443,6 +444,8 @@ export function textoWhatsApp(entrada: FluxoEntrada, r: FluxoResultado, opcoes?:
   L.push(`Financiamento bancário: ${brl(r.financiado)} (${p(r.financiado)})`);
   L.push(`Valor total do imóvel: ${brl(e.valor)} (100%)`);
   L.push(`Entrega: ${mesBonito(e.entrega)}`);
+  // investidor: rentabilidade sempre pela referência de 1% ao mês (ou a que o corretor escolher)
+  if (!(r.his && !r.his.investidor) && e.valor > 0) L.push(`Referência de rentabilidade: ${pct(e.refMensal ?? 1)} ao mês ≈ ${brl0((e.valor * (e.refMensal ?? 1)) / 100)}/mês`);
   if (r.his && !r.his.investidor) {
     L.push("");
     L.push(`_Unidade ${r.his.tipo}: para famílias com renda de até ${brl0(r.his.rendaMax)}/mês (${r.his.sm} salários mínimos). Valor máximo da unidade ${brl(r.his.teto)} (${TETOS_HIS.ano}). Sujeito à comprovação de renda e às regras da Prefeitura de São Paulo._`);
@@ -471,9 +474,25 @@ const lerMesTexto = (t: string) => {
   const n = t.match(/\b(0?[1-9]|1[0-2])\/(\d{4})\b/);
   return n ? `${n[2]}-${n[1].padStart(2, "0")}` : null;
 };
+// valores em reais: "R$ 15.000,00", "15.000", "20 mil", "1,5 mil", "20k" (não pega quantidade "30x", "%" nem datas)
 const lerReais = (t: string) => {
-  const m = t.match(/R\$\s*([\d.]+(?:,\d{1,2})?)/gi) || [];
-  return m.map((x) => Number(x.replace(/R\$\s*/i, "").replace(/\./g, "").replace(",", ".")));
+  const comRS = t.match(/R\$\s*[\d.]+(?:,\d{1,2})?(?:\s*(?:mil\b|k\b))?/gi) || [];
+  const num = (x: string) => {
+    const mil = /mil\b|k\b/i.test(x);
+    const n = Number(x.replace(/R\$\s*/i, "").replace(/\s*(mil|k)\b/i, "").trim().replace(/\./g, "").replace(",", "."));
+    return mil ? n * 1000 : n;
+  };
+  if (comRS.length) return comRS.map(num);
+  const achados: number[] = [];
+  const re = /(\d{1,3}(?:\.\d{3})+(?:,\d{1,2})?|\d+(?:,\d{1,2})?)(\s*(?:mil\b|k\b))?/gi;
+  let m: RegExpExecArray | null;
+  while ((m = re.exec(t))) {
+    const antes = t[m.index - 1] || "", depois = t.slice(m.index + m[0].length).trimStart();
+    if (antes === "/" || /^[\/%x×]|^(meses|parcelas|mensa|anua|sina|semestra|bal[õo]|dorm|vaga|m²|m2)/i.test(depois)) continue;
+    const v = num(m[0]);
+    if (m[2] || /\./.test(m[1]) || v >= 100) achados.push(v);
+  }
+  return achados;
 };
 export type LeituraTexto = { entrada: FluxoEntrada; achou: string[]; naoEntendi: string[]; conferencia: string | null };
 export function lerFluxoTexto(texto: string, base: FluxoEntrada): LeituraTexto {
@@ -490,7 +509,7 @@ export function lerFluxoTexto(texto: string, base: FluxoEntrada): LeituraTexto {
   };
   for (const l of linhas) {
     const low = l.toLowerCase();
-    const datas = [...low.matchAll(/(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:\/|de\s+)?\s*\d{2,4}/g)].map((m) => lerMesTexto(m[0])!).filter(Boolean);
+    const datas = [...low.matchAll(/(jan|fev|mar|abr|mai|jun|jul|ago|set|out|nov|dez)[a-zç]*\.?\s*(?:\/|de\s+)?\s*\d{2,4}|\b(?:\d{1,2}\/)?(?:0?[1-9]|1[0-2])\/\d{4}\b/g)].map((m) => lerMesTexto(m[0].replace(/^\d{1,2}\/(?=\d{1,2}\/\d{4})/, ""))!).filter(Boolean);
     if (/valor\s+(total|do im[óo]vel|de tabela)|^valor\b|pre[çc]o/.test(low)) { valor = lerReais(l)[0] || valor; achou.push("valor do imóvel"); }
     else if (/financ/.test(low)) { fin = lerReais(l)[0] || 0; achou.push("financiamento"); }
     else if (/total\s+(pago\s+)?(na|da|durante a)\s+obra|total obra/.test(low)) { obra = lerReais(l)[0] || 0; }
@@ -500,6 +519,8 @@ export function lerFluxoTexto(texto: string, base: FluxoEntrada): LeituraTexto {
     else if (/anua|semestra|intermedi|bal[õo]|balo/.test(low)) { const s2 = serie(l); int = { ...s2, sem: /semestra/.test(low) }; achou.push(`${int.q} ${int.sem ? "semestrais" : "anuais"}`); if (datas[0]) primeiraInt = datas[0]; }
     else if (/chave/.test(low)) { chaves = lerReais(l)[0] || 0; achou.push("chaves"); if (datas[0]) entrega = datas[0]; }
     else if (/entrega|previs[ãa]o/.test(low) && datas[0]) { entrega = datas[0]; achou.push("entrega"); }
+    // "30x de 1.500" sem dizer o tipo: são as mensais
+    else if (/^\D{0,3}\d{1,3}\s*x\s*(de\s+)?(r\$\s*)?\d/.test(low) && !men.t) { men = serie(l); achou.push(`${men.q} mensais`); if (datas[0]) primeiraMensal = datas[0]; if (datas[1]) ultimaMensal = datas[1]; }
     else if (!/^\*?(fluxo|condi[çc][ãa]o|proposta|simula)/i.test(low)) naoEntendi.push(l);
   }
   const somaObra = ato + sin.t + men.t + int.t + chaves;
@@ -530,7 +551,7 @@ export function lerFluxoTexto(texto: string, base: FluxoEntrada): LeituraTexto {
     e.inicio = somarMeses(primeiraMensal, -offs);
     e.mensaisInicio = 1;
   }
-  if (primeiraInt) e.intermMes = Number(primeiraInt.slice(5));
+  if (primeiraInt) { e.intermMes = Number(primeiraInt.slice(5)); e.intermPrimeira = primeiraInt; }
   if (ultimaMensal && !e.mensaisQtd) e.mensaisAte = ultimaMensal;
   let conferencia: string | null = null;
   if (obra && Math.abs(obra - somaObra) > 1) conferencia = `O texto diz ${brl(obra)} na obra, mas as parcelas somam ${brl(somaObra)}.`;

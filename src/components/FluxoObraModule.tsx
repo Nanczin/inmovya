@@ -70,7 +70,7 @@ const fmtNum = (v: number, casas = 2) => (Number.isFinite(v) ? v : 0).toLocaleSt
 // passo padrão das setinhas: inteiros de 1 em 1, % de 0,5 em 0,5, R$ de 1.000 em 1.000
 const passoPadrao = (sufixo?: string, casas = 2) => (casas === 0 ? 1 : sufixo === "R$" ? 1000 : sufixo?.includes("%") ? 0.5 : 1);
 
-function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, className = "", passo, min = 0, opcional }: { label: string; valor: number; onChange: (v: number) => void; sufixo?: string; dica?: string; casas?: number; className?: string; passo?: number; min?: number; opcional?: boolean }) {
+function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, className = "", passo, min = 0, opcional, compacto }: { label: string; valor: number; onChange: (v: number) => void; sufixo?: string; dica?: string; casas?: number; className?: string; passo?: number; min?: number; opcional?: boolean; compacto?: boolean }) {
   const mostrar = (v: number) => (opcional && !v ? "" : fmtNum(v, casas));
   const [texto, setTexto] = useState(mostrar(valor));
   const [foco, setFoco] = useState(false);
@@ -89,7 +89,7 @@ function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, classNam
   };
   return (
     <label className={`block space-y-1 min-w-0 ${className}`}>
-      <span className="text-xs font-medium text-muted-foreground">{label}</span>
+      {label && <span className="text-xs font-medium text-muted-foreground">{label}</span>}
       <span className="relative block">
         <Input
           inputMode="decimal"
@@ -123,17 +123,21 @@ function CampoNumero({ label, valor, onChange, sufixo, dica, casas = 2, classNam
               mexer(e.key === "ArrowUp" ? 1 : -1, e.shiftKey ? 10 : 1);
             }
           }}
-          className={`h-9 tabular-nums ${sufixo ? "pr-[4.5rem]" : "pr-9"}`}
+          className={compacto
+            ? `h-9 tabular-nums text-right px-2 ${sufixo === "R$" ? "pl-7" : sufixo ? "pr-6" : ""}`
+            : `h-9 tabular-nums ${sufixo ? "pr-[4.5rem]" : "pr-9"}`}
         />
-        {sufixo && <span className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{sufixo}</span>}
-        <span className="absolute right-1 top-1 bottom-1 flex w-6 flex-col overflow-hidden rounded-md border bg-muted/60">
+        {compacto && sufixo === "R$" && <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">R$</span>}
+        {compacto && sufixo && sufixo !== "R$" && <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">{sufixo}</span>}
+        {!compacto && sufixo && <span className="pointer-events-none absolute right-8 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">{sufixo}</span>}
+        {!compacto && <span className="absolute right-1 top-1 bottom-1 flex w-6 flex-col overflow-hidden rounded-md border bg-muted/60">
           <button type="button" tabIndex={-1} aria-label={`Aumentar ${label}`} title={`+${fmtNum(p, 2)} (Shift: +${fmtNum(p * 10, 2)})`} onClick={(e) => { e.preventDefault(); mexer(1, e.shiftKey ? 10 : 1); }} className="flex flex-1 items-center justify-center hover:bg-primary/15 active:bg-primary/25">
             <ChevronUp className="w-3.5 h-3.5" />
           </button>
           <button type="button" tabIndex={-1} aria-label={`Diminuir ${label}`} title={`-${fmtNum(p, 2)} (Shift: -${fmtNum(p * 10, 2)})`} onClick={(e) => { e.preventDefault(); mexer(-1, e.shiftKey ? 10 : 1); }} className="flex flex-1 items-center justify-center border-t hover:bg-primary/15 active:bg-primary/25">
             <ChevronDown className="w-3.5 h-3.5" />
           </button>
-        </span>
+        </span>}
       </span>
       {dica && <span className="block text-[11px] text-muted-foreground leading-snug">{dica}</span>}
     </label>
@@ -162,21 +166,20 @@ function LinhaParcela({ cor, nome, sub, qtd, qtdFixa, qtdReal, auto, onAuto, par
         <div className="min-w-0 flex-1">
           <div className="text-sm font-semibold leading-tight">{nome}</div>
           {sub && <div className="text-[10.5px] text-muted-foreground truncate">{sub}</div>}
-          {total > 0 && <div className="sm:hidden text-[10.5px] font-semibold tabular-nums">total {brl(total)}</div>}
         </div>
         {qtdFixa ? (
           <span className="text-xs text-muted-foreground pr-1">1x</span>
         ) : (
           <div className="flex items-center gap-1.5">
             {onAuto && (auto ? <span className="text-[10px] text-muted-foreground">auto</span> : <button type="button" onClick={onAuto} className="text-[10px] text-primary hover:underline">usar auto</button>)}
-            <CampoNumero label="" valor={qtd} onChange={(v) => onQtd?.(Math.max(0, Math.round(v)))} casas={0} className="w-[5.5rem]" />
+            <CampoNumero label="" valor={qtd} onChange={(v) => onQtd?.(Math.max(0, Math.round(v)))} sufixo="x" casas={0} compacto className="w-16" />
           </div>
         )}
       </div>
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5">
-        <CampoNumero label="" valor={parcela} onChange={(v) => onPct(valor > 0 ? ((v * q) / valor) * 100 : 0)} sufixo="R$" passo={100} />
-        <CampoNumero label="" valor={total} onChange={(v) => onPct(valor > 0 ? (v / valor) * 100 : 0)} sufixo="R$" className="hidden sm:block" />
-        <CampoNumero label="" valor={pctV} onChange={onPct} sufixo="%" casas={4} />
+      <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-1.5">
+        <CampoNumero label="" valor={parcela} onChange={(v) => onPct(valor > 0 ? ((v * q) / valor) * 100 : 0)} sufixo="R$" passo={100} compacto />
+        <CampoNumero label="" valor={total} onChange={(v) => onPct(valor > 0 ? (v / valor) * 100 : 0)} sufixo="R$" compacto />
+        <CampoNumero label="" valor={pctV} onChange={onPct} sufixo="%" casas={2} compacto />
       </div>
     </div>
   );
@@ -668,8 +671,8 @@ export function FluxoObraModule() {
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-1.5 px-2.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted-foreground">
-              <span>Cada parcela</span><span className="hidden sm:block">Total</span><span>% do imóvel</span>
+            <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-1.5 px-2.5 text-[10.5px] font-semibold text-muted-foreground">
+              <span>Cada parcela</span><span>Total</span><span className="text-right">% do valor</span>
             </div>
             <LinhaParcela cor={COR.ato} nome="Ato" sub={mesBonito(e.inicio)} qtd={1} qtdFixa parcela={r.ato.total} total={r.ato.total} pctV={e.atoPct} valor={e.valor} onPct={(v) => set("atoPct", v)} />
             <LinhaParcela cor={COR.sinal} nome="Sinais" sub={r.sinais.qtd ? `${mesBonito(r.sinais.primeira!)} a ${mesBonito(r.sinais.ultima!)}` : "mensais logo após o ato"} qtd={e.sinaisQtd} parcela={r.sinais.parcela} total={r.sinais.total} pctV={e.sinaisPct} valor={e.valor} onQtd={(q) => set("sinaisQtd", q)} onPct={(v) => setE((x) => ({ ...x, sinaisPct: v, sinaisQtd: v > 0 && !x.sinaisQtd ? 1 : x.sinaisQtd }))} />
@@ -697,14 +700,7 @@ export function FluxoObraModule() {
               <div className="grid grid-cols-2 gap-2">
                 <CampoNumero label="1ª mensal após o ato" valor={e.mensaisInicio} onChange={(v) => set("mensaisInicio", Math.max(0, Math.round(v)))} sufixo="mês" casas={0} dica={e.sinaisQtd ? "Nunca antes do último sinal" : undefined} />
                 <CampoMes label="Pagar obra até" valor={e.mensaisAte} onChange={(v) => set("mensaisAte", v)} dica={e.mensaisAte ? "" : "Vazio = até o mês antes das chaves"} />
-                <label className="block space-y-1">
-                  <span className="text-xs font-medium text-muted-foreground">Mês da 1ª {e.intermPeriodo === "semestral" ? "semestral" : "anual"}</span>
-                  <select value={e.intermMes} onChange={(x) => set("intermMes", Number(x.target.value))} className="h-9 w-full rounded-md border bg-background px-2 text-sm">
-                    {["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"].map((m, i) => (
-                      <option key={m} value={i + 1}>{m}</option>
-                    ))}
-                  </select>
-                </label>
+                <CampoMes label={`1ª ${e.intermPeriodo === "semestral" ? "semestral" : "anual"}`} valor={e.intermPrimeira || r.interm.meses[0] || ""} onChange={(v) => setE((x) => ({ ...x, intermPrimeira: v, intermMes: v ? Number(v.slice(5)) : x.intermMes }))} />
                 <div className="space-y-1">
                   <span className="text-xs font-medium text-muted-foreground flex items-center justify-between">INCC na obra <Switch checked={e.incc > 0} onCheckedChange={(v) => set("incc", v ? 6 : 0)} aria-label="Usar correção INCC" /></span>
                   {e.incc > 0 ? <CampoNumero label="" valor={e.incc} onChange={(v) => set("incc", Math.max(0, v))} sufixo="% a.a." /> : <p className="text-[11px] text-muted-foreground pt-1">Desligado: valores de tabela.</p>}
