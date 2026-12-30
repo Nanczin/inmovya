@@ -382,12 +382,16 @@ async function receberEtiquetas(sb: any, uid: string, p: any) {
   if (p.completo === true) {
     const { data: antes } = await sb.from("wa_etiquetas_foto").select("chat_id, telefone, nome, etiquetas").eq("user_id", uid).limit(20000);
     const mapa = new Map<string, any>((antes || []).map((a: any) => [a.chat_id, a]));
+    // etiquetas que o PC não conseguiu listar desta vez: ficam como estavam em cada conversa
+    const falhas = new Set(normEtq(Array.isArray(p.falhas) ? p.falhas : []));
+    const manter = (ant: string[] | undefined) => (ant || []).filter((e) => falhas.has(e));
     const primeiraVez = !(antes || []).length;
     const mudancas: any[] = [];
     const vistos = new Set<string>();
     for (const c of chats) {
       vistos.add(c.chat);
       const a = mapa.get(c.chat);
+      if (falhas.size) c.etiquetas = normEtq([...c.etiquetas, ...manter(a?.etiquetas)]);
       const tel = c.telefone || a?.telefone || "";
       if (primeiraVez || tel.length < 10) continue;
       const ant = normEtq(a?.etiquetas || []);
@@ -396,8 +400,10 @@ async function receberEtiquetas(sb: any, uid: string, p: any) {
     // conversas que perderam todas as etiquetas
     if (!primeiraVez) for (const [chat, a] of mapa) {
       if (vistos.has(chat) || !(a.etiquetas || []).length || String(a.telefone || "").length < 10) continue;
-      mudancas.push({ user_id: uid, telefone: a.telefone, nome: a.nome, etiquetas: [], antes: normEtq(a.etiquetas) });
-      chats.push({ chat, telefone: a.telefone, nome: a.nome, etiquetas: [] });
+      const fica = normEtq(manter(a.etiquetas));
+      if (JSON.stringify(fica) === JSON.stringify(normEtq(a.etiquetas))) continue;
+      mudancas.push({ user_id: uid, telefone: a.telefone, nome: a.nome, etiquetas: fica, antes: normEtq(a.etiquetas) });
+      chats.push({ chat, telefone: a.telefone, nome: a.nome, etiquetas: fica });
     }
     for (let i = 0; i < mudancas.length; i += 500) await sb.from("wa_mudancas").insert(mudancas.slice(i, i + 500));
     const linhas = chats.map((c: any) => ({ user_id: uid, chat_id: c.chat, telefone: c.telefone || null, nome: c.nome || null, etiquetas: c.etiquetas, visto_em: agora }));

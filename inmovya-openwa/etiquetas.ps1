@@ -32,20 +32,28 @@ $feitos = @()
 while ($true) {
   $espera = 120
   try {
+    $passo = 'sessão'
     $sess = @(Invoke-RestMethod "$api/sessions?name=inmovya" -Headers $h -TimeoutSec 10 | ForEach-Object { $_ }) | Where-Object { $_.name -eq 'inmovya' } | Select-Object -First 1
     if ($sess -and (Invoke-RestMethod "$api/sessions/$($sess.id)" -Headers $h -TimeoutSec 10).status -eq 'ready') {
       $id = $sess.id
+      $passo = 'lista de etiquetas'
       $labels = @(Invoke-RestMethod "$api/sessions/$id/labels" -Headers $h -TimeoutSec 30 | ForEach-Object { $_ })
       $porChat = @{}
+      $falhas = @()
       foreach ($l in $labels) {
-        $chats = @(Invoke-RestMethod "$api/sessions/$id/labels/$([uri]::EscapeDataString($l.id))/chats" -Headers $h -TimeoutSec 60 | ForEach-Object { $_ })
+        $passo = "conversas da etiqueta $($l.name)"
+        # o WhatsApp Web às vezes não lista as conversas de uma etiqueta: ela fica como estava (sem inventar "tirou")
+        try { $chats = @(Invoke-RestMethod "$api/sessions/$id/labels/$([uri]::EscapeDataString($l.id))/chats" -Headers $h -TimeoutSec 60 | ForEach-Object { $_ }) }
+        catch { $falhas += [string]$l.name; continue }
         foreach ($c in $chats) {
           if ($c.isGroup) { continue }
           if (-not $porChat.ContainsKey($c.id)) { $porChat[$c.id] = @{ chat = $c.id; telefone = [string]$c.phone; nome = [string]$c.name; etiquetas = @() } }
           $porChat[$c.id].etiquetas += [string]$l.name
         }
       }
-      $r = Enviar @{ event = 'inmovya.etiquetas'; completo = $true; todas = @($labels | ForEach-Object { [string]$_.name }); chats = @($porChat.Values); feitos = $feitos }
+      $passo = 'envio para o Inmovya'
+      if ($falhas.Count) { Anota "não listou as conversas de: $($falhas -join ', ')" }
+      $r = Enviar @{ event = 'inmovya.etiquetas'; completo = ($falhas.Count -lt $labels.Count); todas = @($labels | ForEach-Object { [string]$_.name }); falhas = @($falhas); chats = @($porChat.Values); feitos = $feitos }
       $feitos = @()
       # pedidos feitos no Inmovya (pelo celular): aplica no WhatsApp
       foreach ($pd in @($r.pedidos)) {
@@ -71,6 +79,6 @@ while ($true) {
       }
       if ($feitos.Count) { $espera = 5 } # confirma logo e já lê de novo
     } else { $espera = 60 }
-  } catch { Anota $_.Exception.Message; $espera = 60 }
+  } catch { Anota "$passo -> $($_.Exception.Message)"; $espera = 60 }
   Start-Sleep $espera
 }
