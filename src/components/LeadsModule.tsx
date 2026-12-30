@@ -1642,14 +1642,12 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                       <button type="button" className="flex items-center gap-2.5 flex-1 min-w-0 text-left" onClick={() => handleEditLead(lead)}>
                         <FotoLead leadId={lead.id} nome={lead.nome} tamanho={40} />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5 min-w-0">
-                            <span className="font-semibold text-[15px] text-foreground truncate" title={lead.nome}>{lead.displayNome}</span>
+                          <div className="font-semibold text-[15px] leading-snug text-foreground line-clamp-2 break-words" title={lead.nome}>{lead.displayNome}</div>
+                          <div className="flex items-center gap-1.5 min-w-0 text-xs text-muted-foreground tabular-nums">
                             {lead.status && <Badge className={`${getStatusColor(lead.status)} text-[10px] px-1.5 py-0 shrink-0`}>{lead.status}</Badge>}
-                          </div>
-                          <div className="text-xs text-muted-foreground truncate tabular-nums">
-                            {lead.telefone || "sem telefone"}
+                            <span className="truncate">{lead.telefone || "sem telefone"}
                             {lead.origem ? ` · ${lead.origem}` : ""}
-                            {lead.created_at ? ` · ${new Date(lead.created_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : ""}
+                            {lead.created_at ? ` · ${new Date(lead.created_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : ""}</span>
                           </div>
                           {((lead as any).projeto_origem || interesses.length > 0 || outrasTags.length > 0) && (
                             <div className="flex items-center gap-1 mt-1 min-w-0 overflow-hidden">
@@ -1666,22 +1664,23 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                         </div>
                       </button>
                       {lead.telefone && (
-                        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-primary" onClick={() => setConversaDe(lead)} aria-label={`Ler a conversa com ${lead.nome}`}>
-                          <MessageSquareText className="w-5 h-5" />
-                        </Button>
-                      )}
-                      {lead.telefone && (
-                        <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0 text-emerald-600" onClick={() => handleWhatsApp(lead)} aria-label={`WhatsApp de ${lead.nome}`}>
+                        <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0 text-emerald-600" onClick={() => handleWhatsApp(lead)} aria-label={`WhatsApp de ${lead.nome}`}>
                           <MessageCircle className="w-5 h-5" />
                         </Button>
                       )}
                       <DropdownMenu>
                         <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="icon" className="h-9 w-9 shrink-0" aria-label="Mais ações">
+                          <Button variant="ghost" size="icon" className="h-10 w-10 shrink-0" aria-label="Mais ações">
                             <MoreHorizontal className="w-4 h-4" />
                           </Button>
                         </DropdownMenuTrigger>
                         <DropdownMenuContent align="end" className="z-50">
+                          {lead.telefone && (
+                            <DropdownMenuItem onClick={() => setConversaDe(lead)}>
+                              <MessageSquareText className="w-4 h-4 mr-2" />
+                              Ler a conversa
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem onClick={() => handleViewTimeline(lead)}>
                             <Clock className="w-4 h-4 mr-2" />
                             Histórico

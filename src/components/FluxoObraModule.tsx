@@ -176,7 +176,7 @@ function LinhaParcela({ cor, nome, sub, qtd, qtdFixa, qtdReal, auto, onAuto, par
           </div>
         )}
       </div>
-      <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-1.5">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.25rem] gap-1.5">
         <CampoNumero label="" valor={parcela} onChange={(v) => onPct(valor > 0 ? ((v * q) / valor) * 100 : 0)} sufixo="R$" passo={100} compacto />
         <CampoNumero label="" valor={total} onChange={(v) => onPct(valor > 0 ? (v / valor) * 100 : 0)} sufixo="R$" compacto />
         <CampoNumero label="" valor={pctV} onChange={onPct} sufixo="%" casas={2} compacto />
@@ -671,7 +671,7 @@ export function FluxoObraModule() {
                 ))}
               </div>
             </div>
-            <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-1.5 px-2.5 text-[10.5px] font-semibold text-muted-foreground">
+            <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_5.25rem] gap-1.5 px-2.5 text-[10.5px] font-semibold text-muted-foreground">
               <span>Cada parcela</span><span>Total</span><span className="text-right">% do valor</span>
             </div>
             <LinhaParcela cor={COR.ato} nome="Ato" sub={mesBonito(e.inicio)} qtd={1} qtdFixa parcela={r.ato.total} total={r.ato.total} pctV={e.atoPct} valor={e.valor} onPct={(v) => set("atoPct", v)} />
