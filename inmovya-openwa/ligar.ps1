@@ -34,6 +34,10 @@ if (-not ($whs | Where-Object { $_.url -eq $cfg.webhookUrl })) {
   Diz 'Ponte com o Inmovya criada.'
 }
 
+# etiquetas do WhatsApp <-> Inmovya (inclusive o que você muda pelo celular): roda escondido junto com o OpenWA
+$etq = Join-Path $base 'etiquetas.ps1'
+if (Test-Path $etq) { Start-Process -FilePath "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -ArgumentList "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$etq`"" -WindowStyle Hidden }
+
 $st = (Invoke-RestMethod "$api/sessions/$id" -Headers $h).status
 if ($st -eq 'ready') { Fim 'OpenWA ligado e conectado ao seu WhatsApp. Pode fechar esta janela.' }
 if ($st -notin @('initializing', 'qr_ready', 'authenticating')) { try { Invoke-RestMethod "$api/sessions/$id/start" -Method Post -Headers $h | Out-Null } catch {} }

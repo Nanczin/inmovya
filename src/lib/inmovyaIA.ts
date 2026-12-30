@@ -3,6 +3,7 @@
 // mostra que ele AVANÇOU (20% → 50% → 70%) — no Inmovya E na etiqueta do WhatsApp — e guarda os insights
 // (resumo, próximo passo, mensagem sugerida, perfil) e imóveis do QuintoAndar que combinam com o perfil.
 // Nunca envia mensagem para lead: a mensagem sugerida só vai para a caixa de texto quando ele clica.
+import { pedirEtiquetasPeloPC } from "@/lib/etiquetasOpenWA";
 import { supabase } from "@/integrations/supabase/client";
 import { supabaseComOrigem, registrarAcao } from "@/lib/historicoAcoes";
 import { lerConversasAgora, etapaPelasEtiquetas, type ConversaWA } from "@/lib/oPlano";
@@ -266,11 +267,20 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
 // troca a etiqueta de etapa no WhatsApp: põe a nova e tira as outras de etapa
 /** Aplica no WhatsApp as etiquetas que a IA mudou pelo servidor (mensagens que chegaram pelo OpenWA). */
 export async function aplicarEtiquetasPendentes(): Promise<number> {
-  if (!(await checarExtensao(1500)) || !extensaoAtualizada("1.41.0")) return 0;
+  const temScale = (await checarExtensao(1500)) && extensaoAtualizada("1.41.0");
   const { data } = await db.from("lead_ia").select("lead_id, telefone, etiqueta_pendente").not("etiqueta_pendente", "is", null).limit(20);
   let feitas = 0;
   for (const x of data || []) {
     if (!x.telefone) continue;
+    // sem o Inmovya Scale (ex.: pelo celular): o OpenWA do PC aplica
+    if (!temScale) {
+      await pedirEtiquetasPeloPC(x.telefone, [x.etiqueta_pendente], ETAPAS_WA.filter((e) => e !== x.etiqueta_pendente)).then(
+        () => db.from("lead_ia").update({ etiqueta_pendente: null }).eq("lead_id", x.lead_id),
+        () => undefined,
+      );
+      feitas++;
+      continue;
+    }
     if (await pedirEtiquetas(x.telefone, x.etiqueta_pendente)) {
       await db.from("lead_ia").update({ etiqueta_pendente: null }).eq("lead_id", x.lead_id);
       feitas++;

@@ -10,7 +10,7 @@ const json = (body: unknown, status = 200) =>
 const isAutoLead = (lead: any) => {
   const tags: string[] = Array.isArray(lead?.tags) ? lead.tags.map((t: any) => String(t).toLowerCase()) : [];
   const origem = String(lead?.origem || "").toLowerCase();
-  return origem === "roleta" || tags.includes("roleta") || tags.includes("meta ads");
+  return origem === "roleta" || origem === "midrah" || tags.includes("roleta") || tags.includes("meta ads") || tags.includes("midrah");
 };
 
 // Telefone no formato do discador: +55DDDNUMERO
@@ -58,7 +58,8 @@ Deno.serve(async (req) => {
       .eq("user_id", lead.user_id);
     if (subError) throw subError;
 
-    const fonte = String(lead.origem || "").toLowerCase() === "roleta" ? "Roleta (Bitrix)" : "Meta Ads";
+    const o = String(lead.origem || "").toLowerCase();
+    const fonte = o === "roleta" ? "Roleta (Bitrix)" : o === "midrah" || (lead.tags || []).includes("Midrah") ? "Midrah" : "Meta Ads";
     const obs = String(lead.observacoes || "").split("\n")[0].replace(/Bitrix #\d+/g, "").trim();
     const payload = JSON.stringify({
       title: `🔥 Lead novo: ${lead.nome || "sem nome"}`,

@@ -23,3 +23,12 @@ mkdirSync("public/downloads", { recursive: true });
 writeFileSync("public/downloads/inmovya-scale.zip", zip);
 writeFileSync("public/downloads/inmovya-scale.json", JSON.stringify({ versao: manifesto.version, gerado_em: new Date().toISOString(), tamanho: zip.length, arquivos: Object.keys(arquivos).length }));
 console.log(`Inmovya Scale ${manifesto.version}: ${Object.keys(arquivos).length} arquivos, ${(zip.length / 1024).toFixed(0)} KB`);
+
+// Atualização do OpenWA do PC (scripts .ps1 + ATUALIZAR.bat): public/downloads/openwa-atualizar.zip
+{
+  const arq = {};
+  for (const nome of ["ATUALIZAR.bat", "ligar.ps1", "desligar.ps1", "etiquetas.ps1"]) arq[`inmovya-openwa/${nome}`] = new Uint8Array(readFileSync(join("inmovya-openwa", nome)));
+  const z = zipSync(arq, { level: 9 });
+  writeFileSync("public/downloads/openwa-atualizar.zip", z);
+  console.log(`OpenWA (atualização): ${Object.keys(arq).length} arquivos, ${(z.length / 1024).toFixed(0)} KB`);
+}

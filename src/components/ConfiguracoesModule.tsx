@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { FerramentasWhatsApp } from "@/components/configuracoes/FerramentasWhatsApp";
 import { ChavesGroq } from "@/components/configuracoes/ChavesGroq";
 import { ExtensaoScale } from "@/components/configuracoes/ExtensaoScale";
+import { EtiquetasPeloPC } from "@/components/configuracoes/EtiquetasPeloPC";
 import { Database, HardDrive, Moon, Sun, Monitor, RefreshCw, AlertTriangle, Check } from "lucide-react";
 
 type Uso = {
@@ -166,6 +167,7 @@ export function ConfiguracoesModule() {
   return (
     <div className="max-w-4xl mx-auto space-y-6">
       <ConectarWhatsAppModule embutido />
+      <EtiquetasPeloPC />
       <ExtensaoScale />
       <ChavesGroq />
       <UsoIA />

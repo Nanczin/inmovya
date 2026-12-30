@@ -13,6 +13,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { checarExtensao, extensaoAtualizada } from "@/lib/esteiras";
 import { FotoLead } from "@/components/FotoLead";
+import { etiquetasLidasPeloPC, pedirEtiquetasPeloPC } from "@/lib/etiquetasOpenWA";
 
 export type LeadMini = { id: string; nome: string; telefone?: string | null; tags?: string[] | null; naEsteira?: boolean };
 // decidir antes do fim tira o lead da esteira na hora (não recebe mais nada dela)
@@ -85,8 +86,9 @@ export function DefinirEtiquetaDialog({
     }
     let vivo = true;
     (async () => {
-      if (!(await checarExtensao(1500)) || !extensaoAtualizada("1.43.0")) return vivo && setOutras([]);
-      const nomes = await pedirScale({ modo: "nomes_etiquetas" }, 8000);
+      const nomes = (await checarExtensao(1500)) && extensaoAtualizada("1.43.0")
+        ? await pedirScale({ modo: "nomes_etiquetas" }, 8000)
+        : (await etiquetasLidasPeloPC()).nomes; // sem o Inmovya Scale (ex.: celular): as que o PC leu do WhatsApp
       const etapa = new Set(ETIQUETAS_DE_ETAPA.map(norm));
       if (vivo && Array.isArray(nomes)) setTodasWA(Array.from(new Set(nomes.map(String))));
       if (vivo) setOutras(Array.isArray(nomes) ? Array.from(new Set(nomes.map(String))).filter((n) => !etapa.has(norm(n))).sort((a, b) => a.localeCompare(b, "pt-BR")) : []);
@@ -101,7 +103,7 @@ export function DefinirEtiquetaDialog({
   // todas as etiquetas do WhatsApp (lê agora se ainda não leu); sem o WhatsApp, só as de etapa
   const etiquetasDoWhatsApp = async (): Promise<string[]> => {
     if (todasWA?.length) return todasWA;
-    const nomes = await pedirScale({ modo: "nomes_etiquetas" }, 8000);
+    const nomes = (await comExtensao()) ? await pedirScale({ modo: "nomes_etiquetas" }, 8000) : (await etiquetasLidasPeloPC()).nomes;
     const lista = Array.isArray(nomes) ? Array.from(new Set(nomes.map(String))) : [];
     if (lista.length) setTodasWA(lista);
     return Array.from(new Set([...lista, ...ETIQUETAS_DE_ETAPA]));
@@ -112,19 +114,20 @@ export function DefinirEtiquetaDialog({
     return (tags || []).filter((t) => !sao.has(norm(t)));
   };
   // no WhatsApp: tira todas as etiquetas menos a escolhida
-  const soEssaNoWhatsApp = (telefone: string, escolhida: string, todas: string[]) =>
-    pedirScale({
-      modo: "etiquetar",
-      telefone,
-      adicionar: escolhida ? [escolhida] : [],
-      remover: todas.filter((x) => norm(x) !== norm(escolhida)),
-    });
+  const soEssaNoWhatsApp = async (telefone: string, escolhida: string, todas: string[], temScale: boolean): Promise<boolean | "fila"> => {
+    const adicionar = escolhida ? [escolhida] : [];
+    const remover = todas.filter((x) => norm(x) !== norm(escolhida));
+    if (temScale) return !!(await pedirScale({ modo: "etiquetar", telefone, adicionar, remover }))?.ok;
+    // sem o Inmovya Scale (ex.: pelo celular): o OpenWA do PC aplica em até 2 minutos
+    await pedirEtiquetasPeloPC(telefone, adicionar, remover);
+    return "fila";
+  };
 
   // aplica em cada lead, um por vez; devolve quantos deram certo e quantos ficaram sem a etiqueta no WhatsApp
-  const emCada = async (rotulo: string, fazer: (l: LeadMini, temScale: boolean) => Promise<boolean | "semWA">) => {
+  const emCada = async (rotulo: string, fazer: (l: LeadMini, temScale: boolean) => Promise<boolean | "semWA" | "fila">) => {
     setSalvando(rotulo);
     const temScale = await comExtensao();
-    let ok = 0, semWA = 0;
+    let ok = 0, semWA = 0, fila = 0;
     const falhas: string[] = [];
     for (let i = 0; i < alvo.length; i++) {
       const l = alvo[i];
@@ -133,18 +136,19 @@ export function DefinirEtiquetaDialog({
         const r = await fazer(l, temScale);
         ok++;
         if (r === "semWA") semWA++;
+        if (r === "fila") fila++;
       } catch (e: any) {
         falhas.push(`${l.nome} (${e?.message || "erro"})`);
       }
     }
     setSalvando(null);
     setProgresso("");
-    return { ok, semWA, falhas, temScale };
+    return { ok, semWA, falhas, temScale, fila };
   };
 
-  const avisar = (acao: string, r: { ok: number; semWA: number; falhas: string[]; temScale: boolean }) => {
+  const avisar = (acao: string, r: { ok: number; semWA: number; falhas: string[]; temScale: boolean; fila: number }) => {
     const quem = varios ? `${r.ok} lead(s)` : alvo[0]?.nome;
-    const wa = !r.temScale ? " (no WhatsApp, mude a etiqueta manualmente: o Inmovya Scale não respondeu)" : r.semWA ? ` (${r.semWA} sem mudança no WhatsApp: confira manualmente)` : "";
+    const wa = r.fila ? " · no WhatsApp, o seu PC aplica em até 2 minutos" : r.semWA ? ` (${r.semWA} sem mudança no WhatsApp: confira manualmente)` : "";
     if (r.ok) toast.success(`${quem}: ${acao}${wa}`);
     if (r.falhas.length) toast.error("Alguns não deram certo", { description: r.falhas.slice(0, 5).join(" · ") });
     if (r.ok) {
@@ -160,9 +164,9 @@ export function DefinirEtiquetaDialog({
       const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: op.status, tags } as any).eq("id", l.id);
       if (error) throw error;
       await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → ${op.titulo}`, description: "Decisão do corretor ao terminar a esteira.", author: "Inmovya" } as any);
-      if (!temScale || !l.telefone) return "semWA";
-      const w = await soEssaNoWhatsApp(l.telefone, op.etiqueta, todas);
-      return w?.ok ? true : "semWA";
+      if (!l.telefone) return "semWA";
+      const w = await soEssaNoWhatsApp(l.telefone, op.etiqueta, todas, temScale);
+      return w === true ? true : w === "fila" ? "fila" : "semWA";
     });
     avisar(op.etiqueta ? `etiqueta ${op.titulo}` : "Perdido", r);
   };
@@ -175,9 +179,9 @@ export function DefinirEtiquetaDialog({
       const { error } = await supabase.from("leads").update({ ...SAIR_DA_ESTEIRA, status: "Nenhuma", tags } as any).eq("id", l.id);
       if (error) throw error;
       await supabase.from("lead_timeline").insert({ lead_id: l.id, type: "note", title: `Fim da esteira → etiqueta ${nome}`, description: "Decisão do corretor ao terminar a esteira.", author: "Inmovya" } as any);
-      if (!temScale || !l.telefone) return "semWA";
-      const w = await soEssaNoWhatsApp(l.telefone, nome, todas);
-      return w?.ok ? true : "semWA";
+      if (!l.telefone) return "semWA";
+      const w = await soEssaNoWhatsApp(l.telefone, nome, todas, temScale);
+      return w === true ? true : w === "fila" ? "fila" : "semWA";
     });
     avisar(`etiqueta ${nome}`, r);
   };
@@ -185,13 +189,10 @@ export function DefinirEtiquetaDialog({
   const excluir = async () => {
     const todas = await etiquetasDoWhatsApp();
     const r = await emCada("excluir", async (l, temScale) => {
-      let semWA = !temScale || !l.telefone;
-      if (!semWA) {
-        const w = await soEssaNoWhatsApp(l.telefone!, "", todas);
-        semWA = !w?.ok;
-      }
+      let w: boolean | "fila" = false;
+      if (l.telefone) w = await soEssaNoWhatsApp(l.telefone, "", todas, temScale);
       await apagarDoInmovya(l.id);
-      return semWA ? "semWA" : true;
+      return w === true ? true : w === "fila" ? "fila" : "semWA";
     });
     avisar("excluído do Inmovya", r);
   };

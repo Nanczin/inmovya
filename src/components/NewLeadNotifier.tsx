@@ -9,7 +9,7 @@ import { useNotifications } from "@/hooks/useNotifications";
 const isAutoLead = (lead: any) => {
   const tags: string[] = Array.isArray(lead?.tags) ? lead.tags.map((t: any) => String(t).toLowerCase()) : [];
   const origem = String(lead?.origem || "").toLowerCase();
-  return origem === "roleta" || tags.includes("roleta") || tags.includes("meta ads");
+  return origem === "roleta" || origem === "midrah" || tags.includes("roleta") || tags.includes("meta ads") || tags.includes("midrah");
 };
 
 const playChime = () => {

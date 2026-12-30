@@ -366,6 +366,57 @@ async function analisar(sb: any, uid: string, lead: any, quando: Date) {
   // pela rotina "agenda" (inmovya-rotinas, a cada 10 min), com o dia e a hora que o cliente disse.
 }
 
+
+// ---------- etiquetas (o script do PC lê do OpenWA a cada 2 min e manda a foto aqui) ----------
+// Compara com a foto anterior: o que mudou vira uma "mudança" que qualquer aparelho com o Inmovya aberto aplica
+// (inclusive o celular). Devolve os pedidos Inmovya → WhatsApp que o PC deve aplicar no OpenWA.
+const normEtq = (l: string[]) => [...new Set((l || []).map((x) => String(x).trim()).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+async function receberEtiquetas(sb: any, uid: string, p: any) {
+  const agora = new Date().toISOString();
+  for (const f of (Array.isArray(p.feitos) ? p.feitos : []).slice(0, 200)) {
+    await sb.from("wa_etiquetas_pedidos").update({ feito_em: agora, erro: f.erro ? String(f.erro).slice(0, 300) : null }).eq("id", Number(f.id)).eq("user_id", uid);
+  }
+  const chats = (Array.isArray(p.chats) ? p.chats : []).slice(0, 5000)
+    .map((c: any) => ({ chat: String(c.chat || "").slice(0, 80), telefone: String(c.telefone || "").replace(/\D/g, "").slice(0, 15), nome: String(c.nome || "").slice(0, 120), etiquetas: normEtq((Array.isArray(c.etiquetas) ? c.etiquetas : []).map((x: unknown) => String(x).slice(0, 40)).slice(0, 20)) }))
+    .filter((c: any) => c.chat);
+  if (p.completo === true) {
+    const { data: antes } = await sb.from("wa_etiquetas_foto").select("chat_id, telefone, nome, etiquetas").eq("user_id", uid).limit(20000);
+    const mapa = new Map<string, any>((antes || []).map((a: any) => [a.chat_id, a]));
+    const primeiraVez = !(antes || []).length;
+    const mudancas: any[] = [];
+    const vistos = new Set<string>();
+    for (const c of chats) {
+      vistos.add(c.chat);
+      const a = mapa.get(c.chat);
+      const tel = c.telefone || a?.telefone || "";
+      if (primeiraVez || tel.length < 10) continue;
+      const ant = normEtq(a?.etiquetas || []);
+      if (JSON.stringify(ant) !== JSON.stringify(c.etiquetas)) mudancas.push({ user_id: uid, telefone: tel, nome: c.nome || a?.nome || null, etiquetas: c.etiquetas, antes: a ? ant : [] });
+    }
+    // conversas que perderam todas as etiquetas
+    if (!primeiraVez) for (const [chat, a] of mapa) {
+      if (vistos.has(chat) || !(a.etiquetas || []).length || String(a.telefone || "").length < 10) continue;
+      mudancas.push({ user_id: uid, telefone: a.telefone, nome: a.nome, etiquetas: [], antes: normEtq(a.etiquetas) });
+      chats.push({ chat, telefone: a.telefone, nome: a.nome, etiquetas: [] });
+    }
+    for (let i = 0; i < mudancas.length; i += 500) await sb.from("wa_mudancas").insert(mudancas.slice(i, i + 500));
+    const linhas = chats.map((c: any) => ({ user_id: uid, chat_id: c.chat, telefone: c.telefone || null, nome: c.nome || null, etiquetas: c.etiquetas, visto_em: agora }));
+    for (let i = 0; i < linhas.length; i += 500) await sb.from("wa_etiquetas_foto").upsert(linhas.slice(i, i + 500), { onConflict: "user_id,chat_id" });
+    await sb.from("openwa_config").update({ etiquetas_todas: normEtq(Array.isArray(p.todas) ? p.todas : []).slice(0, 200), etiquetas_lidas_em: agora }).eq("user_id", uid);
+  }
+  const { data: pedidos } = await sb.from("wa_etiquetas_pedidos").select("id, telefone, adicionar, remover").eq("user_id", uid).is("feito_em", null).order("criado_em").limit(30);
+  // acha a conversa certa pelo telefone (últimos 8 dígitos): o número do WhatsApp às vezes vem sem o 9 ou como @lid
+  const lista: any[] = [];
+  for (const pd of pedidos || []) {
+    const d8 = String(pd.telefone || "").replace(/\D/g, "").slice(-8);
+    const { data: f } = d8.length === 8 ? await sb.from("wa_etiquetas_foto").select("chat_id").eq("user_id", uid).like("telefone", `%${d8}`).limit(1) : { data: [] };
+    let d = String(pd.telefone || "").replace(/\D/g, "");
+    if (d.length === 10 || d.length === 11) d = "55" + d;
+    lista.push({ ...pd, chat: f?.[0]?.chat_id || `${d}@c.us` });
+  }
+  return { ok: true, pedidos: lista };
+}
+
 Deno.serve(async (req) => {
   if (req.method !== "POST") return ok({ ok: true, servico: "openwa-webhook" });
   const uid = new URL(req.url).searchParams.get("u") || "";
@@ -380,6 +431,7 @@ Deno.serve(async (req) => {
   const d = p.data?.message?.id ? p.data.message : p.data || {};
   const agora = new Date();
   try {
+    if (ev === "inmovya.etiquetas") return ok(await receberEtiquetas(sb, uid, p));
     if (ev.startsWith("session.")) {
       const st = ev === "session.disconnected" ? "desconectado" : ev === "session.qr" ? "esperando_qr" : ev === "session.authenticated" ? "conectado" : String(d.status || d.state || ev.replace("session.", "")).toLowerCase();
       await sb.from("openwa_config").update({ status: st, numero: d.phone || d.me?.id || undefined, ultimo_evento: agora.toISOString(), updated_at: agora.toISOString() }).eq("user_id", uid);

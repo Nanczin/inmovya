@@ -78,7 +78,7 @@ if ($LASTEXITCODE -ne 0) { Pop-Location; Erro 'A instalação das peças falhou.
 npm run build
 if ($LASTEXITCODE -ne 0) { Pop-Location; Erro 'A montagem do OpenWA falhou. Tire um print desta janela e mande para o Claude.' }
 Pop-Location
-Copy-Item (Join-Path $aqui 'ligar.ps1'), (Join-Path $aqui 'desligar.ps1'), (Join-Path $aqui 'config.json') $base -Force
+Copy-Item (Join-Path $aqui 'ligar.ps1'), (Join-Path $aqui 'desligar.ps1'), (Join-Path $aqui 'etiquetas.ps1'), (Join-Path $aqui 'config.json') $base -Force
 
 Passo '5/5 Criando os atalhos'
 $sh = New-Object -ComObject WScript.Shell
