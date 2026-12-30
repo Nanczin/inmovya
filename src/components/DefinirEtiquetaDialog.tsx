@@ -13,7 +13,7 @@ import { toast } from "sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { checarExtensao, extensaoAtualizada } from "@/lib/esteiras";
 import { FotoLead } from "@/components/FotoLead";
-import { etiquetasLidasPeloPC, pedirEtiquetasPeloPC } from "@/lib/etiquetasOpenWA";
+import { etiquetasLidasPeloPC, pcLigado, pedirEtiquetasPeloPC } from "@/lib/etiquetasOpenWA";
 
 export type LeadMini = { id: string; nome: string; telefone?: string | null; tags?: string[] | null; naEsteira?: boolean };
 // decidir antes do fim tira o lead da esteira na hora (não recebe mais nada dela)
@@ -118,8 +118,8 @@ export function DefinirEtiquetaDialog({
     const adicionar = escolhida ? [escolhida] : [];
     const remover = todas.filter((x) => norm(x) !== norm(escolhida));
     if (temScale) return !!(await pedirScale({ modo: "etiquetar", telefone, adicionar, remover }))?.ok;
-    // sem o Inmovya Scale (ex.: pelo celular): o OpenWA do PC aplica em até 2 minutos
-    await pedirEtiquetasPeloPC(telefone, adicionar, remover);
+    // sem o Inmovya Scale (ex.: pelo celular): o OpenWA do PC aplica; com o PC desligado, fica guardado até ele ligar
+    await pedirEtiquetasPeloPC(telefone, adicionar, remover, true);
     return "fila";
   };
 
@@ -146,9 +146,12 @@ export function DefinirEtiquetaDialog({
     return { ok, semWA, falhas, temScale, fila };
   };
 
-  const avisar = (acao: string, r: { ok: number; semWA: number; falhas: string[]; temScale: boolean; fila: number }) => {
+  const avisar = async (acao: string, r: { ok: number; semWA: number; falhas: string[]; temScale: boolean; fila: number }) => {
     const quem = varios ? `${r.ok} lead(s)` : alvo[0]?.nome;
-    const wa = r.fila ? " · no WhatsApp, o seu PC aplica em até 2 minutos" : r.semWA ? ` (${r.semWA} sem mudança no WhatsApp: confira manualmente)` : "";
+    const ligado = r.fila ? pcLigado((await etiquetasLidasPeloPC()).lidasEm) : true;
+    const wa = r.fila
+      ? ligado ? " · no WhatsApp, o seu PC aplica em até 3 minutos" : " · o PC está desligado: o comando ficou guardado e vai para o WhatsApp quando ele ligar"
+      : r.semWA ? ` (${r.semWA} sem mudança no WhatsApp: confira manualmente)` : "";
     if (r.ok) toast.success(`${quem}: ${acao}${wa}`);
     if (r.falhas.length) toast.error("Alguns não deram certo", { description: r.falhas.slice(0, 5).join(" · ") });
     if (r.ok) {

@@ -13,10 +13,37 @@ export async function etiquetasLidasPeloPC(): Promise<{ nomes: string[]; lidasEm
   return { nomes: (data?.etiquetas_todas as string[]) || [], lidasEm: data?.etiquetas_lidas_em || null };
 }
 
-/** Pede ao PC (OpenWA) para mudar as etiquetas de uma conversa no WhatsApp. */
-export async function pedirEtiquetasPeloPC(telefone: string, adicionar: string[], remover: string[]) {
-  const { error } = await db.from("wa_etiquetas_pedidos").insert({ telefone: String(telefone).replace(/\D/g, ""), adicionar: adicionar.filter(Boolean), remover: remover.filter(Boolean) });
+/** O PC leu as etiquetas nos últimos 10 minutos? (senão está desligado ou sem o OpenWA) */
+export const pcLigado = (lidasEm: string | null) => !!lidasEm && Date.now() - new Date(lidasEm).getTime() < 10 * 60000;
+
+/**
+ * Pede ao PC (OpenWA) para mudar as etiquetas de uma conversa no WhatsApp.
+ * Com o PC desligado o pedido fica guardado e é aplicado quando ele ligar.
+ * `substituir`: este pedido define todas as etiquetas da conversa, então os mais antigos dela que ainda esperam são cancelados.
+ */
+export async function pedirEtiquetasPeloPC(telefone: string, adicionar: string[], remover: string[], substituir = false) {
+  const tel = String(telefone).replace(/\D/g, "");
+  if (substituir) {
+    const d8 = tel.slice(-8);
+    await db.from("wa_etiquetas_pedidos").update({ feito_em: new Date().toISOString(), erro: "substituído por um comando mais novo" }).is("feito_em", null).like("telefone", `%${d8}`);
+  }
+  const { error } = await db.from("wa_etiquetas_pedidos").insert({ telefone: tel, adicionar: adicionar.filter(Boolean), remover: remover.filter(Boolean) });
   if (error) throw error;
+}
+
+export type PedidoGuardado = { id: number; telefone: string; adicionar: string[]; remover: string[]; criado_em: string; nome?: string };
+/** Comandos que ainda esperam o PC, com o nome do lead. */
+export async function pedidosGuardados(): Promise<PedidoGuardado[]> {
+  const { data } = await db.from("wa_etiquetas_pedidos").select("id, telefone, adicionar, remover, criado_em").is("feito_em", null).order("criado_em").limit(50);
+  const lista: PedidoGuardado[] = data || [];
+  if (!lista.length) return lista;
+  const { data: leads } = await db.from("leads").select("nome, telefone").limit(10000);
+  const porTel = new Map<string, string>();
+  for (const l of leads || []) { const k = String(l.telefone || "").replace(/\D/g, "").slice(-8); if (k.length === 8) porTel.set(k, l.nome); }
+  return lista.map((p) => ({ ...p, nome: porTel.get(p.telefone.slice(-8)) }));
+}
+export async function cancelarPedido(id: number) {
+  await db.from("wa_etiquetas_pedidos").update({ feito_em: new Date().toISOString(), erro: "cancelado no Inmovya" }).eq("id", id).is("feito_em", null);
 }
 
 /** Pedidos que o PC ainda não aplicou. */
