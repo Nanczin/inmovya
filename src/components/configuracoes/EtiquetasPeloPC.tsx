@@ -83,7 +83,7 @@ export function EtiquetasPeloPC({ compacto = false }: { compacto?: boolean }) {
         </div>
       )}
       <p className="text-xs text-muted-foreground">
-        Funciona pelo celular: o OpenWA do seu PC lê as etiquetas a cada 2 minutos, e o que você muda no Inmovya vai para o WhatsApp pelo PC. Com o PC desligado, os comandos ficam guardados e são aplicados assim que ele ligar.
+        Funciona pelo celular: o OpenWA do seu PC lê as etiquetas a cada 3 minutos, e o que você muda no Inmovya vai para o WhatsApp pelo PC. Com o PC desligado, os comandos ficam guardados e são aplicados assim que ele ligar.
       </p>
       {!compacto && (
         <a href="/downloads/openwa-atualizar.zip" download className="inline-flex">
