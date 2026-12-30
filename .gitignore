@@ -31,3 +31,8 @@ inmovya-openwa/config.json
 
 # gerado no build (scripts/empacotar-scale.mjs)
 public/downloads/
+
+# variáveis locais (não vão para o Git)
+.env
+.env.*
+!.env.example

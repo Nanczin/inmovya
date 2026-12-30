@@ -1,6 +1,26 @@
 // inmovya-midia: transcreve áudios/vídeos (Whisper no Groq) e descreve fotos (modelo de visão no Groq)
 // das conversas do WhatsApp, com a chave grátis do Groq do próprio Estevão. Guarda em midia_texto.
 import { createClient } from "jsr:@supabase/supabase-js@2";
+
+// ---- segurança: só as origens do Inmovya (CORS) e, quando exigido, só quem está logado ----
+const ORIGENS_OK = /^(https:\/\/inmovya[a-z0-9-]*\.vercel\.app|https:\/\/[a-z0-9-]+\.lovableproject\.com|https?:\/\/localhost(:\d+)?|capacitor:\/\/localhost)$/;
+function origemPermitida(req: Request) {
+  const o = req.headers.get("Origin") || "";
+  return ORIGENS_OK.test(o) ? o : "https://inmovya-main.vercel.app";
+}
+async function usuarioDoPedido(req: Request): Promise<string | null> {
+  const tk = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!tk) return null;
+  const srv = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (srv && tk === srv) return "servidor";
+  try {
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", Authorization: `Bearer ${tk}` } });
+    if (!r.ok) return null;
+    const u = await r.json().catch(() => null);
+    return u?.id ?? null;
+  } catch (_) { return null; }
+}
+
 // ---- rotação de chaves do Groq: a chave guardada pode ter várias (separadas por vírgula, uma por conta).
 // Cada pedido usa a próxima (divide o uso); se uma bater no limite (429) ou não valer mais, tenta a seguinte.
 const _fetchOriginal = globalThis.fetch.bind(globalThis);
@@ -25,10 +45,11 @@ globalThis.fetch = (async (entrada: any, init?: any) => {
 
 
 
-const CORS = {
-  "Access-Control-Allow-Origin": "*",
+const CORS: Record<string, string> = {
+  "Access-Control-Allow-Origin": 'https://inmovya-main.vercel.app',
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
+  'Vary': 'Origin',
 };
 const responder = (b: unknown, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { ...CORS, "Content-Type": "application/json" } });
 
@@ -154,6 +175,7 @@ Responda só JSON: {"paginas":[{"pagina":${inicio},"tipo":"...","legenda":"títu
 }
 
 Deno.serve(async (req) => {
+  CORS['Access-Control-Allow-Origin'] = origemPermitida(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
   try {
     const auth = req.headers.get("Authorization") || "";

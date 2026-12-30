@@ -157,7 +157,7 @@ Deno.serve(async (req) => {
       .filter(Boolean);
     for (let i = 0; i < linhas.length; i += 500) {
       const { error } = await db.from("whatsapp_mensagens").upsert(linhas.slice(i, i + 500), { onConflict: "user_id,id", ignoreDuplicates: true });
-      if (error) return resp(500, { erro: error.message });
+      if (error) { console.error("ponte:", error.message); return resp(500, { erro: "erro interno" }); }
     }
     return resp(200, { ok: true, gravadas: linhas.length });
   }
@@ -177,7 +177,7 @@ Deno.serve(async (req) => {
     }));
     for (let i = 0; i < linhas.length; i += 500) {
       const { error } = await db.from("whatsapp_etiquetas").upsert(linhas.slice(i, i + 500), { onConflict: "user_id,chat_id" });
-      if (error) return resp(500, { erro: error.message });
+      if (error) { console.error("ponte:", error.message); return resp(500, { erro: "erro interno" }); }
     }
     if (d.completo) {
       // conversas que perderam todas as etiquetas

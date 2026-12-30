@@ -150,7 +150,7 @@ export function UserManagement() {
       // Criar usuário no auth
       const { data: authData, error: authError } = await supabase.auth.admin.createUser({
         email: newUserEmail,
-        password: 'TempPassword123!', // Senha temporária
+        password: `${crypto.randomUUID()}Aa1!`, // senha aleatória: o usuário define a dele pelo link de recuperação
         email_confirm: true,
         user_metadata: {
           full_name: newUserEmail.split('@')[0]

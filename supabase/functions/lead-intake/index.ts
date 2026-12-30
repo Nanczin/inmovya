@@ -479,6 +479,6 @@ Deno.serve(async (req) => {
     return json({ ok: true, ...result });
   } catch (err) {
     console.error("lead-intake erro:", err);
-    return json({ error: err instanceof Error ? err.message : String(err) }, 500);
+    return json({ error: "erro interno" }, 500);
   }
 });

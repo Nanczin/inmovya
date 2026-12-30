@@ -79,7 +79,7 @@ export function VisualizarListaDialog({ children, lista }: VisualizarListaDialog
         
       if (searchTerm) {
         // Usa `or` para buscar em nome, telefone ou email
-        query = query.or(`nome.ilike.%${searchTerm}%,telefone.ilike.%${searchTerm}%,email.ilike.%${searchTerm}%`);
+        query = query.or(`nome.ilike.%${searchTerm.replace(/[,()%*\\]/g, " ")}%,telefone.ilike.%${searchTerm.replace(/[,()%*\\]/g, " ")}%,email.ilike.%${searchTerm.replace(/[,()%*\\]/g, " ")}%`);
       }
       
       const { data, error } = await query

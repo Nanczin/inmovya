@@ -1,9 +1,30 @@
 import { serve } from "https://deno.land/std@0.190.0/http/server.ts";
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2'
 
-const corsHeaders = {
-  'Access-Control-Allow-Origin': '*',
+// ---- segurança: só as origens do Inmovya (CORS) e, quando exigido, só quem está logado ----
+const ORIGENS_OK = /^(https:\/\/inmovya[a-z0-9-]*\.vercel\.app|https:\/\/[a-z0-9-]+\.lovableproject\.com|https?:\/\/localhost(:\d+)?|capacitor:\/\/localhost)$/;
+function origemPermitida(req: Request) {
+  const o = req.headers.get("Origin") || "";
+  return ORIGENS_OK.test(o) ? o : "https://inmovya-main.vercel.app";
+}
+async function usuarioDoPedido(req: Request): Promise<string | null> {
+  const tk = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "").trim();
+  if (!tk) return null;
+  const srv = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (srv && tk === srv) return "servidor";
+  try {
+    const r = await fetch(`${Deno.env.get("SUPABASE_URL")}/auth/v1/user`, { headers: { apikey: Deno.env.get("SUPABASE_ANON_KEY") ?? "", Authorization: `Bearer ${tk}` } });
+    if (!r.ok) return null;
+    const u = await r.json().catch(() => null);
+    return u?.id ?? null;
+  } catch (_) { return null; }
+}
+
+
+const corsHeaders: Record<string, string> = {
+  'Access-Control-Allow-Origin': 'https://inmovya-main.vercel.app',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Vary': 'Origin',
 }
 
 interface EmailRequest {
@@ -17,6 +38,7 @@ interface EmailRequest {
 
 serve(async (req) => {
   // Handle CORS preflight requests
+  corsHeaders['Access-Control-Allow-Origin'] = origemPermitida(req);
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders })
   }

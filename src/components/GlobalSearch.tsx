@@ -45,6 +45,8 @@ export function GlobalSearch({ isOpen, onClose, onNavigate }: GlobalSearchProps)
     }
 
     setIsSearching(true);
+    // tira os caracteres que mudariam o filtro (vírgula, parênteses, %)
+    const limpo = query.replace(/[,()%*\\]/g, " ").trim();
 
     try {
       const searchResults: SearchResult[] = [];
@@ -53,7 +55,7 @@ export function GlobalSearch({ isOpen, onClose, onNavigate }: GlobalSearchProps)
       const { data: leads } = await supabase
         .from('leads')
         .select('*')
-        .or(`nome.ilike.%${query}%,email.ilike.%${query}%,telefone.ilike.%${query}%`)
+        .or(`nome.ilike.%${limpo}%,email.ilike.%${limpo}%,telefone.ilike.%${limpo}%`)
         .limit(3);
 
       if (leads) {
@@ -74,7 +76,7 @@ export function GlobalSearch({ isOpen, onClose, onNavigate }: GlobalSearchProps)
       const { data: campanhas } = await supabase
         .from('campanhas')
         .select('*')
-        .or(`nome.ilike.%${query}%,descricao.ilike.%${query}%`)
+        .or(`nome.ilike.%${limpo}%,descricao.ilike.%${limpo}%`)
         .limit(3);
 
       if (campanhas) {
