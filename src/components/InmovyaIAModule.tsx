@@ -431,6 +431,23 @@ function Citados({ leads, onAbrir }: { leads: { lead_id: string; nome: string }[
 
 function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, infoBusca, onFeito }: { onFeito?: (feito: boolean) => void; it: LeadIA & { nome: string; status: string | null }; buscando: boolean; onBuscar: (pedido?: string, conversa?: boolean) => void; infoBusca?: { avisos: string[]; resumo: string; entendi_pedido?: string; entendi?: string; evidencias?: string[]; falta_saber?: string[]; lido?: { mensagens: number; audios: number; fotos: number; fonte: string } }; onIr?: (m: string, p?: any) => void; onDesfeito?: () => void; onConversa?: (texto?: string) => void }) {
   const [direcionar, setDirecionar] = useState<LeadMini | null>(null);
+  // o que já está marcado para este lead: envios agendados e tarefas pendentes
+  const [marcados, setMarcados] = useState<{ envios: any[]; tarefas: any[] }>({ envios: [], tarefas: [] });
+  useEffect(() => {
+    let vivo = true;
+    const ler = async () => {
+      const [e, t] = await Promise.all([
+        (supabase as any).from("envios_agendados").select("id, quando, texto, pdf_nome, titulo, status").eq("lead_id", it.lead_id).in("status", ["agendado", "enviando"]).order("quando").limit(5),
+        (supabase as any).from("tasks").select("id, title, due_date").eq("lead_id", it.lead_id).eq("status", "pending").order("due_date").limit(5),
+      ]);
+      if (vivo) setMarcados({ envios: e.data || [], tarefas: t.data || [] });
+    };
+    ler();
+    const recarregar = () => ler();
+    window.addEventListener("inmovya:dados-mudaram", recarregar);
+    return () => { vivo = false; window.removeEventListener("inmovya:dados-mudaram", recarregar); };
+  }, [it.lead_id]);
+  const quandoTxt = (d: string) => new Date(d).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" }).replace(",", "");
   const [verTodos, setVerTodos] = useState(false);
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
@@ -483,6 +500,22 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           ? <Button size="sm" variant="outline" className="shrink-0" onClick={() => onFeito(false)}>Desfazer feito</Button>
           : <Button size="sm" className="gap-1 shrink-0 bg-emerald-600 hover:bg-emerald-700 text-white" title="Já trabalhei este lead: tirar da fila" onClick={() => onFeito(true)}><Check className="w-4 h-4" /> Feito</Button>)}
       </div>
+      {(marcados.envios.length > 0 || marcados.tarefas.length > 0) && (
+        <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5 space-y-1 text-xs">
+          {marcados.envios.map((e) => (
+            <div key={e.id} className="flex items-start gap-1.5">
+              <CalendarClock className="w-3.5 h-3.5 mt-0.5 text-amber-600 shrink-0" />
+              <span><b>Envio agendado · {quandoTxt(e.quando)}</b>{e.pdf_nome || e.titulo ? ` · 📎 ${e.titulo || e.pdf_nome}` : ""}{e.texto ? <span className="block text-muted-foreground line-clamp-2">{e.texto}</span> : null}</span>
+            </div>
+          ))}
+          {marcados.tarefas.map((t) => (
+            <div key={t.id} className="flex items-start gap-1.5">
+              <Check className="w-3.5 h-3.5 mt-0.5 text-sky-600 shrink-0" />
+              <span><b>Tarefa · {t.due_date ? quandoTxt(t.due_date) : "sem data"}</b> · {t.title}</span>
+            </div>
+          ))}
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <span className="text-xs rounded-full px-2 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
         {it.mudou_etapa && <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">↗ {it.etapa_antes || "?"} → {it.etapa}</span>}
