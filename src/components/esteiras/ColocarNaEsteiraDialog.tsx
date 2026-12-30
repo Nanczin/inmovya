@@ -10,7 +10,7 @@ import { Loader2, Search, X } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { colocarNaEsteira, moverParaPasso, type EsteiraPasso } from "@/lib/esteiras";
 
-type LeadMini = { id: string; nome: string; telefone: string | null; esteira_id: string | null };
+type LeadMini = { id: string; nome: string; telefone: string | null; esteira_id: string | null; esteira_parou_id?: string | null; esteira_parou_passo?: number | null };
 type EsteiraMini = { id: string; nome: string };
 
 export function ColocarNaEsteiraDialog({
@@ -34,6 +34,8 @@ export function ColocarNaEsteiraDialog({
   const [busca, setBusca] = useState("");
   const [achados, setAchados] = useState<LeadMini[]>([]);
   const [salvando, setSalvando] = useState(false);
+  // rastro: a mesma esteira e o mesmo dia em que o lead parou (igual ao "Voltar" do Inmovya Scale)
+  const [parou, setParou] = useState<{ esteira: string; passo: number } | null>(null);
   const fixos = !!leadIds?.length;
 
   // abre: carrega esteiras e, se vieram leads prontos, os nomes deles
@@ -51,9 +53,21 @@ export function ColocarNaEsteiraDialog({
       setEsteiras(lista);
       setPassos((p.data as EsteiraPasso[]) || []);
       setEst(esteiraId && lista.some((x) => x.id === esteiraId) ? esteiraId : lista[0]?.id || "");
+      setParou(null);
       if (fixos) {
-        const { data } = await supabase.from("leads").select("id, nome, telefone, esteira_id").in("id", leadIds!.slice(0, 1000));
-        setEscolhidos((data as LeadMini[]) || []);
+        const { data } = await supabase.from("leads").select("id, nome, telefone, esteira_id, esteira_parou_id, esteira_parou_passo").in("id", leadIds!.slice(0, 1000));
+        const ls = (data as LeadMini[]) || [];
+        setEscolhidos(ls);
+        // todos fora de esteira e parados na mesma esteira: abre nela, no dia em que pararam
+        const r = ls[0]?.esteira_parou_id;
+        if (!esteiraId && r && lista.some((x) => x.id === r) && ls.every((l) => !l.esteira_id && l.esteira_parou_id === r)) {
+          const total = ((p.data as EsteiraPasso[]) || []).filter((x) => x.esteira_id === r).length;
+          const passo = Math.min(...ls.map((l) => Math.max(0, Number(l.esteira_parou_passo) || 0)));
+          const d = total && passo < total ? passo : 0; // terminou a esteira: recomeça do D1
+          setParou({ esteira: r, passo: d });
+          setEst(r);
+          setDia(String(d));
+        }
       } else setEscolhidos([]);
     })();
   }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -108,7 +122,7 @@ export function ColocarNaEsteiraDialog({
 
         <div className="space-y-3">
           <div className="grid grid-cols-[1fr_auto] gap-2">
-            <Select value={est} onValueChange={(v) => { setEst(v); setDia("0"); }}>
+            <Select value={est} onValueChange={(v) => { setEst(v); setDia(parou && parou.esteira === v ? String(parou.passo) : "0"); }}>
               <SelectTrigger aria-label="Esteira">
                 <SelectValue placeholder="Esteira" />
               </SelectTrigger>
@@ -135,6 +149,12 @@ export function ColocarNaEsteiraDialog({
             </Select>
           </div>
 
+          {parou && parou.esteira === est && (
+            <p className="text-xs rounded-md border border-violet-400/40 bg-violet-500/5 px-2.5 py-1.5">
+              👣 {parou.passo > 0 ? `Parou no D${parou.passo}: continua no D${parou.passo + 1}.` : "Volta do D1."}
+              {dia !== String(parou.passo) && <button type="button" className="ml-1 underline" onClick={() => setDia(String(parou.passo))}>Continuar de onde parou</button>}
+            </p>
+          )}
           {!fixos && (
             <div>
               <div className="relative">
