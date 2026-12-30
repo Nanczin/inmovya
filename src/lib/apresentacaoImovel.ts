@@ -464,9 +464,13 @@ export async function pesquisarRegiao(d: Anuncio) {
     const centro = await centroDoBairro(d.bairro, d.cidade || "São Paulo", d.uf || "SP");
     if (!centro) return d;
     d.centro = centro;
-    if (!d.perto?.length) {
+    // o anúncio às vezes só lista escola/mercado/parque: completa com metrô, faculdade, hospital e shopping da região
+    const DEMANDA = ["Metrô/trem", "Faculdade", "Hospital", "Shopping"];
+    const temDemanda = (d.perto || []).some((p) => DEMANDA.includes(p.tipo) && lugarDeVerdade(p));
+    if (!d.perto?.length || !temDemanda) {
       const r = await lugaresPerto(centro);
-      if (r.perto.length) d.perto = r.perto;
+      const ja = new Set((d.perto || []).map((p) => `${p.tipo}|${semAc(p.nome)}`));
+      if (r.perto.length) d.perto = [...(d.perto || []), ...r.perto.filter((p) => !ja.has(`${p.tipo}|${semAc(p.nome)}`))];
       if (!d.pertoMetro && r.pertoMetro) d.pertoMetro = true;
     }
   } catch { /* segue sem */ }
