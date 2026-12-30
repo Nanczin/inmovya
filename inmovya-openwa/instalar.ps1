@@ -64,6 +64,9 @@ CACHE_ENABLED=false
 API_MASTER_KEY=$($cfg.apiKey)
 UPDATE_CHECK_ENABLED=false
 CORS_ORIGINS=https://inmovya-main.vercel.app
+RATE_LIMIT_SHORT_LIMIT=40
+RATE_LIMIT_MEDIUM_LIMIT=1500
+RATE_LIMIT_LONG_LIMIT=30000
 "@
 [IO.File]::WriteAllText((Join-Path $app '.env'), $envTxt)
 

@@ -12,7 +12,7 @@ $trava = Join-Path $base 'etiquetas.pid'
 function Anota($t) { try { Add-Content -Path $log -Value ("{0:dd/MM HH:mm:ss} {1}" -f (Get-Date), $t) -Encoding UTF8 } catch {} }
 
 # só um rodando por vez
-if (Test-Path $trava) { $velho = Get-Content $trava -ErrorAction SilentlyContinue; if ($velho -and (Get-Process -Id $velho -ErrorAction SilentlyContinue)) { exit 0 } }
+if (Test-Path $trava) { $velho = [int](Get-Content $trava -ErrorAction SilentlyContinue | Select-Object -First 1); if ($velho -gt 4 -and $velho -ne $PID -and (Get-Process -Id $velho -ErrorAction SilentlyContinue)) { exit 0 } }
 Set-Content -Path $trava -Value $PID
 if ((Test-Path $log) -and (Get-Item $log).Length -gt 1MB) { Remove-Item $log -Force }
 
@@ -28,9 +28,14 @@ function Enviar($obj) {
 }
 function Sem([string]$t) { ($t.Normalize([Text.NormalizationForm]::FormD) -replace '\p{Mn}', '').Trim().ToLower() }
 
+# telefone de cada conversa (o WhatsApp manda as conversas com um id interno, …@lid): guardado neste PC
+$arqTel = Join-Path $base 'telefones.json'
+$tels = @{}
+if (Test-Path $arqTel) { try { (Get-Content $arqTel -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $tels[$_.Name] = [string]$_.Value } } catch {} }
+
 $feitos = @()
 while ($true) {
-  $espera = 120
+  $espera = 180
   try {
     $passo = 'sessão'
     $sess = @(Invoke-RestMethod "$api/sessions?name=inmovya" -Headers $h -TimeoutSec 10 | ForEach-Object { $_ }) | Where-Object { $_.name -eq 'inmovya' } | Select-Object -First 1
@@ -45,6 +50,7 @@ while ($true) {
         # o WhatsApp Web às vezes não lista as conversas de uma etiqueta: ela fica como estava (sem inventar "tirou")
         try { $chats = @(Invoke-RestMethod "$api/sessions/$id/labels/$([uri]::EscapeDataString($l.id))/chats" -Headers $h -TimeoutSec 60 | ForEach-Object { $_ }) }
         catch { $falhas += [string]$l.name; continue }
+        finally { Start-Sleep -Milliseconds 400 } # sem pressa: não estoura o limite de pedidos do OpenWA
         foreach ($c in $chats) {
           if ($c.isGroup) { continue }
           if (-not $porChat.ContainsKey($c.id)) { $porChat[$c.id] = @{ chat = $c.id; telefone = [string]$c.phone; nome = [string]$c.name; etiquetas = @() } }
@@ -52,6 +58,22 @@ while ($true) {
         }
       }
       $passo = 'envio para o Inmovya'
+      # acha o telefone das conversas novas (no máximo 150 por rodada, sem estourar o limite do OpenWA)
+      $passo = 'telefones das conversas'
+      $novos = 0
+      foreach ($c in @($porChat.Values)) {
+        if ($c.telefone.Length -ge 10) { $tels[$c.chat] = $c.telefone; continue }
+        if ($tels.ContainsKey($c.chat)) { $c.telefone = $tels[$c.chat]; continue }
+        if ($novos -ge 150) { continue }
+        $novos++
+        try {
+          $t = Invoke-RestMethod "$api/sessions/$id/contacts/$([uri]::EscapeDataString($c.chat))/phone" -Headers $h -TimeoutSec 15
+          $d = ([string]$(if ($t.phone) { $t.phone } else { $t.number })) -replace '\D', ''
+          if ($d.Length -ge 10) { $tels[$c.chat] = $d; $c.telefone = $d }
+        } catch {}
+        Start-Sleep -Milliseconds 300
+      }
+      if ($novos) { try { $tels | ConvertTo-Json -Compress | Set-Content -Path $arqTel -Encoding UTF8 } catch {} }
       if ($falhas.Count) { Anota "não listou as conversas de: $($falhas -join ', ')" }
       $r = Enviar @{ event = 'inmovya.etiquetas'; completo = ($falhas.Count -lt $labels.Count); todas = @($labels | ForEach-Object { [string]$_.name }); falhas = @($falhas); chats = @($porChat.Values); feitos = $feitos }
       $feitos = @()
@@ -79,6 +101,6 @@ while ($true) {
       }
       if ($feitos.Count) { $espera = 5 } # confirma logo e já lê de novo
     } else { $espera = 60 }
-  } catch { Anota "$passo -> $($_.Exception.Message)"; $espera = 60 }
+  } catch { Anota "$passo -> $($_.Exception.Message)"; $espera = if ("$($_.Exception.Message)" -match '429') { 600 } else { 90 } }
   Start-Sleep $espera
 }
