@@ -9,6 +9,7 @@ import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { BookOpen, Compass, FileUp, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { confirmar } from "@/lib/confirmar";
+import { LerProjeto } from "@/components/copiloto/LerProjeto";
 
 const db = supabase as any;
 type Item = { id: string; tipo: "orientacao" | "conhecimento"; titulo: string; conteudo: string; ativo: boolean; updated_at: string };
@@ -88,6 +89,8 @@ export function CopilotoTreino() {
           </button>
         ))}
       </div>
+
+      {tipo === "conhecimento" && !editando && <LerProjeto existentes={(itens || []).filter((i) => i.tipo === "conhecimento")} aoGuardar={ler} />}
 
       {editando ? (
         <div className="rounded-xl border p-3 space-y-2">

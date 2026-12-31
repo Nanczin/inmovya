@@ -267,6 +267,35 @@ ${FORMATO}`;
 
 // ---------- treino do Copiloto: orientações (sempre seguidas) e conhecimento (consultado quando precisa) ----------
 const normal = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+
+// ---------- Conhecimento de projeto: lê book, tabela, mapa… (o texto vem do navegador; os arquivos não ficam guardados) ----------
+async function pesquisarWeb(chave: string, pergunta: string): Promise<string> {
+  // modelos do Groq com busca na internet embutida
+  for (const modelo of ["groq/compound-mini", "groq/compound"]) {
+    try {
+      const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+        method: "POST",
+        headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ model: modelo, temperature: 0.2, max_tokens: 1400, messages: [{ role: "user", content: pergunta }] }),
+      });
+      if (r.status === 429) return "";
+      const j = await r.json().catch(() => null);
+      if (r.ok) { anotarUso(modelo, j, r.headers); const t = String(j?.choices?.[0]?.message?.content || "").trim(); if (t) return t; }
+      else console.error("pesquisarWeb", modelo, r.status, j?.error?.message);
+    } catch (e) { console.error("pesquisarWeb", (e as Error).message); }
+  }
+  return "";
+}
+async function wikipedia(termo: string): Promise<string> {
+  try {
+    const b = await fetch(`https://pt.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=1&srsearch=${encodeURIComponent(termo)}`).then((r) => r.json());
+    const titulo = b?.query?.search?.[0]?.title;
+    if (!titulo) return "";
+    const e = await fetch(`https://pt.wikipedia.org/api/rest_v1/page/summary/${encodeURIComponent(titulo)}`).then((r) => r.json());
+    return e?.extract ? `${titulo} (Wikipédia): ${e.extract}` : "";
+  } catch { return ""; }
+}
+
 async function lerTreino(sb: any, uid?: string) {
   let q = sb.from("copiloto_treino").select("id, tipo, titulo, conteudo").eq("ativo", true).order("updated_at", { ascending: false }).limit(300);
   if (uid) q = q.eq("user_id", uid);
@@ -293,7 +322,7 @@ function buscarConhecimento(conhec: any[], busca: string) {
     .sort((a, b) => b.p - a.p)
     .slice(0, 3);
   if (!pont.length) return { achou: false, dica: "Nada no conhecimento sobre isso. Diga que não tem essa informação guardada." };
-  return { achou: true, trechos: pont.map(({ x }) => ({ titulo: x.titulo, conteudo: corta(x.conteudo, 2600) })) };
+  return { achou: true, trechos: pont.map(({ x }, i) => ({ titulo: x.titulo, conteudo: corta(x.conteudo, i === 0 ? 7000 : 2600) })) };
 }
 
 // ---------- QuintoAndar: busca com filtros de verdade e ranking pelo perfil ----------
@@ -1230,6 +1259,54 @@ Deno.serve(async (req) => {
       return responder({ ok: true, ...(await buscarImoveisFontes(sb, cfg, u.user.id, corpo.perfil || {}, extra, corpo.fontes)), entendi_pedido: extra?.entendi || "" });
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
+
+    if (acao === "projeto_trecho") {
+      // 1ª passada: tira os fatos de um pedaço (book, tabela de preços, memorial…) sem inventar
+      const r = await chamarGroq(chave, modelo, [
+        { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo organizando o material de um empreendimento. Responda só JSON, em português correto." },
+        { role: "user", content: `Projeto: ${String(corpo.projeto || "?")}\nArquivo: ${String(corpo.arquivo || "")} (parte ${Number(corpo.parte) || 1})\n\n${corta(String(corpo.texto || ""), 18000)}\n\nTire TODOS os fatos úteis para vender, sem inventar nada: nome, incorporadora/construtora, endereço e bairro, referências de localização, entrega, torres/andares/unidades, tipologias (dorms, suítes, vagas, metragens), lazer, diferenciais, especificações, condições e fluxo de pagamento, e a tabela de preços. Na tabela, guarde o PREÇO DE TABELA (cheio) por unidade ou tipologia — nunca descontos, bônus ou "novo valor". Se a tabela for grande, resuma por tipologia/final (faixa de preço e de metragem) e liste até 25 unidades representativas.\nResponda: {"fatos":"texto em tópicos curtos"}` },
+      ], 2200);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
+      return responder(r.json?.fatos ? { ok: true, fatos: String(r.json.fatos) } : { ok: false, erro: r.erro || "Não consegui ler esse pedaço." });
+    }
+
+    if (acao === "ficha_projeto") {
+      // 2ª passada: junta os fatos (+ pesquisa da incorporadora e da região na internet) numa ficha só
+      const projeto = String(corpo.projeto || "").trim();
+      const fatos = corta(String(corpo.fatos || ""), 20000);
+      const atual = corta(String(corpo.atual || ""), 9000);
+      let web = "";
+      if (corpo.pesquisar) {
+        let inc = String(corpo.incorporadora || "").trim();
+        let regiaoAchada = "";
+        if (!inc || !corpo.regiao) {
+          const q = await chamarGroq(chave, modelo, [{ role: "user", content: `Do material abaixo, diga a incorporadora/construtora e a localização (rua se houver, bairro, cidade) do empreendimento ${projeto}. Responda só JSON {"incorporadora":"","regiao":""}.\n\n${corta(fatos, 6000)}` }], 200);
+          inc ||= String(q.json?.incorporadora || "").trim();
+          regiaoAchada = String(q.json?.regiao || "").trim();
+        }
+        const p1 = inc ? await pesquisarWeb(chave, `Pesquise na internet e resuma em português, em tópicos curtos e com as fontes: histórico da incorporadora/construtora "${inc}" (São Paulo): fundação, tamanho, principais empreendimentos entregues, se costuma entregar no prazo, reputação (Reclame Aqui, notícias), selos/prêmios. Depois, se achar, o empreendimento "${projeto}": lançamento, entrega prevista e o que se fala dele.`) : "";
+        const reg = String(corpo.regiao || regiaoAchada || "").trim();
+        const p2 = reg ? await pesquisarWeb(chave, `Pesquise na internet e resuma em português, em tópicos curtos: o que tem perto de ${reg}, São Paulo (metrô e distância a pé, avenidas, shoppings, parques, hospitais, escolas, faculdades, polos de emprego), perfil do bairro, valor médio do m² e do aluguel, e projetos que estão valorizando a região.`) : "";
+        const wk = inc && !p1 ? await wikipedia(`${inc} incorporadora`) : "";
+        web = [p1 && `INCORPORADORA E PROJETO (internet):\n${p1}`, wk, p2 && `REGIÃO (internet):\n${p2}`].filter(Boolean).join("\n\n");
+      }
+      const r = await chamarGroq(chave, modelo, [
+        { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo, focado em investidores. Monta a ficha de conhecimento de um empreendimento para o Copiloto consultar. Responda só JSON, em português correto." },
+        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha o que continua certo e atualize com o material novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; não invente):
+## Resumo (3 linhas: o que é, onde, para quem)
+## Incorporadora (quem é, histórico, entregas, reputação — diga a fonte quando vier da internet)
+## Localização (bairro e referências; perto de quê, metrô a pé; perfil da região). Coloque o endereço com rua numa linha separada começando com "Endereço (só para o corretor, não mandar ao cliente):"
+## Produto (torres, andares, unidades, entrega mês/ano, tipologias com dorms/suítes/vagas/metragens)
+## Lazer e diferenciais
+## Tabela de preços (preço de tabela cheio, por tipologia/final; faixa e unidades exemplo; data da tabela se tiver). Nunca escreva descontos, bônus ou "novo valor".
+## Condições e fluxo de pagamento
+## Argumentos para investidor (aluguel estimado e rentabilidade pela referência de 1% ao mês, valorização da região, liquidez)
+## Pontos de atenção (o que o material não diz e vale confirmar)
+Responda: {"titulo":"Projeto — Nome do empreendimento (Bairro)","incorporadora":"","regiao":"bairro, cidade","ficha":"markdown"}` },
+      ], 3200);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
+      return responder(r.json?.ficha ? { ok: true, ...r.json, pesquisou: !!web } : { ok: false, erro: r.erro || "Não consegui montar a ficha." });
+    }
 
     if (acao === "book_dados") {
       // junta o que a IA viu em cada página do book e tira os dados do empreendimento para a apresentação
