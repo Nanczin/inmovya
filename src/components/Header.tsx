@@ -176,8 +176,8 @@ export function Header({
       </div>
 
       <div className="flex items-center gap-0.5 shrink-0">
-        <button type="button" className="h-11 w-11 inline-flex items-center justify-center rounded-full hover:bg-muted/60 active:scale-95 transition" onClick={() => abrirCopiloto()} aria-label="Abrir o Movy, Copiloto Inmovya">
-          <MovyAvatar size={38} />
+        <button type="button" className="h-9 w-9 inline-flex items-center justify-center rounded-md hover:bg-muted/60 active:scale-95 transition" onClick={() => abrirCopiloto()} aria-label="Abrir o Movy, Copiloto Inmovya">
+          <MovyAvatar size={26} />
         </button>
         <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => setIsSearchOpen(true)} aria-label="Buscar">
           <Search className="w-5 h-5" />
