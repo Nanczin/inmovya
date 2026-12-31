@@ -1299,7 +1299,7 @@ Deno.serve(async (req) => {
       }
       const r = await chamarGroq(chave, modelo, [
         { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo, focado em investidores. Monta a ficha de conhecimento de um empreendimento para o Copiloto consultar. Responda só JSON, em português correto." },
-        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha o que continua certo e atualize com o material novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; NÃO invente nada — vagas, lazer, números, percentuais: só o que estiver no material ou na pesquisa):
+        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha o que continua certo e atualize com o material novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; NÃO invente nada — vagas, lazer, números, percentuais: só o que estiver no material ou na pesquisa. Número de unidade (ex.: "unidade 32") NÃO é quantidade de unidades. Se o material não diz vagas, não escreva vagas. Proximidades e projetos da região só se vierem da pesquisa, com a fonte):
 ## Resumo (3 linhas: o que é, onde, para quem)
 ## Incorporadora (quem é, histórico, entregas, reputação — diga a fonte quando vier da internet)
 ## Localização (bairro e referências; perto de quê, metrô a pé; perfil da região). Coloque o endereço com rua numa linha separada começando com "Endereço (só para o corretor, não mandar ao cliente):"
