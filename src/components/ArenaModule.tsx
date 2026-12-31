@@ -5,6 +5,7 @@ import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { DefinirMetasDialog } from "@/components/arena/DefinirMetasDialog";
 import { FocoDoDia } from "@/components/hoje/FocoDoDia";
+import { RoteiroDoDia } from "@/components/hoje/RoteiroDoDia";
 import { useLeads } from "@/context/LeadsContext";
 import { Check, Flame, Lock, MessageCircle, Phone, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
 import { toast as toastSonner } from "sonner";
@@ -473,6 +474,19 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [leads]
   );
+  // números do roteiro do dia
+  const leads70 = useMemo(() => (leads as any[]).filter((l) => ["70%", "75%"].includes(String(l.status || "").trim())).length, [leads]);
+  const comDisparo = useMemo(() => (leads as any[]).filter((l) => (l.tags || []).some((t: string) => /^disparo$/i.test(String(t).trim()))).length, [leads]);
+  const [quentesIA, setQuentesIA] = useState(0);
+  useEffect(() => {
+    (supabase as any).from("lead_ia").select("lead_id", { count: "exact", head: true }).eq("temperatura", "quente").then((r: any) => setQuentesIA(r.count || 0));
+  }, []);
+  const ultimoDiaUtil = useMemo(() => {
+    const d = new Date(hoje);
+    do d.setDate(d.getDate() - 1); while (!ehDiaUtil(d));
+    return chave(d);
+  }, [kHoje]);
+  const nineBoxFeito = !!linhas[ultimoDiaUtil];
   const [agenda, setAgenda] = useState<any[]>([]);
   useEffect(() => {
     let vivo = true;
@@ -572,7 +586,24 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
         </button>
       </section>
 
-      <FocoDoDia onIr={onIr} soTarefas />
+      <div className="grid gap-4 lg:grid-cols-5 items-start">
+        <div className="lg:col-span-3">
+          <RoteiroDoDia
+            onIr={onIr}
+            leads70={leads70}
+            responderam={(leads as any[]).filter((l) => /^respondeu$/i.test(String(l.status || "").trim())).length}
+            quentes={quentesIA}
+            esteiraHoje={naEsteiraHoje}
+            disparo={comDisparo}
+            ligacoes={dHoje.ligacoes}
+            metaLigacoes={metas.diaLigacoes}
+            nineBoxFeito={nineBoxFeito}
+          />
+        </div>
+        <div className="lg:col-span-2">
+          <FocoDoDia onIr={onIr} soTarefas />
+        </div>
+      </div>
 
       <DefinirMetasDialog open={!!editando} onOpenChange={(v) => !v && setEditando(null)} onSalvo={setMetas} />
     </div>
