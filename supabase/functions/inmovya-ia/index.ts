@@ -900,7 +900,7 @@ const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "excluir_lead", description: "EXCLUI o lead para sempre (não tem como desfazer). Só chame com confirmado=true DEPOIS de perguntar 'Posso excluir X? Não dá para desfazer.' e o Estevão responder que sim.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, confirmado: { type: "boolean" } }, required: ["confirmado"] } } },
   { type: "function", function: { name: "colocar_na_esteira", description: "Coloca o lead numa esteira de follow-up (começa no 1º passo, ou no passo pedido). Não manda mensagem agora: o envio sai quando as esteiras rodarem.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, esteira: { type: "string", description: "nome da esteira" }, passo: { type: "integer", description: "1 = D1 (padrão)" } }, required: ["esteira"] } } },
   { type: "function", function: { name: "tirar_da_esteira", description: "Tira o lead da esteira em que ele está.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
-  { type: "function", function: { name: "editar_tarefa", description: "Remarca, renomeia ou apaga uma tarefa/lembrete. Ache a tarefa com agenda antes (use o id).", parameters: { type: "object", properties: { tarefa_id: { type: "string" }, titulo: { type: "string" }, descricao: { type: "string" }, quando: { type: "string", description: "nova data ISO com -03:00" }, apagar: { type: "boolean" } }, required: ["tarefa_id"] } } },
+  { type: "function", function: { name: "editar_tarefa", description: "Remarca, renomeia ou apaga uma tarefa/lembrete. Passe o id (da agenda) ou busca = parte do título ou o nome do lead.", parameters: { type: "object", properties: { tarefa_id: { type: "string" }, busca: { type: "string", description: "parte do título ou nome do lead" }, titulo: { type: "string" }, descricao: { type: "string" }, quando: { type: "string", description: "nova data ISO com -03:00" }, apagar: { type: "boolean" } } } } },
   { type: "function", function: { name: "agendar_mensagem", description: "Agenda uma mensagem de WhatsApp para um lead numa data/hora. MANDA MENSAGEM: só com permissão (mostre o texto exato, a data e pergunte 'Posso agendar?').", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" }, quando: { type: "string", description: "ISO com -03:00" }, confirmado: { type: "boolean" } }, required: ["texto", "quando", "confirmado"] } } },
   { type: "function", function: { name: "cancelar_mensagem_agendada", description: "Cancela uma mensagem agendada de um lead (que ainda não saiu).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
   { type: "function", function: { name: "registrar_numeros_do_dia", description: "Registra os números do dia em Relatórios (nine box): interações, negociações, visitas, documentações e vendas. Soma ao que já tem, a menos que substituir=true.", parameters: { type: "object", properties: { dia: { type: "string", description: "AAAA-MM-DD (padrão hoje)" }, interacoes: { type: "integer" }, negociacoes: { type: "integer" }, visitas: { type: "integer" }, documentacoes: { type: "integer" }, vendas: { type: "integer" }, substituir: { type: "boolean" } } } } },
@@ -1118,6 +1118,14 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       if (isNaN(q.getTime())) return { erro: "Data/hora inválida (use ISO, ex.: 2026-12-26T10:00:00-03:00)." };
       const titulo = String(a?.titulo || "").trim().slice(0, 140);
       if (!titulo) return { erro: "Falta o título." };
+      // tarefa sobre um lead sem o lead ligado: tenta achar pelo nome que está no título
+      if (!leadId) {
+        const { data: cands } = await sb.from("leads").select("id, nome").limit(2000);
+        const tn = normal(titulo);
+        const achados = ((cands || []) as any[]).filter((l) => String(l.nome || "").trim().length >= 4 && tn.includes(normal(String(l.nome)).trim()));
+        achados.sort((x, y) => String(y.nome).length - String(x.nome).length);
+        if (achados[0]) { leadId = achados[0].id; leadNome = achados[0].nome; }
+      }
       const { data, error } = await sb.from("tasks").insert({ user_id: ctx?.uid, lead_id: leadId, title: titulo, description: String(a?.descricao || "Criada pelo Copiloto."), due_date: q.toISOString(), status: "pending" }).select("id").single();
       if (error) return { erro: error.message };
       const quando = q.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
@@ -1280,9 +1288,18 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       return { ok: true, lead: r.lead.nome };
     }
     case "editar_tarefa": {
-      const id = String(a?.tarefa_id || "");
-      const { data: t } = await sb.from("tasks").select("id, title").eq("id", id).maybeSingle();
-      if (!t) return { erro: "Não achei essa tarefa (use o id que veio da agenda)." };
+      let id = String(a?.tarefa_id || "");
+      let { data: t } = id ? await sb.from("tasks").select("id, title").eq("id", id).maybeSingle() : { data: null };
+      if (!t) {
+        // sem id: acha pela busca no título ou pelo lead
+        const termo = String(a?.busca || a?.nome || "").trim();
+        if (!termo) return { erro: "Diga qual tarefa (id da agenda, parte do título ou o nome do lead)." };
+        let { data: ts } = await sb.from("tasks").select("id, title, due_date").neq("status", "completed").ilike("title", `%${termo.replace(/[%,()]/g, " ")}%`).order("due_date").limit(5);
+        if (!ts?.length) { const r = await acharLead(sb, { nome: termo }); if (r.lead) ({ data: ts } = await sb.from("tasks").select("id, title, due_date").neq("status", "completed").eq("lead_id", r.lead.id).order("due_date").limit(5)); }
+        if (!ts?.length) return { erro: `Não achei tarefa pendente com "${termo}".` };
+        if (ts.length > 1) return { erro: "Mais de uma tarefa: pergunte qual.", opcoes: ts.map((x: any) => ({ id: x.id, titulo: x.title, quando: x.due_date })) };
+        t = ts[0]; id = ts[0].id;
+      }
       if (a?.apagar) {
         const { error } = await sb.from("tasks").delete().eq("id", id);
         if (error) return { erro: error.message };
