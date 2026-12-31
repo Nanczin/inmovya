@@ -379,11 +379,11 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
         <button
           type="button"
           onClick={() => setAberto(true)}
-          className="hidden md:flex fixed z-40 right-0 top-1/2 -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-2xl bg-gradient-to-b from-[#013459] to-[#0b4a7a] text-white pl-1.5 pr-1 py-2.5 shadow-lg ring-2 ring-amber-400/70 hover:pl-3 transition-all print:hidden"
+          className="hidden md:flex fixed z-40 right-0 top-1/2 -translate-y-1/2 w-11 flex-col items-center gap-1.5 rounded-l-2xl bg-gradient-to-b from-[#013459] to-[#0b4a7a] text-white py-2.5 shadow-lg ring-2 ring-amber-400/70 hover:w-12 transition-all print:hidden"
           title="Movy, o Copiloto Inmovya (Alt+C)"
           aria-label="Abrir o Movy, Copiloto Inmovya"
         >
-          <MovyAvatar size={42} title="Movy" />
+          <MovyAvatar size={32} title="Movy" />
           <span className="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Movy</span>
         </button>
       )}
