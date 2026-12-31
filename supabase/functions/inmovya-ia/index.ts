@@ -884,6 +884,7 @@ const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "metricas_e_metas", description: "Metas do mês (vendas, VGV, visitas, negociações, interações, ligações…) e os números registrados nos Relatórios (nine box) no mês.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
+  { type: "function", function: { name: "guardar_conhecimento", description: "Guarda ou atualiza o conhecimento do Copiloto (projetos, preços, fluxos, condições, roteiros, objeções, regras). Use SEMPRE que o Estevão pedir para colocar/guardar/salvar/atualizar algo no conhecimento ou na memória, ou quando ele corrigir uma informação de projeto. Para um projeto que já existe, passe o mesmo titulo (ou parte dele) e modo 'atualizar' com o conteúdo novo: as informações novas substituem as antigas que contradizem.", parameters: { type: "object", properties: { titulo: { type: "string", description: "título do conhecimento, ex.: Projeto — Paes & Gregori SCP Brooklin" }, conteudo: { type: "string", description: "o que guardar, em tópicos curtos (markdown). Só o preço de tabela cheio; nunca descontos." }, modo: { type: "string", description: "novo, adicionar (no fim) ou atualizar (junta com o que existe e corrige o que mudou)" } }, required: ["titulo", "conteudo"] } } },
   { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
   { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar (prontos/usados) e no Órulo (lançamentos e empreendimentos) com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Entende também situação (pronto, usado, na planta, em obra, lançamento), prazo de entrega e construtora. Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, nome: { type: "string", description: "nome do lead que vai receber (se n\u00e3o tiver o id)" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" }, etapa: { type: "string", description: "situação: pronto, pronto_novo, usado, planta, lancamento ou em_obra" }, entrega_ate: { type: "string", description: "entrega até AAAA-MM (ex.: próximo de entregar = hoje + 12 meses)" }, construtora: { type: "string", description: "nome da construtora/incorporadora" }, ordenar: { type: "string", description: "menor_preco, maior_preco, maior_area, rentabilidade ou entrega" }, fontes: { type: "array", items: { type: "string" }, description: "onde buscar: quintoandar (prontos/usados) e/ou orulo (lançamentos e empreendimentos). Vazio = o que o corretor marcou." } } } } },
   // ---- ações: o Copiloto também FAZ coisas no Inmovya (fica tudo no Histórico como "Copiloto") ----
@@ -1157,6 +1158,36 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       ctx?.ui.push({ tipo: "tela", tela: String(a?.tela || ""), lead_id: a?.lead_id || null, rotulo: a?.rotulo || null });
       return { ok: true };
     }
+    case "guardar_conhecimento": {
+      const titulo = String(a?.titulo || "").trim().slice(0, 140);
+      let conteudo = String(a?.conteudo || "").trim().split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
+      if (!titulo || !conteudo) return { erro: "faltou o título ou o conteúdo" };
+      const modo = String(a?.modo || "atualizar");
+      const { data: todos } = await sb.from("copiloto_treino").select("id, titulo, conteudo").eq("tipo", "conhecimento");
+      const tn = normal(titulo);
+      const alvo = modo === "novo" ? null : ((todos || []) as any[]).find((x) => normal(x.titulo) === tn) || ((todos || []) as any[]).find((x) => normal(x.titulo).includes(tn) || tn.includes(normal(x.titulo)));
+      if (!alvo) {
+        const { error } = await sb.from("copiloto_treino").insert({ tipo: "conhecimento", titulo, conteudo, ativo: true });
+        if (error) return { erro: error.message };
+        ctx?.feitas.push(`Conhecimento novo: ${titulo}`);
+        return { ok: true, criado: titulo };
+      }
+      if (modo === "adicionar") {
+        conteudo = `${alvo.conteudo.trim()}\n\n--- adicionado em ${hojeSP().toLocaleDateString("pt-BR")} ---\n${conteudo}`;
+      } else {
+        // atualizar: a IA junta o que já existe com o novo, e o novo vence quando contradiz
+        const r = await chamarGroq(String(ctx?.cfg?.groq_key || ""), "", [
+          { role: "system", content: "Você atualiza a ficha de conhecimento de um corretor. Responda só JSON, em português correto." },
+          { role: "user", content: `FICHA ATUAL:\n${corta(alvo.conteudo, 9000)}\n\nINFORMAÇÃO NOVA (vale mais que a atual quando contradiz):\n${corta(conteudo, 5000)}\n\nDevolva a ficha inteira atualizada em markdown: troque o que mudou (preços, fluxo, datas…), refaça as contas que dependem disso (ex.: rentabilidade de 1% ao mês sobre o preço novo), apague o que ficou errado ou estimado, mantenha o resto. Nunca escreva descontos. Responda {"ficha":"..."}` },
+        ], 3200);
+        if (!r.json?.ficha) return { erro: r.erro === "limite" ? "o limite grátis da IA encheu agora; tente de novo em 1 minuto" : r.erro || "não consegui juntar a ficha" };
+        conteudo = String(r.json.ficha).split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
+      }
+      const { error } = await sb.from("copiloto_treino").update({ conteudo, ativo: true, updated_at: new Date().toISOString() }).eq("id", alvo.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Conhecimento atualizado: ${alvo.titulo}`);
+      return { ok: true, atualizado: alvo.titulo };
+    }
     case "consultar_conhecimento": {
       const t = await lerTreino(sb);
       return buscarConhecimento(t.conhec, String(a?.busca || ""));
@@ -1176,7 +1207,7 @@ Voc\u00ea trabalha s\u00f3 com os leads do FUNIL: etapas 20%, 50%, 70% e os que 
 Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
 Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente.
-VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, criar tarefa/lembrete, concluir tarefa, anotar, mexer em tags ou observações), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
+VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, criar tarefa/lembrete, concluir tarefa, anotar, mexer em tags ou observações, GUARDAR OU ATUALIZAR CONHECIMENTO), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. NUNCA diga "vou registrar", "registrei" ou "anotei" sem ter chamado a ferramenta e recebido ok — se a ferramenta der erro, diga o erro. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
 Para saber o que um lead falou ou pediu (inclusive em áudio ou foto), use ler_conversa — não adivinhe pela análise antiga.
 Ações que MANDAM MENSAGEM no WhatsApp (enviar mensagem a um lead, rodar esteiras) só com permissão do Estevão: 1) diga exatamente o que vai fazer (para quem, quantos leads, e o TEXTO exato da mensagem) e pergunte "Posso?"; 2) quando ele responder que sim/pode/manda, chame executar_com_permissao — e aí a ação acontece de verdade. Se ele já pediu de forma direta ("roda as esteiras", "pode rodar"), isso já é a permissão para rodar_esteiras. "Analisa os leads" e "confere as etiquetas" não mandam mensagem: execute direto com executar_com_permissao.
 Nunca use tabelas com | nas respostas: use listas curtas.
