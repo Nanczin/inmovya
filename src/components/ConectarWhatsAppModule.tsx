@@ -95,7 +95,7 @@ export function ConectarWhatsAppModule({ embutido = false }: { embutido?: boolea
             </div>
             <ol className="list-decimal pl-5 text-sm space-y-1">
               <li>
-                Na Área de Trabalho do PC, dê dois cliques em <b>Conectar o WhatsApp</b>.
+                Na Área de Trabalho do PC, dê dois cliques em <b>Ligar OpenWA</b>.
               </li>
               <li>Espere uns 30 segundos — esta tela atualiza sozinha.</li>
               <li>
