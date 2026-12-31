@@ -1,8 +1,12 @@
-// Movy: o avatar do Copiloto Inmovya. Uma casinha azul com telhado âmbar que pisca, balança de leve
-// e, quando está pensando, olha de um lado para o outro. Sem animação para quem pediu menos movimento.
-type Props = { size?: number; pensando?: boolean; className?: string; title?: string };
+// Movy: o avatar do Copiloto Inmovya — um corretor robô de terno e gravata âmbar, segurando a chave do imóvel.
+// Pisca os olhos de LED, a antena acende, balança de leve e acena com a chave. Pensando: os olhos "carregam".
+// Sem animação para quem pediu menos movimento no sistema.
+import { useId } from "react";
 
-export function MovyAvatar({ size = 28, pensando = false, className = "", title = "Movy" }: Props) {
+type Props = { size?: number; pensando?: boolean; className?: string; title?: string; fundo?: boolean };
+
+export function MovyAvatar({ size = 32, pensando = false, className = "", title = "Movy", fundo = true }: Props) {
+  const corte = `mv-${useId().replace(/[^a-zA-Z0-9]/g, "")}`;
   return (
     <svg
       width={size}
@@ -10,42 +14,65 @@ export function MovyAvatar({ size = 28, pensando = false, className = "", title 
       viewBox="0 0 64 64"
       role="img"
       aria-label={title}
-      className={`movy ${pensando ? "movy-pensando" : ""} ${className}`}
+      className={`movy shrink-0 ${pensando ? "movy-pensando" : ""} ${className}`}
     >
       <title>{title}</title>
       <style>{`
-        .movy .movy-corpo { transform-origin: 32px 56px; animation: movy-bob 3.2s ease-in-out infinite; }
-        .movy .movy-olho { transform-box: fill-box; transform-origin: center; animation: movy-pisca 4.6s infinite; }
-        .movy .movy-olhar { animation: none; }
-        .movy-pensando .movy-olhar { animation: movy-olha 1.6s ease-in-out infinite; }
-        .movy-pensando .movy-faisca { animation: movy-faisca 1.2s ease-in-out infinite; }
-        .movy .movy-faisca { transform-box: fill-box; transform-origin: center; animation: movy-faisca 3.2s ease-in-out infinite; }
-        @keyframes movy-bob { 0%,100% { transform: translateY(0) rotate(0deg); } 50% { transform: translateY(-2px) rotate(-2deg); } }
-        @keyframes movy-pisca { 0%,92%,100% { transform: scaleY(1); } 95% { transform: scaleY(0.1); } }
-        @keyframes movy-olha { 0%,100% { transform: translateX(0); } 30% { transform: translateX(-2.5px); } 70% { transform: translateX(2.5px); } }
-        @keyframes movy-faisca { 0%,100% { opacity: .55; transform: scale(.8); } 50% { opacity: 1; transform: scale(1.1); } }
+        .movy .mv-corpo { transform-origin: 32px 60px; animation: mv-bob 3.4s ease-in-out infinite; }
+        .movy .mv-olho { transform-box: fill-box; transform-origin: center; animation: mv-pisca 4.2s infinite; }
+        .movy .mv-luz { animation: mv-luz 2s ease-in-out infinite; }
+        .movy .mv-braco { transform-origin: 47px 44px; animation: mv-acena 5s ease-in-out infinite; }
+        .movy-pensando .mv-olho { animation: mv-carrega 0.9s ease-in-out infinite; }
+        .movy-pensando .mv-olho2 { animation-delay: .3s; }
+        .movy-pensando .mv-luz { animation-duration: .6s; }
+        @keyframes mv-bob { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-1.6px); } }
+        @keyframes mv-pisca { 0%,90%,100% { transform: scaleY(1); } 94% { transform: scaleY(.15); } }
+        @keyframes mv-luz { 0%,100% { opacity: .45; } 50% { opacity: 1; } }
+        @keyframes mv-acena { 0%,70%,100% { transform: rotate(0deg); } 76% { transform: rotate(-22deg); } 82% { transform: rotate(4deg); } 88% { transform: rotate(-18deg); } 94% { transform: rotate(0deg); } }
+        @keyframes mv-carrega { 0%,100% { transform: scaleY(1); opacity: 1; } 50% { transform: scaleY(.35); opacity: .5; } }
         @media (prefers-reduced-motion: reduce) { .movy * { animation: none !important; } }
       `}</style>
-      <g className="movy-corpo">
-        {/* faísca da IA na ponta do telhado */}
-        <path className="movy-faisca" d="M32 1.5l1.6 3.4 3.4 1.6-3.4 1.6L32 11.5l-1.6-3.4-3.4-1.6 3.4-1.6z" fill="#fbbf24" />
-        {/* telhado */}
-        <path d="M8 29 L32 11 L56 29" fill="none" stroke="#f59e0b" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
-        {/* corpo */}
-        <path d="M13 28 L32 14.5 L51 28 V50 a6 6 0 0 1 -6 6 H19 a6 6 0 0 1 -6 -6 Z" fill="#0b4a7a" stroke="#013459" strokeWidth="2" strokeLinejoin="round" />
-        {/* rosto */}
-        <rect x="18" y="30" width="28" height="19" rx="9" fill="#e0f2fe" />
-        <g className="movy-olhar">
-          <ellipse className="movy-olho" cx="26" cy="38.5" rx="3" ry="3.6" fill="#013459" />
-          <ellipse className="movy-olho" cx="38" cy="38.5" rx="3" ry="3.6" fill="#013459" />
-          <circle cx="27" cy="37.3" r="1" fill="#fff" />
-          <circle cx="39" cy="37.3" r="1" fill="#fff" />
+      <defs>
+        <clipPath id={corte}>
+          <circle cx="32" cy="32" r="30" />
+        </clipPath>
+      </defs>
+      {fundo && <circle cx="32" cy="32" r="31" fill="#e0f2fe" />}
+      <g clipPath={fundo ? `url(#${corte})` : undefined}>
+      <g className="mv-corpo">
+        {/* antena */}
+        <line x1="32" y1="8" x2="32" y2="14" stroke="#013459" strokeWidth="2.2" strokeLinecap="round" />
+        <circle className="mv-luz" cx="32" cy="7" r="3" fill="#f59e0b" />
+        {/* terno */}
+        <path d="M14 62 C14 49 21 44 32 44 C43 44 50 49 50 62 Z" fill="#013459" />
+        {/* camisa + gravata */}
+        <path d="M27 44.5 L32 52 L37 44.5 Z" fill="#fff" />
+        <path d="M30.6 46.5 L33.4 46.5 L34.4 49 L32 58 L29.6 49 Z" fill="#f59e0b" />
+        {/* lapelas */}
+        <path d="M27 44.5 L32 52 L28 55 L23.5 46.5 Z" fill="#0b4a7a" />
+        <path d="M37 44.5 L32 52 L36 55 L40.5 46.5 Z" fill="#0b4a7a" />
+        {/* pescoço */}
+        <rect x="28.5" y="38" width="7" height="7" rx="1.5" fill="#94a3b8" />
+        {/* cabeça */}
+        <rect x="15" y="14" width="34" height="27" rx="9" fill="#2563eb" stroke="#013459" strokeWidth="2" />
+        <rect x="11.5" y="22" width="4" height="10" rx="2" fill="#013459" />
+        <rect x="48.5" y="22" width="4" height="10" rx="2" fill="#013459" />
+        {/* visor */}
+        <rect x="19" y="19" width="26" height="15" rx="6" fill="#013459" />
+        <rect className="mv-olho" x="23.5" y="22.5" width="5" height="7" rx="2.5" fill="#67e8f9" />
+        <rect className="mv-olho mv-olho2" x="35.5" y="22.5" width="5" height="7" rx="2.5" fill="#67e8f9" />
+        {/* sorriso de LED */}
+        <path d="M27.5 36.5 q4.5 3 9 0" fill="none" stroke="#fde68a" strokeWidth="2" strokeLinecap="round" />
+        {/* braço acenando com a chave */}
+        <g className="mv-braco">
+          <path d="M46 47 L53 38" stroke="#013459" strokeWidth="5" strokeLinecap="round" />
+          <circle cx="54" cy="36.5" r="2.8" fill="#94a3b8" />
+          <circle cx="56.5" cy="31" r="3.2" fill="none" stroke="#f59e0b" strokeWidth="2.2" />
+          <path d="M55.6 34 L54.2 39.5 M54.7 37.6 L56.6 38.1" stroke="#f59e0b" strokeWidth="2" strokeLinecap="round" />
         </g>
-        <path d="M28.5 44 q3.5 2.6 7 0" fill="none" stroke="#013459" strokeWidth="1.8" strokeLinecap="round" />
-        {/* bochechas */}
-        <circle cx="21.5" cy="43" r="1.6" fill="#fbbf24" opacity=".7" />
-        <circle cx="42.5" cy="43" r="1.6" fill="#fbbf24" opacity=".7" />
       </g>
+      </g>
+      {fundo && <circle cx="32" cy="32" r="31" fill="none" stroke="#f59e0b" strokeWidth="2" />}
     </svg>
   );
 }
