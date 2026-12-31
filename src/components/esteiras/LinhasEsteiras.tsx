@@ -261,7 +261,6 @@ export function LinhasEsteiras({ esteiras, passosDe, leads, fimDeHoje, seleciona
           </div>
         );
       })}
-      <p className="text-xs text-muted-foreground px-1">Bolinha colorida = tem lead ali · anel = envia hoje · clique numa bolinha para ver os leads e a mensagem do passo.</p>
     </div>
   );
 }

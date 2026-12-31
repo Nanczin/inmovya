@@ -27,7 +27,7 @@ export const lerPiloto = (): ConfigPiloto => {
     const v = JSON.parse(localStorage.getItem(CHAVE) || "null");
     if (!v) return { ...PILOTO_PADRAO };
     return {
-      ativo: !!v.ativo,
+      ativo: false, // piloto automático desligado (dez/2026): as esteiras são enviadas pelo botão da tela
       horarios: Array.isArray(v.horarios) ? Array.from(new Set<string>(v.horarios.filter(horaValida))).sort() : PILOTO_PADRAO.horarios,
       soDiasUteis: v.soDiasUteis !== false,
       checarResposta: v.checarResposta !== false,

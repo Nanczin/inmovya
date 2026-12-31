@@ -1,6 +1,4 @@
-import { EntradaAutomatica } from "@/components/esteiras/EntradaAutomatica";
 import { SemRespostaEsteira } from "@/components/esteiras/SemRespostaEsteira";
-import { EntradaPorEtiqueta } from "@/components/esteiras/EntradaPorEtiqueta";
 import { FimDaEsteira } from "@/components/esteiras/FimDaEsteira";
 import { avisarTravaMudou } from "@/components/esteiras/TravaQuadro";
 import { travaAlarme, travaPode, travaRegistrar, travaResposta } from "@/lib/trava";
@@ -2192,131 +2190,16 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 </div>
               </div>
 
-              {/* Piloto automático */}
-              <div className={`rounded-2xl border p-4 flex flex-col gap-3 ${piloto.ativo ? "border-success/40 bg-success/[0.06]" : "bg-card"}`}>
-                <div className="flex flex-wrap items-center gap-3">
-                  <Bot className={`w-5 h-5 shrink-0 ${piloto.ativo ? "text-success" : "text-muted-foreground"}`} aria-hidden="true" />
-                  <div className="flex-1 min-w-[200px]">
-                    <div className="text-sm font-extrabold">Piloto automático {piloto.ativo ? "ligado" : "desligado"}</div>
-                    <div className="text-xs text-muted-foreground">
-                      {piloto.ativo
-                        ? piloto.horarios.length
-                          ? `Envia sozinho às ${piloto.horarios.join(" e ")}${piloto.soDiasUteis ? " (seg a sex)" : ""} · ${piloto.esteiras.length ? `só ${piloto.esteiras.map((id) => esteiras.find((e) => e.id === id)?.nome).filter(Boolean).join(", ")}` : "todas as esteiras"} · próximo: ${proximoEnvio(piloto) || "—"}`
-                          : "Escolha pelo menos um horário."
-                        : "Ligue para a fila do dia ser enviada sozinha nos horários que você escolher."}
-                    </div>
-                  </div>
-                  <Button variant="ghost" className="h-10 px-3 text-sm" onClick={() => setVerPiloto((v) => !v)} aria-expanded={verPiloto}>
-                    {verPiloto ? "Fechar" : "Horários"}
-                  </Button>
-                  <Switch
-                    checked={piloto.ativo}
-                    aria-label="Ligar piloto automático"
-                    onCheckedChange={(v) => {
-                      if (v) pedirPermissaoDeAviso();
-                      mudarPiloto({ ativo: v });
-                    }}
-                  />
+              {semWhatsHoje.length > 0 && (
+                <div className="text-xs rounded-lg bg-destructive/10 text-foreground px-3 py-2">
+                  <b>Números sem WhatsApp, excluídos do Inmovya:</b> {semWhatsHoje.join(", ")}
                 </div>
-                {verPiloto && (
-                  <div className="flex flex-col gap-3 border-t pt-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="text-xs font-semibold text-muted-foreground">Horários de envio:</span>
-                      {piloto.horarios.map((h) => (
-                        <span key={h} className="inline-flex items-center gap-1 h-9 pl-3 pr-1 rounded-lg border bg-card text-sm font-semibold tabular-nums">
-                          {h}
-                          <button
-                            type="button"
-                            className="p-1 text-muted-foreground hover:text-destructive"
-                            aria-label={`Tirar o horário ${h}`}
-                            onClick={() => mudarPiloto({ horarios: piloto.horarios.filter((x) => x !== h) })}
-                          >
-                            <XIcon className="w-3.5 h-3.5" />
-                          </button>
-                        </span>
-                      ))}
-                      <Input
-                        type="time"
-                        className="h-9 w-[120px]"
-                        aria-label="Adicionar horário"
-                        value={novoHorario}
-                        onChange={(ev) => setNovoHorario(ev.target.value)}
-                      />
-                      <Button
-                        variant="outline"
-                        className="h-9"
-                        disabled={!novoHorario}
-                        onClick={() => {
-                          mudarPiloto({ horarios: Array.from(new Set([...piloto.horarios, novoHorario])).sort() });
-                          setNovoHorario("");
-                        }}
-                      >
-                        <Plus className="w-4 h-4 mr-1" /> Adicionar
-                      </Button>
-                    </div>
-                    <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
-                      <Switch checked={piloto.soDiasUteis} onCheckedChange={(v) => mudarPiloto({ soDiasUteis: v })} />
-                      Só de segunda a sexta
-                    </label>
-                    <label className="flex items-center gap-2 text-sm cursor-pointer w-fit">
-                      <Switch checked={piloto.checarResposta} onCheckedChange={(v) => mudarPiloto({ checarResposta: v })} />
-                      Antes de enviar, conferir se o lead respondeu (se sim, sai da esteira e vai para Respondeu)
-                    </label>
-                    <div className="space-y-1.5">
-                      <div className="text-sm font-semibold">Quais esteiras o piloto executa</div>
-                      <div className="flex flex-wrap gap-1.5">
-                        <button
-                          type="button"
-                          onClick={() => mudarPiloto({ esteiras: [] })}
-                          className={`text-xs font-semibold rounded-full px-3 py-1.5 ${!piloto.esteiras.length ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
-                        >
-                          Todas
-                        </button>
-                        {esteiras.map((e) => {
-                          const marcada = piloto.esteiras.includes(e.id);
-                          return (
-                            <button
-                              key={e.id}
-                              type="button"
-                              onClick={() =>
-                                mudarPiloto({ esteiras: marcada ? piloto.esteiras.filter((x) => x !== e.id) : [...piloto.esteiras, e.id] })
-                              }
-                              className={`text-xs font-semibold rounded-full px-3 py-1.5 ${marcada ? "bg-primary text-primary-foreground" : "bg-card border hover:bg-muted"}`}
-                            >
-                              {marcada ? "✓ " : ""}
-                              {e.nome}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                    <p className="text-xs text-muted-foreground">
-                      Funciona com o Inmovya aberto numa aba do Chrome, com o Inmovya Scale e o WhatsApp Web.
-                    </p>
-                  </div>
-                )}
-                <div className="flex flex-wrap items-center gap-2 border-t pt-3 text-xs text-muted-foreground">
-                  <span className="flex-1 min-w-[200px]">
-                    Quem responder no WhatsApp sai da esteira sozinho.
-                  </span>
-                  <Button variant="outline" size="sm" className="h-8" disabled={conferindoRespostas} onClick={conferirRespostas}>
-                    {conferindoRespostas ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : null}
-                    Conferir respostas agora
-                  </Button>
+              )}
+              {respondidosHoje.length > 0 && (
+                <div className="text-xs rounded-lg bg-primary/10 text-foreground px-3 py-2">
+                  <b>Responderam e saíram da esteira:</b> {respondidosHoje.join(", ")}
                 </div>
-                {semWhatsHoje.length > 0 && (
-                  <div className="text-xs rounded-lg bg-destructive/10 text-foreground px-3 py-2">
-                    <b>Números sem WhatsApp, excluídos do Inmovya:</b> {semWhatsHoje.join(", ")}
-                  </div>
-                )}
-                {respondidosHoje.length > 0 && (
-                  <div className="text-xs rounded-lg bg-primary/10 text-foreground px-3 py-2">
-                    <b>Responderam e saíram da esteira:</b> {respondidosHoje.join(", ")}
-                  </div>
-                )}
-              </div>
-
-              <EntradaAutomatica esteiras={esteiras} />
+              )}
 
               {verAgendados && (
                 <div className="rounded-2xl border bg-card p-3 space-y-1 max-h-96 overflow-y-auto">
@@ -2586,17 +2469,10 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                   </div>
                 </SecaoConfig>
 
-                <SecaoConfig n={2} titulo="Como o lead entra nesta esteira" descricao="Escolha uma ou as duas formas. O lead sempre começa no 1º passo.">
-                  <div className="grid gap-1">
-                    <span className="text-xs font-semibold">Pela etiqueta do WhatsApp</span>
-                    {rascunho.esteira.id ? (
-                      <EntradaPorEtiqueta esteira={rascunho.esteira} esteiras={esteiras} />
-                    ) : (
-                      <p className="text-xs text-muted-foreground">Salve a esteira primeiro para ligar uma etiqueta.</p>
-                    )}
-                  </div>
+                <SecaoConfig n={2} titulo="Como o lead entra nesta esteira" descricao="O lead sempre começa no 1º passo.">
+                  {!rascunho.esteira.id && <p className="text-xs text-muted-foreground">Salve a esteira primeiro.</p>}
                   {rascunho.esteira.id && (
-                    <div className="grid gap-1 pt-2">
+                    <div className="grid gap-1">
                       <span className="text-xs font-semibold">Quando o lead parar de responder</span>
                       <SemRespostaEsteira esteiraId={rascunho.esteira.id} />
                     </div>
