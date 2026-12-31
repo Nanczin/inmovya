@@ -115,11 +115,6 @@ export function Header({
 
 
 
-        <Button variant="ghost" size="sm" className="gap-1.5 text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} title="Copiloto Inmovya (Alt+C)">
-          <Brain className="w-4 h-4" /> <span className="hidden lg:inline">Copiloto</span>
-        </Button>
-        {/* em tablet a barra fica estreita (menu lateral aberto): o status do WhatsApp só aparece em telas largas */}
-        <div className="hidden lg:block"><StatusWhatsApp /></div>
         <ThemeToggle />
 
         {/* Notifications */}
@@ -184,7 +179,6 @@ export function Header({
         <Button variant="ghost" size="icon" className="h-9 w-9 text-amber-600 dark:text-amber-300" onClick={() => abrirCopiloto()} aria-label="Abrir o Copiloto Inmovya">
           <Brain className="w-5 h-5" />
         </Button>
-        <StatusWhatsApp />
         <Button variant="ghost" size="icon" className="h-9 w-9" onClick={() => setIsSearchOpen(true)} aria-label="Buscar">
           <Search className="w-5 h-5" />
         </Button>

@@ -12,6 +12,10 @@ function Vivo { try { Invoke-RestMethod "$api/health/live" -TimeoutSec 3 | Out-N
 
 if (-not (Vivo)) {
   Diz 'Ligando o OpenWA...' 'Cyan'
+  # Chrome escondido que sobrou de outra vez trava a sessão ("The browser is already running"): fecha antes de ligar
+  $sess = Join-Path $app 'data\sessions'
+  Get-CimInstance Win32_Process -Filter "name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$sess*" } | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate -ErrorAction SilentlyContinue | Out-Null }
+  Get-ChildItem $sess -Recurse -Force -Include 'SingletonLock','SingletonCookie','SingletonSocket','lockfile' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
   Start-Process -FilePath 'node' -ArgumentList "`"$app\dist\main.js`"" -WorkingDirectory $app -WindowStyle Hidden -RedirectStandardOutput (Join-Path $base 'openwa.log') -RedirectStandardError (Join-Path $base 'openwa-erro.log')
   $ok = $false
   for ($i = 0; $i -lt 90; $i++) { Start-Sleep 2; if (Vivo) { $ok = $true; break } }
