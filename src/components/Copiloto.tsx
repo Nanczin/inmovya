@@ -15,7 +15,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
 import { lerConfig } from "@/lib/inmovyaIA";
-import { confirmar } from "@/lib/confirmar";
+import { toast } from "sonner";
 import { EnviarImovelDialog } from "@/components/EnviarImovelDialog";
 import { FontesBusca } from "@/components/FontesBusca";
 import { getFontes } from "@/lib/inmovyaIA";
@@ -219,6 +219,12 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   };
   useEffect(() => { if (verHistorico) carregarHistorico(); }, [verHistorico]);
   const guardando = useRef<number | null>(null);
+  const idConversa = useRef<string | null>(convId);
+  useEffect(() => { idConversa.current = convId; }, [convId]);
+  const [selecao, setSelecao] = useState<Set<string>>(new Set());
+  const [selecionando, setSelecionando] = useState(false);
+  const [confirmarExcluir, setConfirmarExcluir] = useState<string | null>(null); // id, ou "varias"
+  const [excluindo, setExcluindo] = useState(false);
   useEffect(() => {
     try {
       localStorage.setItem(CHAVE, JSON.stringify(msgs.slice(-40)));
@@ -232,28 +238,40 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
     if (guardando.current) window.clearTimeout(guardando.current);
     guardando.current = window.setTimeout(async () => {
       const titulo = String(msgs.find((m) => m.role === "user")?.content || "Conversa").replace(/\s+/g, " ").slice(0, 70);
-      const linha = { titulo, mensagens: msgs.slice(-80), updated_at: new Date().toISOString() };
-      if (convId) {
-        const { data } = await dbc.from("copiloto_conversas").update(linha).eq("id", convId).select("id");
-        if (data?.length) return;
-      }
-      const { data } = await dbc.from("copiloto_conversas").insert(linha).select("id").single();
-      if (data?.id) setConvId(data.id);
+      // o id nasce aqui (e não no banco): duas gravações seguidas não criam mais a mesma conversa duas vezes
+      const id = idConversa.current || crypto.randomUUID();
+      if (!idConversa.current) { idConversa.current = id; setConvId(id); }
+      const linha = { id, titulo, mensagens: msgs.slice(-80), updated_at: new Date().toISOString() };
+      await dbc.from("copiloto_conversas").upsert(linha, { onConflict: "id" });
     }, 1500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [msgs, pensando]);
-  const novaConversa = () => { setMsgs([]); setConvId(null); setVerHistorico(false); };
+  const novaConversa = () => { if (guardando.current) window.clearTimeout(guardando.current); idConversa.current = null; setMsgs([]); setConvId(null); setVerHistorico(false); };
   const abrirConversa = async (id: string) => {
     const { data } = await dbc.from("copiloto_conversas").select("mensagens").eq("id", id).maybeSingle();
     setMsgs(Array.isArray(data?.mensagens) ? data.mensagens : []);
     setConvId(id);
     setVerHistorico(false);
   };
-  const excluirConversa = async (id: string) => {
-    if (!(await confirmar("Excluir esta conversa do histórico?"))) return;
-    setHistorico((h) => h.filter((x) => x.id !== id));
-    await dbc.from("copiloto_conversas").delete().eq("id", id);
-    if (id === convId) { setMsgs([]); setConvId(null); }
+  // exclui uma ou várias (confirmação na própria lista, sem janela por cima do painel)
+  const excluirConversas = async (ids: string[]) => {
+    if (!ids.length) return;
+    setExcluindo(true);
+    if (ids.includes(convId || "")) {
+      if (guardando.current) window.clearTimeout(guardando.current);
+      idConversa.current = null;
+      setMsgs([]);
+      setConvId(null);
+    }
+    const { error } = await dbc.from("copiloto_conversas").delete().in("id", ids);
+    setExcluindo(false);
+    setConfirmarExcluir(null);
+    if (error) { toast.error(`Não consegui excluir: ${error.message}`); return; }
+    setHistorico((h) => h.filter((x) => !ids.includes(x.id)));
+    setSelecao(new Set());
+    setSelecionando(false);
+    toast.success(ids.length === 1 ? "Conversa excluída" : `${ids.length} conversas excluídas`);
+    carregarHistorico();
   };
 
   // abrir: botão do topo, a aba do canto ou Alt+C
@@ -372,13 +390,13 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
 
       <Sheet open={aberto} onOpenChange={setAberto}>
         <SheetContent side="right" className={`w-full p-0 flex flex-col gap-0 ${cheia ? "sm:w-full sm:max-w-none" : "sm:max-w-[460px]"}`}>
-          <SheetHeader className="px-4 pt-4 pb-2 border-b space-y-2">
+          <SheetHeader className="px-4 pt-4 pb-2 border-b space-y-2 text-left">
             <SheetTitle className="flex items-center gap-2 pr-8"><MovyAvatar size={42} pensando={pensando} /> <span className="leading-tight">Movy<span className="block text-[11px] font-normal text-muted-foreground">Copiloto Inmovya</span></span>
               <button type="button" onClick={alternarCheia} className="ml-auto hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-normal hover:bg-muted" title={cheia ? "Voltar ao painel lateral" : "Abrir em tela cheia"} aria-label={cheia ? "Sair da tela cheia" : "Tela cheia"}>
                 {cheia ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {cheia ? "Painel" : "Tela cheia"}
               </button>
             </SheetTitle>
-            <SheetDescription className="text-xs">Pergunte ou peça: ele consulta seus dados e faz tarefas no Inmovya. Mensagens e esteiras ele só envia depois que você disser que pode.</SheetDescription>
+            <SheetDescription className="text-xs text-left">Pergunte ou peça: ele consulta seus dados e faz tarefas no Inmovya. Mensagens e esteiras ele só envia depois que você disser que pode.</SheetDescription>
             <div className="flex gap-1">
               {(["conversa", "treinar", "leads"] as const).map((k) => (
                 <button key={k} type="button" onClick={() => setAba(k)} className={`px-3 py-1 rounded-full text-xs border ${aba === k ? "bg-[#013459] text-white border-[#013459]" : ""}`}>
@@ -398,21 +416,65 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
             </div>
           ) : verHistorico ? (
             <div className={`flex-1 overflow-y-auto py-3 space-y-2 text-sm ${cheia ? "px-[max(1rem,calc((100%-48rem)/2))]" : "px-4"}`}>
-              <div className="flex items-center gap-2">
-                <b className="flex-1">Conversas anteriores</b>
-                <Button size="sm" variant="outline" className="h-8 gap-1" onClick={novaConversa}><MessageSquarePlus className="w-4 h-4" /> Nova</Button>
-                <Button size="sm" variant="ghost" className="h-8" onClick={() => setVerHistorico(false)}>Voltar</Button>
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="flex-1 min-w-[9rem]">Conversas anteriores</b>
+                {historico.length > 0 && (
+                  <Button size="sm" variant={selecionando ? "secondary" : "ghost"} className="h-8" onClick={() => { setSelecionando((v) => !v); setSelecao(new Set()); setConfirmarExcluir(null); }}>
+                    {selecionando ? "Cancelar" : "Selecionar"}
+                  </Button>
+                )}
+                {!selecionando && <Button size="sm" variant="outline" className="h-8 gap-1" onClick={novaConversa}><MessageSquarePlus className="w-4 h-4" /> Nova</Button>}
+                {!selecionando && <Button size="sm" variant="ghost" className="h-8" onClick={() => setVerHistorico(false)}>Voltar</Button>}
               </div>
+              {selecionando && (
+                <div className="sticky top-0 z-10 flex items-center gap-2 rounded-xl border bg-card px-3 py-2">
+                  <label className="flex items-center gap-2 text-xs">
+                    <input type="checkbox" className="h-4 w-4" checked={selecao.size === historico.length && historico.length > 0} onChange={(e) => setSelecao(e.target.checked ? new Set(historico.map((c) => c.id)) : new Set())} />
+                    Todas
+                  </label>
+                  <span className="flex-1 text-xs text-muted-foreground">{selecao.size} selecionada{selecao.size === 1 ? "" : "s"}</span>
+                  {confirmarExcluir === "varias" ? (
+                    <>
+                      <span className="text-xs">Excluir {selecao.size}?</span>
+                      <Button size="sm" variant="destructive" className="h-8" disabled={excluindo} onClick={() => excluirConversas([...selecao])}>{excluindo ? <Loader2 className="w-4 h-4 animate-spin" /> : "Sim"}</Button>
+                      <Button size="sm" variant="ghost" className="h-8" onClick={() => setConfirmarExcluir(null)}>Não</Button>
+                    </>
+                  ) : (
+                    <Button size="sm" variant="destructive" className="h-8 gap-1" disabled={!selecao.size} onClick={() => setConfirmarExcluir("varias")}><Trash2 className="w-4 h-4" /> Excluir</Button>
+                  )}
+                </div>
+              )}
               {!historico.length && <p className="text-xs text-muted-foreground py-6 text-center">Nenhuma conversa guardada ainda.</p>}
               {historico.map((c) => (
-                <div key={c.id} className={`group flex items-center gap-2 rounded-xl border px-3 py-2 hover:bg-muted/60 ${c.id === convId ? "border-primary/60 bg-primary/5" : ""}`}>
-                  <button type="button" className="flex-1 min-w-0 text-left" onClick={() => abrirConversa(c.id)}>
+                <div key={c.id} className={`group flex items-center gap-2 rounded-xl border px-3 py-2 hover:bg-muted/60 ${c.id === convId ? "border-primary/60 bg-primary/5" : ""} ${selecao.has(c.id) ? "border-red-400/60 bg-red-500/5" : ""}`}>
+                  {selecionando && (
+                    <input
+                      type="checkbox"
+                      className="h-5 w-5 shrink-0"
+                      checked={selecao.has(c.id)}
+                      onChange={(e) => setSelecao((x) => { const n = new Set(x); e.target.checked ? n.add(c.id) : n.delete(c.id); return n; })}
+                      aria-label={`Selecionar ${c.titulo}`}
+                    />
+                  )}
+                  <button
+                    type="button"
+                    className="flex-1 min-w-0 text-left"
+                    onClick={() => (selecionando ? setSelecao((x) => { const n = new Set(x); n.has(c.id) ? n.delete(c.id) : n.add(c.id); return n; }) : abrirConversa(c.id))}
+                  >
                     <span className="block font-medium truncate">{c.titulo}</span>
                     <span className="block text-[11px] text-muted-foreground">{new Date(c.updated_at).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} · {c.n} mensagens{c.id === convId ? " · aberta" : ""}</span>
                   </button>
-                  <button type="button" onClick={() => excluirConversa(c.id)} className="p-1.5 rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-500/10" aria-label="Excluir conversa" title="Excluir conversa">
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {!selecionando &&
+                    (confirmarExcluir === c.id ? (
+                      <div className="flex items-center gap-1 shrink-0">
+                        <Button size="sm" variant="destructive" className="h-8 px-2" disabled={excluindo} onClick={() => excluirConversas([c.id])}>{excluindo ? <Loader2 className="w-4 h-4 animate-spin" /> : "Excluir"}</Button>
+                        <Button size="sm" variant="ghost" className="h-8 px-2" onClick={() => setConfirmarExcluir(null)}>Não</Button>
+                      </div>
+                    ) : (
+                      <button type="button" onClick={() => setConfirmarExcluir(c.id)} className="p-2 rounded-md text-muted-foreground hover:text-red-600 hover:bg-red-500/10" aria-label="Excluir conversa" title="Excluir conversa">
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    ))}
                 </div>
               ))}
             </div>
