@@ -269,22 +269,29 @@ ${FORMATO}`;
 const normal = (t: string) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 // ---------- Conhecimento de projeto: lê book, tabela, mapa… (o texto vem do navegador; os arquivos não ficam guardados) ----------
-async function pesquisarWeb(chave: string, pergunta: string): Promise<string> {
-  // modelos do Groq com busca na internet embutida
-  for (const modelo of ["groq/compound-mini", "groq/compound"]) {
+async function pesquisarWeb(chave: string, pergunta: string, termos = ""): Promise<string> {
+  // 1) gpt-oss do Groq com a busca na internet embutida (browser_search)
+  for (const modelo of ["openai/gpt-oss-120b", "openai/gpt-oss-20b"]) {
     try {
       const r = await fetch("https://api.groq.com/openai/v1/chat/completions", {
         method: "POST",
         headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ model: modelo, temperature: 0.2, max_tokens: 1400, messages: [{ role: "user", content: pergunta }] }),
+        body: JSON.stringify({ model: modelo, temperature: 0.2, max_tokens: 1600, reasoning_effort: "low", tools: [{ type: "browser_search" }], messages: [{ role: "user", content: pergunta }] }),
       });
-      if (r.status === 429) return "";
+      if (r.status === 429) break;
       const j = await r.json().catch(() => null);
       if (r.ok) { anotarUso(modelo, j, r.headers); const t = String(j?.choices?.[0]?.message?.content || "").trim(); if (t) return t; }
       else console.error("pesquisarWeb", modelo, r.status, j?.error?.message);
     } catch (e) { console.error("pesquisarWeb", (e as Error).message); }
   }
-  return "";
+  // 2) reserva: trechos da busca do DuckDuckGo (a IA da ficha resume)
+  if (!termos) return "";
+  try {
+    const h = await fetch(`https://html.duckduckgo.com/html/?q=${encodeURIComponent(termos)}&kl=br-pt`, { headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124 Safari/537.36" } }).then((r) => r.text());
+    const limpa = (x: string) => x.replace(/<[^>]+>/g, "").replace(/&amp;/g, "&").replace(/&#x27;|&#39;/g, "'").replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
+    const blocos = [...h.matchAll(/class="result__a"[^>]*href="([^"]+)"[^>]*>([\s\S]*?)<\/a>[\s\S]*?class="result__snippet"[^>]*>([\s\S]*?)<\/a>/g)].slice(0, 8);
+    return blocos.map((m) => { let u = m[1]; const q = u.match(/uddg=([^&]+)/); if (q) u = decodeURIComponent(q[1]); return `- ${limpa(m[2])}: ${limpa(m[3])} (fonte: ${u.replace(/^https?:\/\//, "").split("/")[0]})`; }).join("\n");
+  } catch (e) { console.error("ddg", (e as Error).message); return ""; }
 }
 async function wikipedia(termo: string): Promise<string> {
   try {
@@ -1264,7 +1271,7 @@ Deno.serve(async (req) => {
       // 1ª passada: tira os fatos de um pedaço (book, tabela de preços, memorial…) sem inventar
       const r = await chamarGroq(chave, modelo, [
         { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo organizando o material de um empreendimento. Responda só JSON, em português correto." },
-        { role: "user", content: `Projeto: ${String(corpo.projeto || "?")}\nArquivo: ${String(corpo.arquivo || "")} (parte ${Number(corpo.parte) || 1})\n\n${corta(String(corpo.texto || ""), 18000)}\n\nTire TODOS os fatos úteis para vender, sem inventar nada: nome, incorporadora/construtora, endereço e bairro, referências de localização, entrega, torres/andares/unidades, tipologias (dorms, suítes, vagas, metragens), lazer, diferenciais, especificações, condições e fluxo de pagamento, e a tabela de preços. Na tabela, guarde o PREÇO DE TABELA (cheio) por unidade ou tipologia — nunca descontos, bônus ou "novo valor". Se a tabela for grande, resuma por tipologia/final (faixa de preço e de metragem) e liste até 25 unidades representativas.\nResponda: {"fatos":"texto em tópicos curtos"}` },
+        { role: "user", content: `Projeto: ${String(corpo.projeto || "?")}\nArquivo: ${String(corpo.arquivo || "")} (parte ${Number(corpo.parte) || 1})\n\n${corta(String(corpo.texto || ""), 18000)}\n\nTire TODOS os fatos úteis para vender, sem inventar nada: nome, incorporadora/construtora, endereço e bairro, referências de localização, entrega, torres/andares/unidades, tipologias (dorms, suítes, vagas, metragens), lazer, diferenciais, especificações, condições e fluxo de pagamento, e a tabela de preços. Na tabela, guarde o PREÇO DE TABELA (cheio) por unidade ou tipologia — IGNORE por completo colunas e valores de desconto, bônus ou "novo valor" (não copie nem mencione). Se a tabela for grande, resuma por tipologia/final (faixa de preço e de metragem) e liste até 25 unidades representativas.\nResponda: {"fatos":"texto em tópicos curtos"}` },
       ], 2200);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       return responder(r.json?.fatos ? { ok: true, fatos: String(r.json.fatos) } : { ok: false, erro: r.erro || "Não consegui ler esse pedaço." });
@@ -1284,27 +1291,28 @@ Deno.serve(async (req) => {
           inc ||= String(q.json?.incorporadora || "").trim();
           regiaoAchada = String(q.json?.regiao || "").trim();
         }
-        const p1 = inc ? await pesquisarWeb(chave, `Pesquise na internet e resuma em português, em tópicos curtos e com as fontes: histórico da incorporadora/construtora "${inc}" (São Paulo): fundação, tamanho, principais empreendimentos entregues, se costuma entregar no prazo, reputação (Reclame Aqui, notícias), selos/prêmios. Depois, se achar, o empreendimento "${projeto}": lançamento, entrega prevista e o que se fala dele.`) : "";
+        const p1 = inc ? await pesquisarWeb(chave, `Pesquise na internet e resuma em português, em tópicos curtos e com as fontes: histórico da incorporadora/construtora "${inc}" (São Paulo): fundação, tamanho, principais empreendimentos entregues, se costuma entregar no prazo, reputação (Reclame Aqui, notícias), selos/prêmios. Depois, se achar, o empreendimento "${projeto}": lançamento, entrega prevista e o que se fala dele.`, `${inc} incorporadora histórico empreendimentos entregues reclame aqui`) : "";
         const reg = String(corpo.regiao || regiaoAchada || "").trim();
-        const p2 = reg ? await pesquisarWeb(chave, `Pesquise na internet e resuma em português, em tópicos curtos: o que tem perto de ${reg}, São Paulo (metrô e distância a pé, avenidas, shoppings, parques, hospitais, escolas, faculdades, polos de emprego), perfil do bairro, valor médio do m² e do aluguel, e projetos que estão valorizando a região.`) : "";
+        const p2 = reg ? await pesquisarWeb(chave, `Pesquise na internet e resuma em português, em tópicos curtos: o que tem perto de ${reg}, São Paulo (metrô e distância a pé, avenidas, shoppings, parques, hospitais, escolas, faculdades, polos de emprego), perfil do bairro, valor médio do m² e do aluguel, e projetos que estão valorizando a região.`, `${reg} São Paulo bairro metrô o que tem perto valor m2`) : "";
         const wk = inc && !p1 ? await wikipedia(`${inc} incorporadora`) : "";
         web = [p1 && `INCORPORADORA E PROJETO (internet):\n${p1}`, wk, p2 && `REGIÃO (internet):\n${p2}`].filter(Boolean).join("\n\n");
       }
       const r = await chamarGroq(chave, modelo, [
         { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo, focado em investidores. Monta a ficha de conhecimento de um empreendimento para o Copiloto consultar. Responda só JSON, em português correto." },
-        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha o que continua certo e atualize com o material novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; não invente):
+        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha o que continua certo e atualize com o material novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; NÃO invente nada — vagas, lazer, números, percentuais: só o que estiver no material ou na pesquisa):
 ## Resumo (3 linhas: o que é, onde, para quem)
 ## Incorporadora (quem é, histórico, entregas, reputação — diga a fonte quando vier da internet)
 ## Localização (bairro e referências; perto de quê, metrô a pé; perfil da região). Coloque o endereço com rua numa linha separada começando com "Endereço (só para o corretor, não mandar ao cliente):"
 ## Produto (torres, andares, unidades, entrega mês/ano, tipologias com dorms/suítes/vagas/metragens)
 ## Lazer e diferenciais
-## Tabela de preços (preço de tabela cheio, por tipologia/final; faixa e unidades exemplo; data da tabela se tiver). Nunca escreva descontos, bônus ou "novo valor".
+## Tabela de preços (preço de tabela cheio, por tipologia/final; faixa e unidades exemplo; data da tabela se tiver). PROIBIDO escrever desconto, bônus, "novo valor" ou a palavra desconto em qualquer parte da ficha.
 ## Condições e fluxo de pagamento
-## Argumentos para investidor (aluguel estimado e rentabilidade pela referência de 1% ao mês, valorização da região, liquidez)
+## Argumentos para investidor (referência do corretor: aluguel de 1% do preço de tabela por mês — ex.: R$ 520.000 → R$ 5.200/mês; faça a conta certa por tipologia. Valorização e liquidez só com dado do material ou da internet, citando a fonte; sem número inventado)
 ## Pontos de atenção (o que o material não diz e vale confirmar)
 Responda: {"titulo":"Projeto — Nome do empreendimento (Bairro)","incorporadora":"","regiao":"bairro, cidade","ficha":"markdown"}` },
       ], 3200);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
+      if (r.json?.ficha) r.json.ficha = String(r.json.ficha).split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
       return responder(r.json?.ficha ? { ok: true, ...r.json, pesquisou: !!web } : { ok: false, erro: r.erro || "Não consegui montar a ficha." });
     }
 
