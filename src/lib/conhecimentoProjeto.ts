@@ -156,13 +156,17 @@ export async function montarFichaDoProjeto(
 ): Promise<{ titulo: string; ficha: string; pesquisou: boolean; lidos: { nome: string; ok: boolean; detalhe: string }[] }> {
   const fatos: string[] = [];
   const lidos: { nome: string; ok: boolean; detalhe: string }[] = [];
-  // arquivos de texto (.md/.txt) já são conhecimento escrito: entram como estão, sem a IA resumir
+  // arquivos de texto (.md/.txt): a IA tira só o essencial e junta na ficha
   const ehTexto = (f: File) => /\.(md|txt|markdown)$/i.test(f.name);
   const textos: string[] = [];
   for (const f of opcoes.arquivos.filter(ehTexto)) {
-    const t = (await f.text()).trim();
-    lidos.push({ nome: f.name, ok: !!t, detalhe: t ? `${t.length.toLocaleString("pt-BR")} caracteres, guardado como está` : "arquivo vazio" });
-    if (t) textos.push(`## ${f.name.replace(/\.[^.]+$/, "")}\n${t}`);
+    try {
+      const r = await resumirArquivo(f, opcoes.projeto, aoAndar);
+      lidos.push({ nome: f.name, ok: !!r.resumo, detalhe: r.resumo ? "resumido no essencial" : "não achei o que resumir" });
+      if (r.resumo) textos.push(`## ${r.titulo || f.name.replace(/\.[^.]+$/, "")}\n${r.resumo}`);
+    } catch (e) {
+      lidos.push({ nome: f.name, ok: false, detalhe: (e as Error).message });
+    }
   }
   const outros = opcoes.arquivos.filter((f) => !ehTexto(f));
   if (!outros.length) {
@@ -202,4 +206,27 @@ export async function montarFichaDoProjeto(
   const titulo = String(d.titulo || "").trim() || `Projeto — ${opcoes.projeto || "sem nome"}`;
   const ficha = [String(d.ficha || "").trim(), ...textos].filter(Boolean).join("\n\n");
   return { titulo, ficha, pesquisou: !!d.pesquisou, lidos };
+}
+
+/** Lê um arquivo e devolve só o essencial, resumido em tópicos (o documento inteiro não é guardado). */
+export async function resumirArquivo(f: File, tema = "", aoAndar?: (e: Etapa) => void): Promise<{ titulo: string; resumo: string }> {
+  const texto = (/\.(md|txt|markdown|csv)$/i.test(f.name) ? await f.text() : await textoDoArquivo(f, aoAndar)).trim();
+  if (!texto) throw new Error(`Não achei texto em ${f.name}.`);
+  const pedacos: string[] = [];
+  for (let i = 0; i < texto.length && pedacos.length < 6; i += PEDACO) pedacos.push(texto.slice(i, i + PEDACO));
+  const partes: string[] = [];
+  let titulo = "";
+  for (let k = 0; k < pedacos.length; k++) {
+    aoAndar?.({ texto: `Resumindo o essencial de ${f.name}`, feito: k + 1, total: pedacos.length });
+    const d = await chamar("inmovya-ia", { acao: "resumo_conhecimento", arquivo: f.name, tema, texto: pedacos[k] });
+    titulo ||= String(d.titulo || "");
+    partes.push(String(d.resumo || ""));
+  }
+  // arquivo grande: junta os resumos das partes num só
+  if (partes.length > 1) {
+    aoAndar?.({ texto: `Juntando o resumo de ${f.name}` });
+    const d = await chamar("inmovya-ia", { acao: "resumo_conhecimento", arquivo: f.name, tema, texto: partes.join("\n\n") });
+    return { titulo: String(d.titulo || titulo), resumo: String(d.resumo || "") };
+  }
+  return { titulo, resumo: partes[0] || "" };
 }

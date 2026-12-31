@@ -1267,6 +1267,18 @@ Deno.serve(async (req) => {
     }
     if (!chave) return responder({ ok: false, erro: "Cole a sua chave do Groq na tela Inmovya IA." });
 
+    if (acao === "resumo_conhecimento") {
+      // resume um arquivo no essencial para o conhecimento do Movy (não guarda o documento inteiro)
+      const tema = String(corpo.tema || "").trim();
+      const r = await chamarGroq(chave, modelo, [
+        { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo que organiza o conhecimento de trabalho do Estevão. Responda só JSON, em português correto." },
+        { role: "user", content: `Arquivo: ${String(corpo.arquivo || "")}${tema ? `\nVai entrar no conhecimento: ${tema}` : ""}\n\n${corta(String(corpo.texto || ""), 18000)}\n\nTire só as informações PRIMORDIAIS deste material, de forma resumida, para o Copiloto consultar depois: tópicos curtos e objetivos (o que é, números, datas, condições, regras, argumentos, pendências). Nada de copiar parágrafos inteiros, nada de enrolação. Não invente nada. Preços: só o preço de tabela cheio — IGNORE descontos, bônus e "novo valor". Documentos (matrícula, certidão, contrato): tipo, número/cartório, datas, o que comprova e se tem ônus; nunca copie CPF, RG ou dados pessoais de pessoas físicas. Se for roteiro, objeção ou técnica de venda, guarde a ideia e as frases-chave.\nResponda: {"titulo":"título curto do assunto","resumo":"markdown em tópicos"}` },
+      ], 1800);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
+      const resumo = String(r.json?.resumo || "").split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n").trim();
+      return responder(resumo ? { ok: true, titulo: String(r.json?.titulo || ""), resumo } : { ok: false, erro: r.erro || "Não consegui resumir esse arquivo." });
+    }
+
     if (acao === "projeto_trecho") {
       // 1ª passada: tira os fatos de um pedaço (book, tabela de preços, memorial…) sem inventar
       const r = await chamarGroq(chave, modelo, [

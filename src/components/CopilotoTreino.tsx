@@ -10,7 +10,7 @@ import { toast } from "sonner";
 import { BookOpen, Compass, FileUp, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { confirmar } from "@/lib/confirmar";
 import { LerProjeto } from "@/components/copiloto/LerProjeto";
-import { textoDoArquivo } from "@/lib/conhecimentoProjeto";
+import { resumirArquivo } from "@/lib/conhecimentoProjeto";
 
 const db = supabase as any;
 type Item = { id: string; tipo: "orientacao" | "conhecimento"; titulo: string; conteudo: string; ativo: boolean; updated_at: string };
@@ -83,14 +83,17 @@ export function CopilotoTreino() {
   const lerArquivo = async (fs?: FileList | null) => {
     const lista = Array.from(fs || []);
     if (!lista.length) return;
-    // texto puro entra como está; PDF, Word, Excel e foto: o Inmovya tira o texto (a IA lê as páginas que são imagem)
+    // a IA lê o arquivo (PDF, Word, Excel, foto, .md) e traz só o essencial, resumido — o documento inteiro não é guardado
     const partes: string[] = [];
     try {
       for (const f of lista) {
         setLendoArquivo(`Lendo ${f.name}…`);
-        const t = /\.(md|txt|markdown|csv)$/i.test(f.name) ? await f.text() : await textoDoArquivo(f, (e) => setLendoArquivo(`${e.texto}${e.total ? ` (${e.feito}/${e.total})` : ""}…`));
-        if (t.trim()) partes.push((lista.length > 1 ? `## ${f.name.replace(/\.[^.]+$/, "")}\n` : "") + t.trim());
-        else toast.error(`Não achei texto em ${f.name}.`);
+        const alvo = (itens || []).find((i) => i.id === juntarEm);
+        const r = await resumirArquivo(f, alvo?.titulo || editando?.titulo || "", (e) => setLendoArquivo(`${e.texto}${e.total ? ` (${e.feito}/${e.total})` : ""}…`));
+        if (r.resumo.trim()) {
+          partes.push((lista.length > 1 || juntarEm ? `## ${r.titulo || f.name.replace(/\.[^.]+$/, "")}\n` : "") + r.resumo.trim());
+          if (lista.length === 1 && !juntarEm && r.titulo) setEditando((e) => ({ ...(e || { tipo }), titulo: e?.titulo || r.titulo }));
+        } else toast.error(`Não achei o que resumir em ${f.name}.`);
       }
     } catch (e) {
       toast.error((e as Error).message);
@@ -104,7 +107,7 @@ export function CopilotoTreino() {
       titulo: e?.titulo || lista[0].name.replace(/\.[^.]+$/, ""),
       conteudo: [e?.conteudo?.trim(), ...partes].filter(Boolean).join("\n\n"),
     }));
-    toast.success(`${lista.length} arquivo${lista.length > 1 ? "s" : ""} lido${lista.length > 1 ? "s" : ""}. Confira e toque em Guardar.`);
+    toast.success(`Resumi o essencial de ${lista.length} arquivo${lista.length > 1 ? "s" : ""}. Confira e toque em Guardar.`);
   };
 
   const lista = (itens || []).filter((i) => i.tipo === tipo);
@@ -159,7 +162,7 @@ export function CopilotoTreino() {
             <Button size="sm" variant="ghost" onClick={() => { setEditando(null); setJuntarEm(""); }}>
               Cancelar
             </Button>
-            <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Puxar o texto de arquivos: PDF, Word, Excel, foto, .md, .txt (pode escolher vários)" disabled={!!lendoArquivo}>
+            <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Resumir o essencial de arquivos: PDF, Word, Excel, foto, .md, .txt (pode escolher vários)" disabled={!!lendoArquivo}>
               {lendoArquivo ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />} De um arquivo
             </Button>
             <input ref={arquivo} type="file" multiple accept=".txt,.md,.markdown,.csv,.pdf,.docx,.xlsx,.xls,.xlsm,.ods,.png,.jpg,.jpeg,.webp,text/plain,text/markdown,application/pdf,image/*" className="hidden" onChange={(e) => { lerArquivo(e.target.files); e.target.value = ""; }} />
