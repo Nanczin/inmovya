@@ -47,22 +47,21 @@ if ($st -eq 'ready') { Fim 'OpenWA ligado e conectado ao seu WhatsApp. Pode fech
 if ($st -notin @('initializing', 'qr_ready', 'authenticating')) { try { Invoke-RestMethod "$api/sessions/$id/start" -Method Post -Headers $h | Out-Null } catch {} }
 
 Diz 'Esperando o WhatsApp...' 'Cyan'
-$qrPng = Join-Path $base 'qrcode.png'; $mostrado = ''
+$mostrado = ''
 for ($i = 0; $i -lt 150; $i++) {
   Start-Sleep 2
   $st = (Invoke-RestMethod "$api/sessions/$id" -Headers $h).status
   if ($st -eq 'ready') { Fim 'Conectado! O OpenWA já está mandando as mensagens para o Inmovya.' }
   if ($st -eq 'qr_ready') {
     if ($silencioso) { exit 0 } # ligado pelo Windows: o QR aparece quando você abrir "Ligar OpenWA"
-    try {
-      $qr = (Invoke-RestMethod "$api/sessions/$id/qr" -Headers $h).qrCode
-      if ($qr -and $qr -ne $mostrado) {
-        [IO.File]::WriteAllBytes($qrPng, [Convert]::FromBase64String(($qr -split ',')[1]))
-        Start-Process $qrPng
-        $mostrado = $qr
-        Diz "`nNo celular: WhatsApp Business > Aparelhos conectados > Conectar um aparelho, e escaneie o QR Code que abriu." 'Yellow'
-      }
-    } catch {}
+    # o QR Code aparece no Inmovya (Configurações > Conectar WhatsApp), não em foto
+    if (-not $mostrado) {
+      $mostrado = 'sim'
+      Diz "`nAbra o Inmovya > Configurações > Conectar WhatsApp e escaneie o QR Code que aparece lá." 'Yellow'
+      Diz "No celular: WhatsApp Business > Aparelhos conectados > Conectar um aparelho." 'Yellow'
+      Start-Sleep 8
+      exit 0
+    }
   }
 }
 Diz 'Demorou demais. Rode "Ligar OpenWA" de novo.' 'Red'

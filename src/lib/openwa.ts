@@ -79,7 +79,12 @@ export async function iniciarSessao(aoAndar?: (t: string) => void) {
     await iniciar(id);
     return;
   } catch (e: any) {
-    console.warn("OpenWA start falhou de novo, recriando a sessão:", e?.message);
+    console.warn("OpenWA start falhou de novo:", e?.message);
+    // Chrome escondido do OpenWA travado: apagar a sessão aqui obrigaria a escanear o QR de novo.
+    // Quem destrava é o vigia do PC (fecha o Chrome preso e reconecta sozinho, sem QR).
+    const detalhe = `${e?.message || ""} ${JSON.stringify(await chamar(`/sessions/${id}`, {}, 10000).catch(() => ({})))}`;
+    if (/already running|userDataDir|browser/i.test(detalhe))
+      throw new Error("O navegador interno do OpenWA travou. Em até 2 minutos ele destrava e reconecta sozinho, sem QR Code. Se não voltar, clique em Desligar OpenWA e depois em Ligar OpenWA na área de trabalho.");
   }
   aoAndar?.("Recriando a sessão do WhatsApp no OpenWA…");
   // guarda os webhooks (é por eles que as mensagens chegam no Inmovya) para refazer na sessão nova
