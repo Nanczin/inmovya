@@ -55,6 +55,7 @@ import {
   Sparkles as SparklesIcon,
   Workflow,
   MessageSquareText,
+  Merge,
 } from "lucide-react";
 import { ColocarNaEsteiraDialog } from "@/components/esteiras/ColocarNaEsteiraDialog";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
@@ -415,6 +416,38 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
     });
     return grupos;
   }, [leads]);
+
+  // unificar duplicados: em cada grupo, qual fica (o resto é juntado nele e apagado)
+  const ORDEM_ETAPA = ["Fechado", "70%", "75%", "50%", "20%", "Bitrix"];
+  const sugerirPrincipal = (ls: any[]) =>
+    [...ls].sort((a, b) => {
+      const ea = ORDEM_ETAPA.indexOf(a.status), eb = ORDEM_ETAPA.indexOf(b.status);
+      const ra = ea < 0 ? 99 : ea, rb = eb < 0 ? 99 : eb;
+      if (ra !== rb) return ra - rb; // etapa mais avançada
+      if (!!a.esteira_id !== !!b.esteira_id) return a.esteira_id ? -1 : 1; // quem está em esteira
+      return new Date(a.created_at || 0).getTime() - new Date(b.created_at || 0).getTime(); // o mais antigo
+    })[0]?.id;
+  const [principalDe, setPrincipalDe] = useState<Record<string, string>>({});
+  const [confirmarUnir, setConfirmarUnir] = useState<string | null>(null); // chave do grupo, ou "todos"
+  const [unindo, setUnindo] = useState<string | null>(null);
+  const principalDoGrupo = (g: { chave: string; leads: any[] }) => principalDe[g.chave] && g.leads.some((l) => l.id === principalDe[g.chave]) ? principalDe[g.chave] : sugerirPrincipal(g.leads);
+  const unificarGrupos = async (grupos: { chave: string; leads: any[] }[], qual: string) => {
+    setUnindo(qual);
+    let ok = 0, apagados = 0;
+    const erros: string[] = [];
+    for (const g of grupos) {
+      const fica = principalDoGrupo(g);
+      const outros = g.leads.filter((l) => l.id !== fica).map((l) => l.id);
+      const { data, error } = await (supabase as any).rpc("unificar_leads", { p_principal: fica, p_outros: outros });
+      if (error) erros.push(`${g.leads[0]?.nome}: ${error.message}`);
+      else { ok++; apagados += data?.apagados || 0; }
+    }
+    setUnindo(null);
+    setConfirmarUnir(null);
+    await refreshLeads();
+    if (ok) toast({ title: ok === 1 ? "Contato unificado" : `${ok} contatos unificados`, description: `${apagados} duplicado(s) juntado(s). Histórico, tarefas, mensagens e ligações ficaram no contato escolhido.` });
+    if (erros.length) toast({ title: "Alguns não foram unificados", description: erros.slice(0, 3).join(" · "), variant: "destructive" });
+  };
 
   // leads parecidos com o que está sendo cadastrado: mesmo telefone (DDD + últimos 8 dígitos) ou mesmo e-mail
   const duplicadosNovo = useMemo(() => {
@@ -1528,20 +1561,49 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                   <DialogTitle>Leads duplicados</DialogTitle>
                 </DialogHeader>
                 <p className="text-sm text-muted-foreground">
-                  Leads com o mesmo telefone. Abra cada um e apague ou atualize os repetidos.
+                  Leads com o mesmo telefone. Marque qual contato fica e clique em <b>Unificar</b>: os outros são juntados nele (histórico, tarefas, mensagens, ligações, etiquetas e observações) e apagados.
                 </p>
+                {gruposDuplicados.length > 1 && (
+                  confirmarUnir === "todos" ? (
+                    <div className="flex flex-wrap items-center gap-2 rounded-lg border border-destructive/40 bg-destructive/5 p-2.5 text-sm">
+                      <span className="flex-1 min-w-[200px]">Unificar os {gruposDuplicados.length} grupos? Fica o contato marcado em cada um. Não dá para desfazer.</span>
+                      <Button size="sm" variant="ghost" onClick={() => setConfirmarUnir(null)} disabled={!!unindo}>Voltar</Button>
+                      <Button size="sm" variant="destructive" onClick={() => unificarGrupos(gruposDuplicados, "todos")} disabled={!!unindo}>
+                        {unindo === "todos" ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Merge className="w-4 h-4 mr-1.5" />} Unificar todos
+                      </Button>
+                    </div>
+                  ) : (
+                    <Button size="sm" variant="outline" className="self-start" onClick={() => setConfirmarUnir("todos")} disabled={!!unindo}>
+                      <Merge className="w-4 h-4 mr-1.5" /> Unificar todos ({gruposDuplicados.length})
+                    </Button>
+                  )
+                )}
                 {gruposDuplicados.length === 0 ? (
                   <div className="rounded-lg border border-dashed p-6 text-center text-sm text-muted-foreground">Nenhum lead duplicado. 👍</div>
                 ) : (
                   <div className="space-y-3">
-                    {gruposDuplicados.map((g) => (
+                    {gruposDuplicados.map((g) => {
+                      const fica = principalDoGrupo(g);
+                      const nomeFica = g.leads.find((l: any) => l.id === fica)?.nome;
+                      return (
                       <div key={g.chave} className="rounded-lg border p-3 space-y-1.5">
                         <div className="text-xs font-semibold text-muted-foreground">
                           {g.motivo} · {g.leads.length} leads
                         </div>
                         {g.leads.map((l: any) => (
                           <div key={l.id} className="flex flex-wrap items-center gap-2 text-sm">
-                            <span className="font-semibold">{l.nome}</span>
+                            <label className="flex items-center gap-2 min-w-0 cursor-pointer">
+                              <input
+                                type="radio"
+                                name={`fica-${g.chave}`}
+                                className="h-4 w-4 accent-primary shrink-0"
+                                checked={fica === l.id}
+                                onChange={() => setPrincipalDe((m) => ({ ...m, [g.chave]: l.id }))}
+                                aria-label={`Manter ${l.nome}`}
+                              />
+                              <span className="font-semibold">{l.nome}</span>
+                              {fica === l.id && <span className="text-[10px] rounded bg-primary/10 text-primary px-1.5 py-0.5 font-semibold">fica</span>}
+                            </label>
                             <span className="text-muted-foreground">{l.telefone}</span>
                             {l.status && <span className="text-xs rounded bg-muted px-1.5 py-0.5">{l.status}</span>}
                             {l.projeto_origem && <span className="text-xs text-muted-foreground">· {l.projeto_origem}</span>}
@@ -1559,8 +1621,24 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                             </Button>
                           </div>
                         ))}
+                        <div className="flex flex-wrap items-center justify-end gap-2 pt-1">
+                          {confirmarUnir === g.chave ? (
+                            <>
+                              <span className="flex-1 min-w-[180px] text-xs text-muted-foreground">Fica <b>{nomeFica}</b>; {g.leads.length - 1} contato(s) serão juntados nele e apagados.</span>
+                              <Button size="sm" variant="ghost" className="h-8" onClick={() => setConfirmarUnir(null)} disabled={!!unindo}>Voltar</Button>
+                              <Button size="sm" variant="destructive" className="h-8" onClick={() => unificarGrupos([g], g.chave)} disabled={!!unindo}>
+                                {unindo === g.chave ? <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> : <Merge className="w-4 h-4 mr-1.5" />} Confirmar
+                              </Button>
+                            </>
+                          ) : (
+                            <Button size="sm" className="h-8" onClick={() => setConfirmarUnir(g.chave)} disabled={!!unindo}>
+                              <Merge className="w-4 h-4 mr-1.5" /> Unificar
+                            </Button>
+                          )}
+                        </div>
                       </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </DialogContent>
