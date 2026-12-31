@@ -8,6 +8,9 @@ const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const MAX_PAGINAS = 80;
 const MAX_VISAO = 24; // páginas só com imagem que a IA olha (cada uma custa um pedido)
 const PEDACO = 16000;
+/** Pelo nome, parece documento (matrícula, certidão, contrato…)? Aí a IA transcreve em vez de descrever. */
+export const pareceDocumento = (nome: string) =>
+  /matr[ií]cula|certid|contrato|scp|spe|alvar|registro|incorpora[cç][aã]o|memorial|escritura|cnpj|estatuto|ata\b|procura[cç]|habite|iptu|onus|ônus|documento/i.test(nome);
 
 async function chamar(fn: "inmovya-ia" | "inmovya-midia", body: any) {
   for (let t = 0; t < 5; t++) {
@@ -30,9 +33,9 @@ async function abrirPdf(arquivo: File) {
   return pdfjs.getDocument({ data: new Uint8Array(await arquivo.arrayBuffer()) }).promise;
 }
 
-async function miniaturaDaPagina(pg: any) {
+async function miniaturaDaPagina(pg: any, lado = 1100) {
   const base = pg.getViewport({ scale: 1 });
-  const escala = 1100 / Math.max(base.width, base.height);
+  const escala = lado / Math.max(base.width, base.height);
   const vp = pg.getViewport({ scale: escala });
   const c = document.createElement("canvas");
   c.width = Math.round(vp.width);
@@ -59,14 +62,37 @@ async function imagemParaDataUrl(f: File) {
 }
 
 // a IA olha a imagem (página sem texto, foto de tabela, mapa) e devolve o que está escrito/mostrado
-async function olhar(imagens: string[], inicio: number) {
+async function olhar(imagens: string[], inicio: number, documento = false) {
+  if (documento) {
+    const d = await chamar("inmovya-midia", { acao: "documento_paginas", imagens, inicio });
+    return ((d.paginas as any[]) || []).map((p) => String(p.texto || "").trim()).filter(Boolean);
+  }
   const d = await chamar("inmovya-midia", { acao: "book_paginas", imagens, textos: imagens.map(() => ""), inicio });
   return ((d.paginas as any[]) || []).map((p) => [p.legenda, p.dados].filter(Boolean).join(": ")).filter(Boolean);
 }
 
+// Word (.docx): o texto fica num XML dentro do arquivo
+async function textoDoDocx(f: File) {
+  const { unzipSync, strFromU8 } = await import("fflate");
+  const zip = unzipSync(new Uint8Array(await f.arrayBuffer()), { filter: (a) => a.name === "word/document.xml" });
+  const xml = zip["word/document.xml"] ? strFromU8(zip["word/document.xml"]) : "";
+  return xml
+    .replace(/<w:tab\/>/g, " ")
+    .replace(/<\/w:p>/g, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&amp;/g, "&").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&apos;/g, "'")
+    .replace(/[ \t]+/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 /** Tira o texto de um arquivo: PDF (texto + IA nas páginas só com imagem), Excel/CSV, foto, txt/md. */
-export async function textoDoArquivo(f: File, aoAndar?: (e: Etapa) => void): Promise<string> {
+export async function textoDoArquivo(f: File, aoAndar?: (e: Etapa) => void, documento = pareceDocumento(f.name)): Promise<string> {
   const nome = f.name.toLowerCase();
+  if (/\.docx$/.test(nome)) {
+    aoAndar?.({ texto: `Lendo ${f.name}` });
+    return await textoDoDocx(f);
+  }
   if (/\.(pdf)$/.test(nome) || f.type === "application/pdf") {
     const pdf = await abrirPdf(f).catch(() => {
       throw new Error(`Não consegui abrir “${f.name}” (pode estar protegido por senha).`);
@@ -74,6 +100,7 @@ export async function textoDoArquivo(f: File, aoAndar?: (e: Etapa) => void): Pro
     const total = Math.min(pdf.numPages, MAX_PAGINAS);
     const partes: string[] = [];
     const semTexto: { n: number; url: string }[] = [];
+    const porVez = documento ? 2 : 3;
     for (let n = 1; n <= total; n++) {
       aoAndar?.({ texto: `Lendo ${f.name}`, feito: n, total });
       const pg = await pdf.getPage(n);
@@ -85,16 +112,16 @@ export async function textoDoArquivo(f: File, aoAndar?: (e: Etapa) => void): Pro
         /* página só com imagem */
       }
       if (t.length >= 60) partes.push(`[pág. ${n}] ${t}`);
-      else if (semTexto.length < MAX_VISAO) semTexto.push({ n, url: await miniaturaDaPagina(pg) });
+      else if (semTexto.length < MAX_VISAO) semTexto.push({ n, url: await miniaturaDaPagina(pg, documento ? 1600 : 1100) });
       pg.cleanup?.();
     }
     pdf.destroy?.();
     // páginas que são só imagem (book de vendas costuma ser assim): a IA olha, 3 por vez
-    for (let i = 0; i < semTexto.length; i += 3) {
-      aoAndar?.({ texto: `A IA está olhando as imagens de ${f.name}`, feito: Math.min(i + 3, semTexto.length), total: semTexto.length });
-      const grupo = semTexto.slice(i, i + 3);
+    for (let i = 0; i < semTexto.length; i += porVez) {
+      aoAndar?.({ texto: documento ? `A IA está transcrevendo o documento ${f.name}` : `A IA está olhando as imagens de ${f.name}`, feito: Math.min(i + porVez, semTexto.length), total: semTexto.length });
+      const grupo = semTexto.slice(i, i + porVez);
       try {
-        const vistas = await olhar(grupo.map((g) => g.url), grupo[0].n);
+        const vistas = await olhar(grupo.map((g) => g.url), grupo[0].n, documento);
         vistas.forEach((v, k) => partes.push(`[pág. ${grupo[k]?.n ?? grupo[0].n + k}] ${v}`));
       } catch (e) {
         if (!partes.length) throw e;
@@ -116,15 +143,15 @@ export async function textoDoArquivo(f: File, aoAndar?: (e: Etapa) => void): Pro
   }
   if (/\.(png|jpe?g|webp|heic)$/.test(nome) || f.type.startsWith("image/")) {
     aoAndar?.({ texto: `A IA está olhando ${f.name}` });
-    return (await olhar([await imagemParaDataUrl(f)], 1)).join("\n");
+    return (await olhar([await imagemParaDataUrl(f)], 1, documento)).join("\n");
   }
   if (/\.(txt|md|csv)$/.test(nome) || f.type.startsWith("text/")) return await f.text();
-  throw new Error(`“${f.name}”: use PDF, Excel, CSV, foto (JPG/PNG) ou texto.`);
+  throw new Error(`“${f.name}”: use PDF, Word (.docx), Excel, CSV, foto (JPG/PNG) ou texto.`);
 }
 
 /** Lê todos os arquivos e devolve a ficha do projeto pronta para guardar no conhecimento. */
 export async function montarFichaDoProjeto(
-  opcoes: { projeto: string; arquivos: File[]; pesquisar: boolean; fichaAtual?: string },
+  opcoes: { projeto: string; arquivos: File[]; pesquisar: boolean; fichaAtual?: string; documentos?: Set<File> },
   aoAndar?: (e: Etapa) => void,
 ): Promise<{ titulo: string; ficha: string; pesquisou: boolean; lidos: { nome: string; ok: boolean; detalhe: string }[] }> {
   const fatos: string[] = [];
@@ -148,7 +175,7 @@ export async function montarFichaDoProjeto(
   for (const f of outros) {
     let texto = "";
     try {
-      texto = (await textoDoArquivo(f, aoAndar)).trim();
+      texto = (await textoDoArquivo(f, aoAndar, opcoes.documentos ? opcoes.documentos.has(f) : pareceDocumento(f.name))).trim();
     } catch (e) {
       lidos.push({ nome: f.name, ok: false, detalhe: (e as Error).message });
       continue;

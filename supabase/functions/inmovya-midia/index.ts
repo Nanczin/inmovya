@@ -174,6 +174,35 @@ Responda só JSON: {"paginas":[{"pagina":${inicio},"tipo":"...","legenda":"títu
   return { erro };
 }
 
+
+// documento (matrícula, certidão, contrato, alvará…): a IA transcreve o texto de cada página escaneada
+async function transcreverDocumento(chave: string, imagens: string[], inicio: number) {
+  const lista = await modelosVisao(chave);
+  const pedido = `São ${imagens.length} página(s) de um documento imobiliário (matrícula, certidão, contrato, alvará, registro de incorporação, contrato de SCP…), da página ${inicio} em diante.
+Transcreva FIELMENTE o texto de cada página, em português, mantendo números, datas, nomes de empresas, cartório, número da matrícula, áreas, averbações e registros (R.1, AV.2…). Não resuma e não invente; se um trecho estiver ilegível, escreva [ilegível].
+NÃO transcreva CPF, RG, estado civil nem endereço residencial de pessoas físicas: troque por [dado pessoal].
+Responda só JSON: {"paginas":[{"pagina":${inicio},"texto":"..."}]}`;
+  let erro = "";
+  for (const modelo of lista.slice(0, 3)) {
+    const corpo: any = { model: modelo, temperature: 0, max_tokens: 3500, messages: [{ role: "user", content: [{ type: "text", text: pedido }, ...imagens.map((u) => ({ type: "image_url", image_url: { url: u } }))] }] };
+    const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
+    const j = await r.json().catch(() => null);
+    if (r.status === 429) return { erro: "limite", espera: Number(r.headers.get("retry-after")) || 20 };
+    if (r.ok) {
+      const txt = String(j?.choices?.[0]?.message?.content || "");
+      const js = jsonDe(txt);
+      const ps = Array.isArray(js?.paginas) ? js.paginas : [];
+      if (ps.length) return { paginas: ps };
+      if (txt.trim()) return { paginas: [{ pagina: inicio, texto: txt.trim() }] };
+      erro = "a IA não devolveu o texto";
+      break;
+    }
+    erro = `${modelo}: ${j?.error?.message || `Groq respondeu ${r.status}`}`;
+    console.error("documento_paginas", r.status, erro);
+  }
+  return { erro };
+}
+
 Deno.serve(async (req) => {
   CORS['Access-Control-Allow-Origin'] = origemPermitida(req);
   if (req.method === "OPTIONS") return new Response("ok", { headers: CORS });
@@ -192,6 +221,16 @@ Deno.serve(async (req) => {
       const r: any = await classificarPaginas(chaveB, imgs, (Array.isArray(c.textos) ? c.textos : []).map(String), Number(c.inicio) || 1);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera });
       return responder(r.paginas ? { ok: true, paginas: r.paginas } : { ok: false, erro: r.erro || "Não consegui ler as páginas." });
+    }
+    if (c.acao === "documento_paginas") {
+      const { data: cfgD } = await sb.from("ia_config").select("groq_key").maybeSingle();
+      const chaveD = String(cfgD?.groq_key || "").trim();
+      if (!chaveD) return responder({ ok: false, erro: "Ligue a Inmovya IA com a chave do Groq (Configurações)." });
+      const imgs = (Array.isArray(c.imagens) ? c.imagens : []).slice(0, 3).map(String);
+      if (!imgs.length) return responder({ ok: false, erro: "Sem páginas." });
+      const r: any = await transcreverDocumento(chaveD, imgs, Number(c.inicio) || 1);
+      if (r.erro === "limite") return responder({ ok: false, limite: true, espera: r.espera });
+      return responder(r.paginas ? { ok: true, paginas: r.paginas } : { ok: false, erro: r.erro || "Não consegui ler o documento." });
     }
     const msgId = String(c.msg_id || "");
     if (msgId) {

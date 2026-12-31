@@ -7,7 +7,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { toast } from "sonner";
 import { FileStack, Loader2, X } from "lucide-react";
-import { montarFichaDoProjeto, type Etapa } from "@/lib/conhecimentoProjeto";
+import { montarFichaDoProjeto, pareceDocumento, type Etapa } from "@/lib/conhecimentoProjeto";
 
 const db = supabase as any;
 type Existente = { id: string; titulo: string; conteudo: string };
@@ -16,6 +16,7 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
   const [aberto, setAberto] = useState(false);
   const [projeto, setProjeto] = useState("");
   const [arquivos, setArquivos] = useState<File[]>([]);
+  const [documentos, setDocumentos] = useState<Set<File>>(new Set());
   const [pesquisar, setPesquisar] = useState(true);
   const [atualizarId, setAtualizarId] = useState("");
   const [etapa, setEtapa] = useState<Etapa | null>(null);
@@ -27,6 +28,7 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
   const limpar = () => {
     setProjeto("");
     setArquivos([]);
+    setDocumentos(new Set());
     setAtualizarId("");
     setResultado(null);
     setEtapa(null);
@@ -38,7 +40,7 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
     try {
       const atual = existentes.find((e) => e.id === atualizarId);
       const r = await montarFichaDoProjeto(
-        { projeto: projeto.trim() || atual?.titulo.replace(/^projeto\s*[—-]\s*/i, "") || "", arquivos, pesquisar, fichaAtual: atual?.conteudo },
+        { projeto: projeto.trim() || atual?.titulo.replace(/^projeto\s*[—-]\s*/i, "") || "", arquivos, pesquisar, fichaAtual: atual?.conteudo, documentos },
         setEtapa,
       );
       setResultado({ ...r, titulo: atual?.titulo || r.titulo });
@@ -64,7 +66,7 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
   if (!aberto)
     return (
       <Button className="w-full gap-1.5" onClick={() => setAberto(true)}>
-        <FileStack className="w-4 h-4" /> Ler um projeto (book, tabela de preços, mapa…)
+        <FileStack className="w-4 h-4" /> Ler um projeto (book, tabela, documentos…)
       </Button>
     );
 
@@ -103,21 +105,33 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
               ref={entrada}
               type="file"
               multiple
-              accept=".pdf,.xlsx,.xls,.xlsm,.ods,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
+              accept=".pdf,.docx,.xlsx,.xls,.xlsm,.ods,.csv,.txt,.md,.png,.jpg,.jpeg,.webp,application/pdf,image/*"
               className="hidden"
               onChange={(e) => {
                 const novos = Array.from(e.target.files || []);
                 setArquivos((a) => [...a, ...novos].slice(0, 10));
+                setDocumentos((d) => { const n = new Set(d); novos.forEach((f) => pareceDocumento(f.name) && n.add(f)); return n; });
                 e.target.value = "";
               }}
             />
-            <p className="text-[11px] text-muted-foreground">Book (PDF), tabela de preços (Excel, PDF ou foto), memorial, mapa, fluxo… até 10 arquivos.</p>
+            <p className="text-[11px] text-muted-foreground">Book (PDF), tabela de preços (Excel, PDF ou foto), matrícula, certidões, contrato da SCP, alvará, memorial (PDF, Word ou foto), mapa, fluxo… até 10 arquivos. Marque <b>Documento</b> nos que são documentos, para a IA transcrever o texto inteiro.</p>
             {arquivos.map((f, i) => (
               <div key={i} className="flex items-center gap-2 text-xs rounded-md bg-muted/60 px-2 py-1">
                 <span className="flex-1 truncate">{f.name}</span>
+                {!/\.(md|txt|markdown|csv|xlsx|xls|xlsm|ods)$/i.test(f.name) && (
+                  <button
+                    type="button"
+                    disabled={!!etapa}
+                    onClick={() => setDocumentos((d) => { const n = new Set(d); n.has(f) ? n.delete(f) : n.add(f); return n; })}
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold border ${documentos.has(f) ? "bg-sky-600 text-white border-sky-600" : "text-muted-foreground"}`}
+                    title="Documento (matrícula, certidão, contrato…): a IA transcreve o texto inteiro"
+                  >
+                    Documento
+                  </button>
+                )}
                 <span className="text-muted-foreground">{(f.size / 1024 / 1024).toFixed(1)} MB</span>
                 {!etapa && (
-                  <button type="button" onClick={() => setArquivos((a) => a.filter((_, k) => k !== i))} aria-label={`Tirar ${f.name}`}>
+                  <button type="button" onClick={() => { setArquivos((a) => a.filter((_, k) => k !== i)); setDocumentos((d) => { const n = new Set(d); n.delete(f); return n; }); }} aria-label={`Tirar ${f.name}`}>
                     <X className="w-3.5 h-3.5" />
                   </button>
                 )}
