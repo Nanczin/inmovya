@@ -6,10 +6,11 @@ import { FotoLead } from "@/components/FotoLead";
 import { CopilotoTreino } from "@/components/CopilotoTreino";
 import React, { Fragment, useEffect, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
+import { MovyAvatar } from "@/components/MovyAvatar";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetDescription } from "@/components/ui/sheet";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
-import { Brain, CheckCircle2, ExternalLink, History, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, SendHorizonal, Trash2 } from "lucide-react";
+import { CheckCircle2, ExternalLink, History, Loader2, Maximize2, MessageSquarePlus, Minimize2, Send, SendHorizonal, Trash2 } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { InmovyaIAModule } from "@/components/InmovyaIAModule";
@@ -361,18 +362,18 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
           type="button"
           onClick={() => setAberto(true)}
           className="hidden md:flex fixed z-40 right-0 top-1/2 -translate-y-1/2 flex-col items-center gap-1.5 rounded-l-xl bg-gradient-to-b from-[#013459] to-[#0b4a7a] text-white px-1.5 py-3 shadow-lg hover:px-2.5 transition-all print:hidden"
-          title="Copiloto Inmovya (Alt+C)"
-          aria-label="Abrir o Copiloto Inmovya"
+          title="Movy, o Copiloto Inmovya (Alt+C)"
+          aria-label="Abrir o Movy, Copiloto Inmovya"
         >
-          <Brain className="w-5 h-5 text-amber-300" />
-          <span className="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Copiloto</span>
+          <MovyAvatar size={30} title="Movy" />
+          <span className="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Movy</span>
         </button>
       )}
 
       <Sheet open={aberto} onOpenChange={setAberto}>
         <SheetContent side="right" className={`w-full p-0 flex flex-col gap-0 ${cheia ? "sm:w-full sm:max-w-none" : "sm:max-w-[460px]"}`}>
           <SheetHeader className="px-4 pt-4 pb-2 border-b space-y-2">
-            <SheetTitle className="flex items-center gap-2 pr-8"><Brain className="w-5 h-5 text-amber-500" /> Copiloto Inmovya
+            <SheetTitle className="flex items-center gap-2 pr-8"><MovyAvatar size={34} pensando={pensando} /> <span className="leading-tight">Movy<span className="block text-[11px] font-normal text-muted-foreground">Copiloto Inmovya</span></span>
               <button type="button" onClick={alternarCheia} className="ml-auto hidden sm:inline-flex items-center gap-1 rounded-md border px-2 py-1 text-xs font-normal hover:bg-muted" title={cheia ? "Voltar ao painel lateral" : "Abrir em tela cheia"} aria-label={cheia ? "Sair da tela cheia" : "Tela cheia"}>
                 {cheia ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />} {cheia ? "Painel" : "Tela cheia"}
               </button>
@@ -503,7 +504,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                   </div>
                 ))}
                 {pensando && (
-                  <div className="flex items-center gap-2 text-xs text-muted-foreground"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {status || "Consultando o seu Inmovya…"}</div>
+                  <div className="flex items-center gap-2 text-xs text-muted-foreground"><MovyAvatar size={26} pensando /> {status || "Movy está consultando o seu Inmovya…"}</div>
                 )}
                 <div ref={fim} />
               </div>
