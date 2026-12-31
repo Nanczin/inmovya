@@ -573,7 +573,6 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
       </section>
 
       <FocoDoDia onIr={onIr} soTarefas />
-      </div>
 
       <DefinirMetasDialog open={!!editando} onOpenChange={(v) => !v && setEditando(null)} onSalvo={setMetas} />
     </div>
