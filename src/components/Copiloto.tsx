@@ -21,7 +21,7 @@ import { FontesBusca } from "@/components/FontesBusca";
 import { getFontes } from "@/lib/inmovyaIA";
 import { brl0 } from "@/lib/fluxoObra";
 
-type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar" | "imoveis"; imoveis?: any[]; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
+type AcaoUI = { tipo: "mensagem" | "tela" | "acao" | "executar" | "imoveis" | "opcoes"; opcoes?: { rotulo: string; texto: string }[]; imoveis?: any[]; esteiras?: string[]; lead_id?: string | null; nome?: string; telefone?: string | null; texto?: string; tela?: string; acao?: string; rotulo?: string | null };
 const ACOES: Record<string, string> = { analisar_leads: "🧠 Analisar os leads agora", conferir_etiquetas: "🏷️ Conferir etiquetas agora", abrir_esteiras: "🛤️ Abrir Esteiras para enviar" };
 
 /** Lê no computador (OpenWA, com áudios e fotos) as conversas que o Copiloto pediu. */
@@ -549,6 +549,17 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
                                     </div>
                                   </div>
                                 ))}
+                              </div>
+                            ) : u.tipo === "opcoes" && u.opcoes?.length ? (
+                              <div key={k} className="space-y-1.5">
+                                {u.rotulo && <div className="text-xs font-semibold">{u.rotulo}</div>}
+                                <div className="flex flex-wrap gap-1.5">
+                                  {u.opcoes.map((o, n) => (
+                                    <Button key={n} size="sm" variant={n === 0 ? "default" : "outline"} className="h-auto min-h-7 py-1 text-xs text-left whitespace-normal" disabled={pensando} onClick={() => enviar(o.texto)}>
+                                      {o.rotulo}
+                                    </Button>
+                                  ))}
+                                </div>
                               </div>
                             ) : u.tipo === "acao" && ACOES[u.acao || ""] ? (
                               <Button key={k} size="sm" className="h-8 gap-1 bg-[#013459] hover:bg-[#013459]/90 text-white" disabled={!!rodandoAcao} onClick={() => executarAcao(u.acao!)}>
