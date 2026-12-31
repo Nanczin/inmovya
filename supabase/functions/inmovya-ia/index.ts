@@ -1199,11 +1199,11 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
         for (const t of trocar) {
           const i = Number(t?.secao);
           const txt = String(t?.texto || "").trim();
-          if (Number.isInteger(i) && i >= 0 && i < secoes.length && txt) secoes[i] = txt;
+          if (Number.isInteger(i) && i >= 0 && i < secoes.length && txt) secoes[i] = i < secoes.length - 1 ? `${txt}\n` : txt;
         }
         const novas = (Array.isArray(r.json.novas) ? r.json.novas : []).map((x: any) => String(x || "").trim()).filter(Boolean);
         if (!trocar.length && !novas.length) novas.push(`## Atualização (${hojeSP().toLocaleDateString("pt-BR")})\n${conteudo}`);
-        conteudo = [...secoes, ...novas].join("\n").split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
+        conteudo = [...secoes, ...novas.map((n: string) => `\n${n}`)].join("\n").split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
       }
       const { error } = await sb.from("copiloto_treino").update({ conteudo, ativo: true, updated_at: new Date().toISOString() }).eq("id", alvo.id);
       if (error) return { erro: error.message };
