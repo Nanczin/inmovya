@@ -895,11 +895,22 @@ const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "metricas_e_metas", description: "Metas do mês (vendas, VGV, visitas, negociações, interações, ligações…) e os números registrados nos Relatórios (nine box) no mês.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "esteiras", description: "Esteiras de follow-up: nome, quantos passos e quantos leads estão em cada uma agora.", parameters: { type: "object", properties: {} } } },
   { type: "function", function: { name: "historico_acoes", description: "O que mudou recentemente nos leads e quem fez (você, a esteira, a sincronização do WhatsApp, a Inmovya IA…).", parameters: { type: "object", properties: { horas: { type: "integer", description: "padrão 24" } } } } },
+  { type: "function", function: { name: "cadastrar_lead", description: "Cadastra um lead novo no Inmovya. Confira antes se já existe (buscar_leads pelo telefone).", parameters: { type: "object", properties: { nome: { type: "string" }, telefone: { type: "string", description: "com DDD" }, email: { type: "string" }, origem: { type: "string", description: "ex.: roleta, Midrah, indicação, Instagram" }, etapa: { type: "string", description: "padrão 20%" }, tags: { type: "array", items: { type: "string" } }, observacoes: { type: "string", description: "o empreendimento que ele quer e o que já se sabe" } }, required: ["nome", "telefone"] } } },
+  { type: "function", function: { name: "editar_lead", description: "Corrige dados do lead: nome, telefone, e-mail, origem ou temperatura (quente/morno/frio).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string", description: "nome atual do lead (para achar)" }, novo_nome: { type: "string" }, telefone: { type: "string" }, email: { type: "string" }, origem: { type: "string" }, temperatura: { type: "string" } } } } },
+  { type: "function", function: { name: "excluir_lead", description: "EXCLUI o lead para sempre (não tem como desfazer). Só chame com confirmado=true DEPOIS de perguntar 'Posso excluir X? Não dá para desfazer.' e o Estevão responder que sim.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, confirmado: { type: "boolean" } }, required: ["confirmado"] } } },
+  { type: "function", function: { name: "colocar_na_esteira", description: "Coloca o lead numa esteira de follow-up (começa no 1º passo, ou no passo pedido). Não manda mensagem agora: o envio sai quando as esteiras rodarem.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, esteira: { type: "string", description: "nome da esteira" }, passo: { type: "integer", description: "1 = D1 (padrão)" } }, required: ["esteira"] } } },
+  { type: "function", function: { name: "tirar_da_esteira", description: "Tira o lead da esteira em que ele está.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
+  { type: "function", function: { name: "editar_tarefa", description: "Remarca, renomeia ou apaga uma tarefa/lembrete. Ache a tarefa com agenda antes (use o id).", parameters: { type: "object", properties: { tarefa_id: { type: "string" }, titulo: { type: "string" }, descricao: { type: "string" }, quando: { type: "string", description: "nova data ISO com -03:00" }, apagar: { type: "boolean" } }, required: ["tarefa_id"] } } },
+  { type: "function", function: { name: "agendar_mensagem", description: "Agenda uma mensagem de WhatsApp para um lead numa data/hora. MANDA MENSAGEM: só com permissão (mostre o texto exato, a data e pergunte 'Posso agendar?').", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" }, quando: { type: "string", description: "ISO com -03:00" }, confirmado: { type: "boolean" } }, required: ["texto", "quando", "confirmado"] } } },
+  { type: "function", function: { name: "cancelar_mensagem_agendada", description: "Cancela uma mensagem agendada de um lead (que ainda não saiu).", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" } } } } },
+  { type: "function", function: { name: "registrar_numeros_do_dia", description: "Registra os números do dia em Relatórios (nine box): interações, negociações, visitas, documentações e vendas. Soma ao que já tem, a menos que substituir=true.", parameters: { type: "object", properties: { dia: { type: "string", description: "AAAA-MM-DD (padrão hoje)" }, interacoes: { type: "integer" }, negociacoes: { type: "integer" }, visitas: { type: "integer" }, documentacoes: { type: "integer" }, vendas: { type: "integer" }, substituir: { type: "boolean" } } } } },
+  { type: "function", function: { name: "calcular_fluxo", description: "Calcula um fluxo de pagamento: ato/entrada, parcelas mensais, balões/anuais, chaves/financiamento, a partir do valor e dos percentuais.", parameters: { type: "object", properties: { valor: { type: "number" }, ato_pct: { type: "number" }, mensais_pct: { type: "number" }, meses: { type: "integer" }, baloes_pct: { type: "number" }, baloes: { type: "integer" }, chaves_pct: { type: "number" } }, required: ["valor"] } } },
+  { type: "function", function: { name: "guardar_modelo_mensagem", description: "Guarda um modelo (template) de mensagem para usar depois.", parameters: { type: "object", properties: { nome: { type: "string" }, conteudo: { type: "string" }, categoria: { type: "string" } }, required: ["nome", "conteudo"] } } },
   { type: "function", function: { name: "guardar_conhecimento", description: "Guarda ou atualiza o conhecimento do Copiloto (projetos, preços, fluxos, condições, roteiros, objeções, regras). Use SEMPRE que o Estevão pedir para colocar/guardar/salvar/atualizar algo no conhecimento ou na memória, ou quando ele corrigir uma informação de projeto. Para um projeto que já existe, passe o mesmo titulo (ou parte dele) e modo 'atualizar' com o conteúdo novo: as informações novas substituem as antigas que contradizem.", parameters: { type: "object", properties: { titulo: { type: "string", description: "título do conhecimento, ex.: Projeto — Paes & Gregori SCP Brooklin" }, conteudo: { type: "string", description: "o que guardar, em tópicos curtos (markdown). Só o preço de tabela cheio; nunca descontos." }, modo: { type: "string", description: "novo, adicionar (no fim) ou atualizar (junta com o que existe e corrige o que mudou)" } }, required: ["titulo", "conteudo"] } } },
   { type: "function", function: { name: "consultar_conhecimento", description: "Consulta o conhecimento que o Estevão ensinou ao Copiloto (projetos, condições, roteiros, objeções, regras da imobiliária…). Use sempre que a pergunta for sobre algo que pode estar nesse conhecimento.", parameters: { type: "object", properties: { busca: { type: "string", description: "palavras-chave do que procurar" } }, required: ["busca"] } } },
   { type: "function", function: { name: "buscar_imoveis", description: "Procura imóveis à venda no QuintoAndar (prontos/usados) e no Órulo (lançamentos e empreendimentos) com filtros exatos (bairros, faixa de valor, dormitórios, vagas, área, tipo) e ordena pelo que mais combina com o perfil (para investidor, pela rentabilidade de aluguel). Se houver poucas opções no bairro, inclui vizinhos e marca. Devolve preço, área, R$/m², rentabilidade e link (o link é só para o corretor). Entende também situação (pronto, usado, na planta, em obra, lançamento), prazo de entrega e construtora. Passe TODOS os critérios que o corretor ou o lead disseram; se for de um lead, passe lead_id para usar o perfil dele.", parameters: { type: "object", properties: { lead_id: { type: "string", description: "id do lead, para completar com o perfil dele" }, nome: { type: "string", description: "nome do lead que vai receber (se n\u00e3o tiver o id)" }, regioes: { type: "array", items: { type: "string" } }, ticket_min: { type: "integer" }, ticket_max: { type: "integer" }, entrada: { type: "integer" }, dorms: { type: "integer" }, vagas: { type: "integer" }, area_min: { type: "integer" }, area_max: { type: "integer" }, tipo: { type: "string", description: "studio, apartamento ou casa" }, objetivo: { type: "string", description: "investimento ou moradia" }, etapa: { type: "string", description: "situação: pronto, pronto_novo, usado, planta, lancamento ou em_obra" }, entrega_ate: { type: "string", description: "entrega até AAAA-MM (ex.: próximo de entregar = hoje + 12 meses)" }, construtora: { type: "string", description: "nome da construtora/incorporadora" }, ordenar: { type: "string", description: "menor_preco, maior_preco, maior_area, rentabilidade ou entrega" }, fontes: { type: "array", items: { type: "string" }, description: "onde buscar: quintoandar (prontos/usados) e/ou orulo (lançamentos e empreendimentos). Vazio = o que o corretor marcou." } } } } },
   // ---- ações: o Copiloto também FAZ coisas no Inmovya (fica tudo no Histórico como "Copiloto") ----
-  { type: "function", function: { name: "mudar_etapa", description: "Muda a etapa de um lead (20%, 50%, 70%, Fechado ou Perdido). A etiqueta do WhatsApp acompanha. Use quando o corretor pedir.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string", description: "se não tiver o id" }, etapa: { type: "string" }, motivo: { type: "string" } }, required: ["etapa"] } } },
+  { type: "function", function: { name: "mudar_etapa", description: "Muda a etapa de um lead: 20%, 50%, 70%, Fechado, Perdido ou qualquer etapa do Negócios (Validação, Primeiro impacto, Respondeu, Lista fria, Diagnóstico, Visita, Fluxo de pagamento, Proposta, Envio de CNH, Documentação completa, Contrato enviado, Contrato assinado, Ato de pagamento…). A etiqueta do WhatsApp acompanha. Use quando o corretor pedir.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string", description: "se não tiver o id" }, etapa: { type: "string" }, motivo: { type: "string" } }, required: ["etapa"] } } },
   { type: "function", function: { name: "criar_tarefa", description: "Cria uma tarefa/lembrete na Agenda (com ou sem lead). quando = data e hora ISO no fuso de São Paulo (ex.: 2026-12-26T10:00:00-03:00).", parameters: { type: "object", properties: { titulo: { type: "string" }, quando: { type: "string" }, descricao: { type: "string" }, lead_id: { type: "string" }, nome: { type: "string" } }, required: ["titulo", "quando"] } } },
   { type: "function", function: { name: "concluir_tarefa", description: "Marca uma tarefa da agenda como feita (use o id que a ferramenta agenda devolve).", parameters: { type: "object", properties: { tarefa_id: { type: "string" } }, required: ["tarefa_id"] } } },
   { type: "function", function: { name: "adicionar_nota", description: "Escreve uma anotação no histórico do lead.", parameters: { type: "object", properties: { lead_id: { type: "string" }, nome: { type: "string" }, texto: { type: "string" } }, required: ["texto"] } } },
@@ -912,11 +923,43 @@ const FERRAMENTAS_BASE: any[] = [
   { type: "function", function: { name: "abrir_tela", description: "Mostra um botão para abrir uma tela do Inmovya: hoje, agenda, conversas, leads, negocios, esteiras, oferta_ativa, relatorios, fluxo, apresentacao, historico, configuracoes. Com lead_id abre o lead.", parameters: { type: "object", properties: { tela: { type: "string" }, lead_id: { type: "string" }, rotulo: { type: "string" } }, required: ["tela"] } } },
 ];
 // a Groq confere o formato à risca e os modelos mandam null no que não usam: todo campo aceita null
-const FERRAMENTAS = FERRAMENTAS_BASE.map((t) => ({ ...t, function: { ...t.function, parameters: { ...t.function.parameters, properties: Object.fromEntries(Object.entries(t.function.parameters.properties || {}).map(([k, v]: any) => [k, { ...v, type: [v.type, "null"] }])) } } }));
+const FERRAMENTAS: any[] = FERRAMENTAS_BASE.map((t) => ({ ...t, function: { ...t.function, parameters: { ...t.function.parameters, properties: Object.fromEntries(Object.entries(t.function.parameters.properties || {}).map(([k, v]: any) => [k, { ...v, type: [v.type, "null"] }])) } } }));
+
+// manda para a IA só as ferramentas que têm a ver com o pedido (menos texto = cabe no limite grátis do Groq)
+const SEMPRE = new Set(["resumo_negocio", "buscar_leads", "detalhes_lead", "agenda", "consultar_conhecimento", "abrir_tela", "ler_conversa", "mudar_etapa", "criar_tarefa", "adicionar_nota"]);
+const GATILHOS: Record<string, RegExp> = {
+  ligacoes: /liga|oferta ativa|mailing/,
+  metricas_e_metas: /meta|numero|resultado|relat|nine|vgv|venda/,
+  esteiras: /esteira|follow|disparo/,
+  historico_acoes: /hist|o que (eu )?fiz|acoes/,
+  buscar_imoveis: /imove|opc|apartament|studio|quintoandar|orulo|procur|achar|busca/,
+  concluir_tarefa: /conclu|feit|termin|tarefa|lembrete/,
+  editar_tags: /tag|etiqueta/,
+  atualizar_observacoes: /observ|anot|descri/,
+  preparar_mensagem: /mensag|texto|escrev|respond|manda|whats/,
+  botao_acao: /analis|confer|etiqueta|esteira/,
+  executar_com_permissao: /mand|envi|rod|analis|confer|pode|sim|ok|bora|vai/,
+  cadastrar_lead: /cadastr|lead novo|novo lead|adicion|registr|inclu/,
+  editar_lead: /corrig|telefone|e-?mail|nome|origem|temperatura|quente|frio|morno|edit|mud/,
+  excluir_lead: /exclu|apag|delet|remov|pode|sim/,
+  colocar_na_esteira: /esteira|follow|coloc|volt/,
+  tirar_da_esteira: /esteira|tir|remov|sai/,
+  editar_tarefa: /remarc|adi|mud|tarefa|lembrete|apag|exclu|edit/,
+  agendar_mensagem: /agend|program|mensag|pode|sim/,
+  cancelar_mensagem_agendada: /cancel|agend/,
+  registrar_numeros_do_dia: /registr|nine|numero|interac|negocia|visita|document|venda|relat/,
+  calcular_fluxo: /fluxo|parcel|ato|entrada|financ|bal[aã]o|calcul/,
+  guardar_modelo_mensagem: /modelo|template/,
+  guardar_conhecimento: /conhec|memor|guard|salv|registr|atualiz|anot|corrig|coloc/,
+};
+function ferramentasDoPedido(ultima: string, anterior: string) {
+  const t = normal(`${ultima} ${ultima.length < 25 ? anterior : ""}`);
+  return FERRAMENTAS.filter((f: any) => SEMPRE.has(f.function.name) || !GATILHOS[f.function.name] || GATILHOS[f.function.name].test(t));
+}
 
 type Ctx = { uid: string; cfg?: any; fontes?: string[]; feitas: string[]; ui: any[]; conversas?: Record<string, any[]>; tentadas?: string[]; pedir: any[]; ultimaUser?: string; ultimaAssistente?: string };
 const PERMISSAO = /\b(sim|pode|podes|manda|mande|envia|envie|enviar|dispara|dispare|roda|rode|rodar|executa|execute|executar|autorizo|autorizado|confirmo|confirmado|ok|okay|vai|bora|fechou|beleza|claro|faz|fa[çc]a|liberado)\b/i;
-const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido"];
+const ETAPAS = ["20%", "50%", "70%", "Fechado", "Perdido", "Validação", "Primeiro impacto", "Respondeu", "Lista fria", "Diagnóstico", "Visita", "Fluxo de pagamento", "Proposta", "Envio de CNH", "Documentação completa", "Fluxo de pagamento incorporadora", "Contrato enviado", "Contrato aberto", "Objeções de contrato", "90%", "Contrato assinado", "Ato de pagamento", "Nenhuma"];
 // a intelig\u00eancia s\u00f3 olha os leads do funil: 20%, 50%, 70% (75% antigo) e quem est\u00e1 em esteira
 const FUNIL = 'status.in.("20%","50%","70%","75%"),esteira_id.not.is.null';
 const noFunil = (l: any) => !!l && (["20%", "50%", "70%", "75%"].includes(l.status) || !!l.esteira_id);
@@ -1053,17 +1096,20 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
     }
     case "mudar_etapa": {
       const etapa = String(a?.etapa || "").replace("75%", "70%").replace(/^fechad[oa]$/i, "Fechado").replace(/^perdid[oa]$/i, "Perdido");
-      if (!ETAPAS.includes(etapa)) return { erro: `Etapa inválida. Use: ${ETAPAS.join(", ")}.` };
+      const etapaCerta = ETAPAS.find((e) => normal(e) === normal(etapa));
+      if (!etapaCerta) return { erro: `Etapa inválida. Use: ${ETAPAS.join(", ")}.` };
+      a = { ...a, etapa: etapaCerta };
       const r = await acharLead(sb, a);
       if (!r.lead) return r;
       const antes = r.lead.status || "sem etapa";
-      if (antes === etapa) return { ok: true, aviso: `${r.lead.nome} já está em ${etapa}.` };
-      const { error } = await sb.from("leads").update({ status: etapa }).eq("id", r.lead.id);
+      const etapaFinal = a.etapa as string;
+      if (antes === etapaFinal) return { ok: true, aviso: `${r.lead.nome} já está em ${etapa}.` };
+      const { error } = await sb.from("leads").update({ status: etapaFinal }).eq("id", r.lead.id);
       if (error) return { erro: error.message };
-      await sb.from("lead_timeline").insert({ lead_id: r.lead.id, type: "note", title: `Copiloto: ${antes} → ${etapa}`, description: String(a?.motivo || "Pedido no Copiloto"), author: "Copiloto" });
-      if (["20%", "50%", "70%", "Fechado"].includes(etapa) && ctx) await sb.from("lead_ia").upsert({ lead_id: r.lead.id, user_id: ctx.uid, etiqueta_pendente: etapa, etapa, mudou_etapa: false }, { onConflict: "lead_id" });
-      ctx?.feitas.push(`Etapa de ${r.lead.nome}: ${antes} → ${etapa}`);
-      return { ok: true, lead: r.lead.nome, de: antes, para: etapa };
+      await sb.from("lead_timeline").insert({ lead_id: r.lead.id, type: "note", title: `Copiloto: ${antes} → ${etapaFinal}`, description: String(a?.motivo || "Pedido no Copiloto"), author: "Copiloto" });
+      if (["20%", "50%", "70%", "Fechado"].includes(etapaFinal) && ctx) await sb.from("lead_ia").upsert({ lead_id: r.lead.id, user_id: ctx.uid, etiqueta_pendente: etapaFinal, etapa: etapaFinal, mudou_etapa: false }, { onConflict: "lead_id" });
+      ctx?.feitas.push(`Etapa de ${r.lead.nome}: ${antes} → ${etapaFinal}`);
+      return { ok: true, lead: r.lead.nome, de: antes, para: etapaFinal };
     }
     case "criar_tarefa": {
       let leadId: string | null = null, leadNome = "";
@@ -1169,6 +1215,139 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       ctx?.ui.push({ tipo: "tela", tela: String(a?.tela || ""), lead_id: a?.lead_id || null, rotulo: a?.rotulo || null });
       return { ok: true };
     }
+    case "cadastrar_lead": {
+      const nomeL = String(a?.nome || "").trim();
+      const dig = String(a?.telefone || "").replace(/\D/g, "");
+      if (!nomeL || dig.length < 10) return { erro: "Preciso do nome e do telefone com DDD." };
+      const fim8 = dig.slice(-8);
+      const { data: ja } = await sb.from("leads").select("id, nome, telefone, status").ilike("telefone", `%${fim8.slice(0, 4)}%${fim8.slice(4)}%`).limit(3);
+      const igual = (ja || []).find((l: any) => String(l.telefone || "").replace(/\D/g, "").endsWith(fim8));
+      if (igual) return { erro: "Esse telefone já está cadastrado.", lead: { id: igual.id, nome: igual.nome, etapa: igual.status } };
+      const tel = dig.startsWith("55") ? dig : `55${dig}`;
+      const linha: any = { nome: nomeL, telefone: tel, email: String(a?.email || "").trim() || null, origem: String(a?.origem || "").trim() || null, status: String(a?.etapa || "20%"), tags: Array.isArray(a?.tags) ? a.tags.map(String) : [], observacoes: String(a?.observacoes || "").trim() || null, user_id: ctx?.uid };
+      const { data, error } = await sb.from("leads").insert(linha).select("id, nome").single();
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Lead cadastrado: ${data.nome}`);
+      return { ok: true, lead: data };
+    }
+    case "editar_lead": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const up: any = {};
+      if (a?.novo_nome) up.nome = String(a.novo_nome).trim();
+      if (a?.telefone) { const d = String(a.telefone).replace(/\D/g, ""); up.telefone = d.startsWith("55") ? d : `55${d}`; }
+      if (a?.email) up.email = String(a.email).trim();
+      if (a?.origem) up.origem = String(a.origem).trim();
+      if (a?.temperatura) up.temperatura = String(a.temperatura).toLowerCase();
+      if (!Object.keys(up).length) return { erro: "Diga o que mudar." };
+      const { error } = await sb.from("leads").update(up).eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Dados de ${r.lead.nome} atualizados`);
+      return { ok: true, lead: r.lead.nome, mudou: Object.keys(up) };
+    }
+    case "excluir_lead": {
+      if (a?.confirmado !== true) return { erro: "Pergunte antes: 'Posso excluir? Não dá para desfazer.'" };
+      if (!/exclu|apag|delet|pode|sim|manda/i.test(ctx?.ultimaUser || "")) return { erro: "O Estevão ainda não confirmou a exclusão nesta mensagem. Pergunte e espere o sim." };
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const { error } = await sb.from("leads").delete().eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Lead excluído: ${r.lead.nome}`);
+      return { ok: true, excluido: r.lead.nome };
+    }
+    case "colocar_na_esteira": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const { data: ests } = await sb.from("esteiras").select("id, nome");
+      const en = normal(String(a?.esteira || ""));
+      const est = ((ests || []) as any[]).find((e) => normal(e.nome) === en) || ((ests || []) as any[]).find((e) => normal(e.nome).includes(en) || en.includes(normal(e.nome)));
+      if (!est) return { erro: "Não achei essa esteira.", esteiras: (ests || []).map((e: any) => e.nome) };
+      const passo = Math.max(1, Number(a?.passo) || 1) - 1;
+      const { data: ps } = await sb.from("esteira_passos").select("ordem, etapa").eq("esteira_id", est.id).order("ordem");
+      if (passo >= (ps || []).length) return { erro: `Essa esteira tem ${(ps || []).length} passos.` };
+      const etapa = String((ps || [])[passo]?.etapa || "").trim();
+      const { error } = await sb.from("leads").update({ esteira_id: est.id, esteira_passo: passo, esteira_proximo: new Date().toISOString(), esteira_entrada: new Date().toISOString(), ...(etapa ? { status: etapa } : {}) }).eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`${r.lead.nome} na esteira ${est.nome} (D${passo + 1})`);
+      return { ok: true, lead: r.lead.nome, esteira: est.nome, passo: passo + 1, obs: "a mensagem sai quando as esteiras rodarem" };
+    }
+    case "tirar_da_esteira": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const { error } = await sb.from("leads").update({ esteira_id: null, esteira_passo: 0, esteira_proximo: null }).eq("id", r.lead.id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`${r.lead.nome} saiu da esteira`);
+      return { ok: true, lead: r.lead.nome };
+    }
+    case "editar_tarefa": {
+      const id = String(a?.tarefa_id || "");
+      const { data: t } = await sb.from("tasks").select("id, title").eq("id", id).maybeSingle();
+      if (!t) return { erro: "Não achei essa tarefa (use o id que veio da agenda)." };
+      if (a?.apagar) {
+        const { error } = await sb.from("tasks").delete().eq("id", id);
+        if (error) return { erro: error.message };
+        ctx?.feitas.push(`Tarefa apagada: ${t.title}`);
+        return { ok: true, apagada: t.title };
+      }
+      const up: any = { updated_at: new Date().toISOString() };
+      if (a?.titulo) up.title = String(a.titulo);
+      if (a?.descricao) up.description = String(a.descricao);
+      if (a?.quando) { const d = new Date(String(a.quando)); if (isNaN(+d)) return { erro: "Data inválida." }; up.due_date = d.toISOString(); up.push_em = null; up.status = "pending"; }
+      const { error } = await sb.from("tasks").update(up).eq("id", id);
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Tarefa ${a?.quando ? "remarcada" : "editada"}: ${up.title || t.title}`);
+      return { ok: true };
+    }
+    case "agendar_mensagem": {
+      if (a?.confirmado !== true) return { erro: "Mostre o texto e a data e pergunte 'Posso agendar?' antes." };
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const quando = new Date(String(a?.quando || ""));
+      if (isNaN(+quando) || +quando < Date.now() - 60000) return { erro: "Data inválida ou no passado." };
+      const texto = String(a?.texto || "").trim();
+      if (!texto) return { erro: "Faltou o texto." };
+      const { error } = await sb.from("envios_agendados").insert({ user_id: ctx?.uid, lead_id: r.lead.id, nome: r.lead.nome, telefone: r.lead.telefone, quando: quando.toISOString(), texto, status: "agendado", titulo: "Agendada pelo Movy" });
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Mensagem agendada para ${r.lead.nome} em ${quando.toLocaleString("pt-BR", { timeZone: "America/Sao_Paulo" })}`);
+      return { ok: true };
+    }
+    case "cancelar_mensagem_agendada": {
+      const r = await acharLead(sb, a);
+      if (!r.lead) return r;
+      const { data, error } = await sb.from("envios_agendados").update({ status: "cancelado", updated_at: new Date().toISOString() }).eq("lead_id", r.lead.id).eq("status", "agendado").select("id");
+      if (error) return { erro: error.message };
+      if (!data?.length) return { erro: `${r.lead.nome} não tem mensagem agendada.` };
+      ctx?.feitas.push(`${data.length} mensagem(ns) agendada(s) de ${r.lead.nome} cancelada(s)`);
+      return { ok: true, canceladas: data.length };
+    }
+    case "registrar_numeros_do_dia": {
+      const dia = /^\d{4}-\d{2}-\d{2}$/.test(String(a?.dia || "")) ? String(a.dia) : isoDia(hojeSP());
+      const { data: ex } = await sb.from("powerbi_funnel_metrics").select("*").eq("period", `dia:${dia}`).maybeSingle();
+      const soma = (col: string, v: any) => (a?.substituir ? Number(v) || 0 : (Number(ex?.[col]) || 0) + (Number(v) || 0));
+      const linha: any = { user_id: ctx?.uid, period: `dia:${dia}`, ligacoes: Number(ex?.ligacoes) || 0, updated_at: new Date().toISOString() };
+      const mapa: [string, string][] = [["interacoes", "interacao_ajuste"], ["negociacoes", "negociacao"], ["visitas", "visitas"], ["documentacoes", "documentacao"], ["vendas", "venda"]];
+      for (const [k, col] of mapa) linha[col] = a?.[k] !== undefined ? soma(col, a[k]) : Number(ex?.[col]) || 0;
+      const { error } = await sb.from("powerbi_funnel_metrics").upsert(linha, { onConflict: "user_id, period" });
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Números de ${dia.split("-").reverse().join("/")} registrados`);
+      return { ok: true, dia, registrado: Object.fromEntries(mapa.map(([k, col]) => [k, linha[col]])) };
+    }
+    case "calcular_fluxo": {
+      const v = Number(a?.valor) || 0;
+      if (v <= 0) return { erro: "Diga o valor." };
+      const pct = (x: any) => Math.max(0, Number(x) || 0);
+      const ato = pct(a?.ato_pct), men = pct(a?.mensais_pct), bal = pct(a?.baloes_pct);
+      const chaves = a?.chaves_pct !== undefined ? pct(a.chaves_pct) : Math.max(0, 100 - ato - men - bal);
+      const meses = Math.max(1, Number(a?.meses) || 1), nb = Math.max(1, Number(a?.baloes) || 1);
+      const r2 = (x: number) => Math.round(x * 100) / 100;
+      return { ok: true, valor: v, ato: r2((v * ato) / 100), mensais: men ? { parcelas: meses, cada: r2((v * men) / 100 / meses) } : null, baloes: bal ? { quantidade: nb, cada: r2((v * bal) / 100 / nb) } : null, chaves_financiamento: r2((v * chaves) / 100), soma_pct: ato + men + bal + chaves };
+    }
+    case "guardar_modelo_mensagem": {
+      const { error } = await sb.from("mensagem_templates").insert({ nome: String(a?.nome || "Modelo").slice(0, 120), conteudo: String(a?.conteudo || ""), tipo: "whatsapp", categoria: String(a?.categoria || "geral"), user_id: ctx?.uid });
+      if (error) return { erro: error.message };
+      ctx?.feitas.push(`Modelo guardado: ${a?.nome}`);
+      return { ok: true };
+    }
     case "guardar_conhecimento": {
       const titulo = String(a?.titulo || "").trim().slice(0, 140);
       let conteudo = String(a?.conteudo || "").trim().split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
@@ -1229,9 +1408,10 @@ Voc\u00ea trabalha s\u00f3 com os leads do FUNIL: etapas 20%, 50%, 70% e os que 
 Seja curto: vá direto ao ponto, use listas curtas quando ajudar, e termine com uma sugestão de próximo passo.
 Sempre que citar um lead que veio das ferramentas, escreva assim: [[lead:ID|Nome]] (ID = o id do lead). Não mostre ids de outra forma.
 Nunca diga que um lead deve ir para 50% ou 70% se ele não respondeu: confira na análise da IA (motivo) se há algo que o PRÓPRIO LEAD disse; sem isso, ele fica onde está. Links de anúncio são só para o corretor: pode mostrar, mas avise que não deve mandar ao cliente.
-VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (mudar etapa, criar tarefa/lembrete, concluir tarefa, anotar, mexer em tags ou observações, GUARDAR OU ATUALIZAR CONHECIMENTO), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. NUNCA diga "vou registrar", "registrei" ou "anotei" sem ter chamado a ferramenta e recebido ok — se a ferramenta der erro, diga o erro. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
+VOCÊ TAMBÉM EXECUTA: quando o corretor pedir para fazer algo (cadastrar ou editar lead, mudar etapa — inclusive as do Negócios —, colocar/tirar da esteira, criar/remarcar/apagar tarefa, concluir tarefa, anotar, mexer em tags ou observações, registrar os números do dia, calcular fluxo, guardar modelo de mensagem, GUARDAR OU ATUALIZAR CONHECIMENTO), FAÇA com as ferramentas e depois confirme em 1 linha o que fez. NUNCA diga "vou registrar", "registrei" ou "anotei" sem ter chamado a ferramenta e recebido ok — se a ferramenta der erro, diga o erro. Datas relativas ("amanhã às 10h") viram data ISO com -03:00 a partir de hoje. Se o nome do lead for ambíguo, pergunte qual. Para mudar mais de 5 leads de uma vez, liste e peça confirmação antes. Só faça o que foi pedido: nunca mude nada por conta própria.
 Para saber o que um lead falou ou pediu (inclusive em áudio ou foto), use ler_conversa — não adivinhe pela análise antiga.
-Ações que MANDAM MENSAGEM no WhatsApp (enviar mensagem a um lead, rodar esteiras) só com permissão do Estevão: 1) diga exatamente o que vai fazer (para quem, quantos leads, e o TEXTO exato da mensagem) e pergunte "Posso?"; 2) quando ele responder que sim/pode/manda, chame executar_com_permissao — e aí a ação acontece de verdade. Se ele já pediu de forma direta ("roda as esteiras", "pode rodar"), isso já é a permissão para rodar_esteiras. "Analisa os leads" e "confere as etiquetas" não mandam mensagem: execute direto com executar_com_permissao.
+Excluir lead é para sempre: pergunte "Posso excluir X? Não dá para desfazer." e só chame excluir_lead (confirmado=true) depois do sim. Se pedirem algo que nenhuma ferramenta faz, diga que ainda não consegue fazer isso por aqui e use abrir_tela para levar à tela certa.
+Ações que MANDAM MENSAGEM no WhatsApp (enviar mensagem a um lead, rodar esteiras, agendar mensagem) só com permissão do Estevão: 1) diga exatamente o que vai fazer (para quem, quantos leads, e o TEXTO exato da mensagem) e pergunte "Posso?"; 2) quando ele responder que sim/pode/manda, chame executar_com_permissao — e aí a ação acontece de verdade. Se ele já pediu de forma direta ("roda as esteiras", "pode rodar"), isso já é a permissão para rodar_esteiras. "Analisa os leads" e "confere as etiquetas" não mandam mensagem: execute direto com executar_com_permissao.
 Nunca use tabelas com | nas respostas: use listas curtas.
 Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem permissão, use preparar_mensagem (ele revisa e envia pelo botão); com permissão, executar_com_permissao. Use abrir_tela quando ajudar a pessoa a ir direto para a tela certa. Quando o corretor achar um im\u00f3vel para um lead, os cart\u00f5es dos im\u00f3veis j\u00e1 trazem o bot\u00e3o "Criar e enviar apresenta\u00e7\u00e3o" (gera o PDF e o texto com todas as especifica\u00e7\u00f5es e envia pelo WhatsApp depois que ele revisa): diga isso a ele; se ele citar o lead, passe lead_id ou nome em buscar_imoveis. A busca de im\u00f3veis pode ser no QuintoAndar (prontos e usados) e no \u00d3rulo (lan\u00e7amentos, na planta e prontos novos): se ele pedir uma fonte s\u00f3 ("s\u00f3 no \u00f3rulo", "lan\u00e7amento", "na planta"), passe fontes; sen\u00e3o deixe vazio.${blocoOrientacoes(treino)}${treino.conhec.length ? `\n\nCONHECIMENTO GUARDADO (consulte com a ferramenta consultar_conhecimento antes de responder sobre esses assuntos): ${corta(treino.conhec.map((x: any) => x.titulo).join(" · "), 1200)}` : ""}`;
   const msgs: any[] = [{ role: "system", content: sistema }, ...historico.slice(-16).map((m) => ({ role: m.role === "user" ? "user" : "assistant", content: corta(String(m.content || ""), 4000) }))];
@@ -1241,7 +1421,7 @@ Mensagens: escreva espelhando o jeito do lead e terminando com uma pergunta. Sem
     const conversa = [...msgs];
     try {
       for (let rodada = 0; rodada < 6; rodada++) {
-        const corpo: any = { model: modelo, messages: conversa, temperature: 0.3, max_tokens: 1800, tools: FERRAMENTAS, tool_choice: "auto" };
+        const corpo: any = { model: modelo, messages: conversa, temperature: 0.3, max_tokens: 1800, tools: ferramentasDoPedido(ctx?.ultimaUser || "", ctx?.ultimaAssistente || ""), tool_choice: "auto" };
         if (/gpt-oss/.test(modelo)) corpo.reasoning_effort = "low";
         const r = await fetch("https://api.groq.com/openai/v1/chat/completions", { method: "POST", headers: { Authorization: `Bearer ${chave}`, "Content-Type": "application/json" }, body: JSON.stringify(corpo) });
         if (r.status === 429) {
