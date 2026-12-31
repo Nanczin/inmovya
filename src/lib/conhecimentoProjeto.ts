@@ -202,9 +202,11 @@ export async function montarFichaDoProjeto(
     return { titulo: opcoes.projeto || "Conhecimento", ficha: opcoes.fichaAtual ? `${opcoes.fichaAtual.trim()}\n\n--- adicionado em ${data} ---\n${novo}` : novo, pesquisou: false, lidos };
   }
   aoAndar?.({ texto: opcoes.pesquisar ? "Pesquisando a incorporadora e a região na internet e montando a ficha" : "Montando a ficha do projeto" });
-  const d = await chamar("inmovya-ia", { acao: "ficha_projeto", projeto: opcoes.projeto, fatos: fatos.join("\n\n"), pesquisar: opcoes.pesquisar, atual: opcoes.fichaAtual || "" });
+  // a ficha que já existe NÃO vai para a IA reescrever (ficha grande seria cortada): o material novo entra no fim
+  const d = await chamar("inmovya-ia", { acao: "ficha_projeto", projeto: opcoes.projeto, fatos: fatos.join("\n\n"), pesquisar: opcoes.pesquisar && !opcoes.fichaAtual, atual: "" });
   const titulo = String(d.titulo || "").trim() || `Projeto — ${opcoes.projeto || "sem nome"}`;
-  const ficha = [String(d.ficha || "").trim(), ...textos].filter(Boolean).join("\n\n");
+  const novo = [String(d.ficha || "").trim(), ...textos].filter(Boolean).join("\n\n");
+  const ficha = opcoes.fichaAtual ? `${opcoes.fichaAtual.trim()}\n\n--- adicionado em ${new Date().toLocaleDateString("pt-BR")} ---\n${novo}` : novo;
   return { titulo, ficha, pesquisou: !!d.pesquisou, lidos };
 }
 

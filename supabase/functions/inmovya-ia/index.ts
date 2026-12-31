@@ -329,7 +329,18 @@ function buscarConhecimento(conhec: any[], busca: string) {
     .sort((a, b) => b.p - a.p)
     .slice(0, 3);
   if (!pont.length) return { achou: false, dica: "Nada no conhecimento sobre isso. Diga que não tem essa informação guardada." };
-  return { achou: true, trechos: pont.map(({ x }, i) => ({ titulo: x.titulo, conteudo: corta(x.conteudo, i === 0 ? 7000 : 2600) })) };
+  // ficha grande: manda as seções que têm a ver com a busca (e o começo), não só o começo cortado
+  const trecho = (c: string, max: number) => {
+    if (c.length <= max) return c;
+    const secs = c.split(/\n(?=## )/);
+    const pontua = (sec: string) => termos.reduce((n, w) => n + (normal(sec).split(w).length - 1), 0);
+    const ordem = secs.map((sec, i) => ({ sec, i, p: i === 0 ? 999 : pontua(sec) })).sort((a, b) => b.p - a.p);
+    const escolhidas: { sec: string; i: number }[] = [];
+    let tam = 0;
+    for (const o of ordem) { if (tam + o.sec.length > max) continue; escolhidas.push(o); tam += o.sec.length; }
+    return escolhidas.sort((a, b) => a.i - b.i).map((o) => o.sec).join("\n") || corta(c, max);
+  };
+  return { achou: true, trechos: pont.map(({ x }, i) => ({ titulo: x.titulo, conteudo: trecho(x.conteudo, i === 0 ? 7000 : 2600) })) };
 }
 
 // ---------- QuintoAndar: busca com filtros de verdade e ranking pelo perfil ----------
@@ -1175,13 +1186,24 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       if (modo === "adicionar") {
         conteudo = `${alvo.conteudo.trim()}\n\n--- adicionado em ${hojeSP().toLocaleDateString("pt-BR")} ---\n${conteudo}`;
       } else {
-        // atualizar: a IA junta o que já existe com o novo, e o novo vence quando contradiz
+        // atualizar: a IA só reescreve as SEÇÕES que a informação nova muda; o resto da ficha fica intacto
+        // (nunca reescreve a ficha inteira: ficha grande não pode ser cortada)
+        const secoes = alvo.conteudo.split(/\n(?=## )/);
+        const indice = secoes.map((sec: string, i: number) => `${i}: ${sec.split("\n")[0].slice(0, 90)}`).join("\n");
         const r = await chamarGroq(String(ctx?.cfg?.groq_key || ""), "", [
           { role: "system", content: "Você atualiza a ficha de conhecimento de um corretor. Responda só JSON, em português correto." },
-          { role: "user", content: `FICHA ATUAL:\n${corta(alvo.conteudo, 9000)}\n\nINFORMAÇÃO NOVA (vale mais que a atual quando contradiz):\n${corta(conteudo, 5000)}\n\nDevolva a ficha inteira atualizada em markdown: troque o que mudou (preços, fluxo, datas…), refaça as contas que dependem disso (ex.: rentabilidade de 1% ao mês sobre o preço novo), apague o que ficou errado ou estimado, mantenha o resto. Nunca escreva descontos. Responda {"ficha":"..."}` },
+          { role: "user", content: `SEÇÕES DA FICHA (número: título):\n${indice}\n\nCONTEÚDO DAS SEÇÕES QUE PODEM MUDAR:\n${corta(secoes.map((sec: string, i: number) => `[${i}]\n${sec}`).filter((x: string) => /pre[çc]o|tabela|fluxo|pagamento|condi|investidor|rentab|entrega|produto|resumo/i.test(x.split("\n")[1] || "")).join("\n\n"), 9000)}\n\nINFORMAÇÃO NOVA (vale mais que a atual quando contradiz):\n${corta(conteudo, 5000)}\n\nReescreva SÓ as seções que a informação nova muda: troque o que mudou, refaça as contas que dependem disso (rentabilidade de 1% ao mês sobre o preço novo), apague o que ficou errado ou estimado e não perca nenhuma informação nova (ex.: todos os preços e datas que vieram). Se a informação nova não cabe em nenhuma seção, crie uma seção nova. Nunca escreva descontos. Responda {"trocar":[{"secao":0,"texto":"## Título\n..."}],"novas":["## Título\n..."]}` },
         ], 3200);
-        if (!r.json?.ficha) return { erro: r.erro === "limite" ? "o limite grátis da IA encheu agora; tente de novo em 1 minuto" : r.erro || "não consegui juntar a ficha" };
-        conteudo = String(r.json.ficha).split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
+        if (!r.json) return { erro: r.erro === "limite" ? "o limite grátis da IA encheu agora; tente de novo em 1 minuto" : r.erro || "não consegui atualizar a ficha" };
+        const trocar = Array.isArray(r.json.trocar) ? r.json.trocar : [];
+        for (const t of trocar) {
+          const i = Number(t?.secao);
+          const txt = String(t?.texto || "").trim();
+          if (Number.isInteger(i) && i >= 0 && i < secoes.length && txt) secoes[i] = txt;
+        }
+        const novas = (Array.isArray(r.json.novas) ? r.json.novas : []).map((x: any) => String(x || "").trim()).filter(Boolean);
+        if (!trocar.length && !novas.length) novas.push(`## Atualização (${hojeSP().toLocaleDateString("pt-BR")})\n${conteudo}`);
+        conteudo = [...secoes, ...novas].join("\n").split("\n").filter((l) => !/desconto|b[ôo]nus|novo valor/i.test(l)).join("\n");
       }
       const { error } = await sb.from("copiloto_treino").update({ conteudo, ativo: true, updated_at: new Date().toISOString() }).eq("id", alvo.id);
       if (error) return { erro: error.message };
