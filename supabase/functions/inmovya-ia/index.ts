@@ -1371,7 +1371,11 @@ async function executarFerramenta(sb: any, nome: string, a: any, ctx?: Ctx) {
       if (!titulo || !conteudo) return { erro: "faltou o título ou o conteúdo" };
       const { data: todos } = await sb.from("copiloto_treino").select("id, titulo, conteudo, ativo, updated_at").eq("tipo", "conhecimento").order("updated_at", { ascending: false });
       const lista = ((todos || []) as any[]).filter((x) => x.ativo !== false || !/^aprendido/i.test(x.titulo));
-      const destino = String(a?.destino || "").trim();
+      let destino = String(a?.destino || "").trim();
+      // o destino tem que ter vindo do Estevão (botão "Guarde em…" ou ele escreveu): senão, pergunta
+      const falou = normal(ctx?.ultimaUser || "");
+      const escolheu = destino && (normal(destino) === "novo" ? /\bnovo\b/.test(falou) : falou.includes(normal(destino)) || /guarde em:/.test(falou));
+      if (!escolheu) destino = "";
       if (!destino) {
         // pergunta onde guardar: Novo ou um dos que existem (com botões)
         ctx?.ui.push({ tipo: "opcoes", rotulo: "Onde guardo?", opcoes: [{ rotulo: "➕ Novo", texto: `Guarde em Novo, com o título "${titulo}".` }, ...lista.slice(0, 12).map((x) => ({ rotulo: x.titulo, texto: `Guarde em: ${x.titulo}` }))] });
