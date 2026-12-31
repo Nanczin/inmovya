@@ -173,10 +173,64 @@ export function FocoDoDia({ onIr, soTarefas = false }: { onIr?: (modulo: string,
         )}
       </section>
   );
+  // lista curta do que fazer: primeiro o de hoje (pela hora), depois as atrasadas mais recentes
+  const [verTodasTarefas, setVerTodasTarefas] = useState(false);
+  const deHoje = tarefas.filter((t) => new Date(t.due_date) >= inicioDoDia);
+  const atrasadas = tarefas.filter((t) => new Date(t.due_date) < inicioDoDia).sort((a, b) => String(b.due_date).localeCompare(String(a.due_date)));
+  const fazer = [...deHoje, ...atrasadas];
+  const LIMITE = 6;
+  const listaFazer = verTodasTarefas ? fazer : fazer.slice(0, LIMITE);
+  const oQueFazer = (
+    <section className="rounded-2xl border bg-card p-4 sm:p-5" aria-labelledby="t-fazer">
+      <div className="flex items-baseline justify-between gap-2 mb-2">
+        <h2 id="t-fazer" className="font-bold flex items-center gap-2"><CalendarClock className="w-4 h-4 text-primary" /> O que fazer hoje</h2>
+        <span className="text-xs text-muted-foreground">
+          {deHoje.length} hoje{atrasadas.length ? ` · ${atrasadas.length} atrasada${atrasadas.length > 1 ? "s" : ""}` : ""}
+        </span>
+      </div>
+      {!fazer.length ? (
+        <p className="text-sm text-muted-foreground">Nada pendente. 👍</p>
+      ) : (
+        <ul className="divide-y">
+          {listaFazer.map((t) => {
+            const d = new Date(t.due_date);
+            const atrasado = d < inicioDoDia;
+            const lead = t.lead_id ? porId.get(t.lead_id) : null;
+            return (
+              <li key={t.id} className="flex items-center gap-3 py-2">
+                <button
+                  type="button"
+                  onClick={() => concluirTarefa(t)}
+                  className="w-6 h-6 shrink-0 rounded-full border-2 border-muted-foreground/40 hover:border-emerald-500 hover:bg-emerald-500/10 flex items-center justify-center group"
+                  aria-label={`Marcar como feito: ${t.title}`}
+                  title="Marcar como feito"
+                >
+                  <Check className="w-3.5 h-3.5 text-emerald-600 opacity-0 group-hover:opacity-100" />
+                </button>
+                <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onIr?.("agenda", { id: t.id })}>
+                  <span className="block text-sm font-medium truncate">{t.title}</span>
+                  <span className={`block text-xs truncate ${atrasado ? "text-destructive" : "text-muted-foreground"}`}>
+                    {atrasado ? `atrasada desde ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                    {lead && !String(t.title || "").toLowerCase().startsWith(String(lead.nome || "").split(" ")[0].toLowerCase()) ? ` · ${lead.nome}` : ""}
+                  </span>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {fazer.length > LIMITE && (
+        <Button variant="ghost" size="sm" className="mt-1" onClick={() => setVerTodasTarefas((v) => !v)}>
+          {verTodasTarefas ? "Mostrar menos" : `Mais ${fazer.length - LIMITE}`}
+        </Button>
+      )}
+    </section>
+  );
   const abrirQuentes = () => window.dispatchEvent(new CustomEvent("inmovya:copiloto", { detail: { aba: "leads" } }));
   if (soTarefas) {
     return (
       <div className="space-y-3">
+        {oQueFazer}
         <button type="button" onClick={abrirQuentes} className="w-full flex items-center gap-3 rounded-2xl border bg-card p-3.5 text-left hover:bg-muted/60 transition">
           <Flame className="w-5 h-5 text-orange-500 shrink-0" />
           <span className="flex-1 min-w-0">
@@ -185,7 +239,6 @@ export function FocoDoDia({ onIr, soTarefas = false }: { onIr?: (modulo: string,
           </span>
           <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
         </button>
-        {secaoTarefas}
       </div>
     );
   }
