@@ -328,6 +328,7 @@ export function PrimeiroContatoPainel() {
               { k: "antes_de_ligar", t: "os que chegaram antes" },
               { k: "desistiu", t: "os que falharam" },
               { k: "fora_da_regra", t: "os fora da captura" },
+              { k: "ja_falou", t: "os que você já falou" },
             ]
               .filter((g) => fila.some((l) => l.situacao === g.k))
               .map((g) => (
@@ -372,13 +373,17 @@ export function PrimeiroContatoPainel() {
                   />
                   <span className="min-w-0 flex-1">
                     <span className="font-medium break-words">
-                      {l.nome} <span className="text-xs font-normal text-muted-foreground">{l.telefone} · chegou {hora(l.criadoEm)}</span>
+                      {l.nome}{" "}
+                      {l.situacao === "ja_falou" && (
+                        <span className="inline-block rounded-full bg-sky-100 text-sky-800 px-1.5 text-[10px] font-semibold align-middle">já falou</span>
+                      )}{" "}
+                      <span className="text-xs font-normal text-muted-foreground">{l.telefone} · chegou {hora(l.criadoEm)}</span>
                     </span>
                     <span
                       className={`block text-xs ${
                         l.situacao === "na_fila" || l.situacao === "escolhido" || l.situacao === "atendendo"
                           ? "text-green-700"
-                          : l.situacao === "tirado"
+                          : l.situacao === "tirado" || l.situacao === "ja_falou"
                             ? "text-muted-foreground"
                             : "text-amber-700"
                       }`}

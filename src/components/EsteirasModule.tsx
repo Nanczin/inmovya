@@ -1999,16 +1999,20 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                     );
                   })}
                   {(() => {
-                    const n = agendados.filter((a) => naSelecao(a.esteira.id)).length;
+                    const ids = new Set([...agendados.filter((a) => naSelecao(a.esteira.id)).map((a) => a.lead.id as string), ...repetiveisHoje.naFila]);
+                    const n = ids.size;
                     if (!n) return null;
                     return (
                       <Button
                         variant="outline"
                         size="sm"
                         className="h-8 ml-auto shrink-0"
-                        disabled={rodando || forcando}
-                        onClick={() => forcarHoje(esteirasSel)}
-                        title="Quem está agendado para outro dia nesta esteira passa a receber hoje (o passo em que está)"
+                        disabled={rodando || forcando || repetindo}
+                        onClick={async () => {
+                          await forcarHoje(esteirasSel);
+                          if (repetiveisHoje.total) await executarDeNovoHoje();
+                        }}
+                        title="Traz para hoje quem está agendado para outro dia. Se alguém já recebeu hoje, pergunta antes de mandar de novo."
                       >
                         {forcando ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <Zap className="w-4 h-4 mr-1" />}
                         Forçar hoje ({n})
@@ -2055,17 +2059,6 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <span className="text-xs font-semibold text-warning" title="Já receberam mensagem hoje (esteira ou 1º contato) ou têm o mesmo número de outro lead">
                         · {Object.keys(bloqueios).length} fora para não repetir hoje
                       </span>
-                    )}
-                    {repetiveisHoje.total > 0 && !rodando && (
-                      <button
-                        type="button"
-                        className="inline-flex items-center gap-1 rounded-full border border-warning/60 bg-warning/10 px-2 py-0.5 text-xs font-semibold text-warning hover:bg-warning/20 disabled:opacity-50"
-                        disabled={repetindo}
-                        onClick={executarDeNovoHoje}
-                        title="Manda de novo hoje para quem já recebeu a esteira hoje (com aviso)"
-                      >
-                        <AlertTriangle className="w-3 h-3" /> {repetindo ? "Liberando…" : `Executar de novo hoje (${repetiveisHoje.total})`}
-                      </button>
                     )}
                   </div>
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-1.5 text-xs text-muted-foreground">
@@ -2149,28 +2142,6 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <Users className="w-4 h-4 mr-1" /> {mostrarLista ? "Esconder lista" : "Ver quem recebe"}
                     </Button>
                   )}
-                  <Button
-                    variant="outline"
-                    className="h-11"
-                    disabled={!selecionados.length || colando || rodando}
-                    onClick={colarTodos}
-                    title="Para cada lead marcado, sem intervalo: envia as mídias do passo e deixa o texto escrito na conversa (sem enviar). Depois você abre cada conversa e aperta Enter."
-                  >
-                    {colando ? <Loader2 className="w-4 h-4 mr-1 animate-spin" /> : <ClipboardPaste className="w-4 h-4 mr-1" />} Só colar
-                  </Button>
-                  <label className="flex items-center gap-1.5 h-11 px-2 rounded-md border bg-background text-xs font-semibold text-muted-foreground" title="Quantos enviar agora. O resto fica na fila: depois é só clicar em Continuar. Vazio = todos.">
-                    Quantos
-                    <Input
-                      type="number"
-                      min={0}
-                      inputMode="numeric"
-                      placeholder="todos"
-                      className="h-8 w-[70px] text-sm text-foreground"
-                      value={qtdAgora || ""}
-                      onChange={(ev) => setQtdAgora(parseInt(ev.target.value))}
-                      aria-label="Quantos enviar agora"
-                    />
-                  </label>
                   <Button
                     className="h-11 px-5 bg-success hover:bg-success/90 text-success-foreground font-bold"
                     disabled={!selecionados.length}

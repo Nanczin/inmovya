@@ -867,23 +867,7 @@ export function NegociosModule({ onNavigate, initialColuna }: NegociosModuleProp
             {selectMode ? <X className="w-4 h-4 mr-1" /> : <CheckSquare className="w-4 h-4 mr-1" />}
             {selectMode ? "Cancelar seleção" : "Selecionar"}
           </Button>
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" size="icon" className="h-10 w-10 relative" title="Mais opções">
-                <MoreHorizontal className="w-4 h-4" />
-                {normalizationTotal > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-warning" />}
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" className="w-60">
-              <DropdownMenuItem onSelect={() => setConferenciaAberta(true)}>
-                <ShieldCheck className="w-4 h-4 mr-2" /> Conferir com o WhatsApp
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setIsNormalizeOpen(true)} disabled={normalizationTotal === 0}>
-                <Wand2 className="w-4 h-4 mr-2" /> Padronizar etapas{normalizationTotal > 0 ? ` (${normalizationTotal})` : ""}
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <ConferenciaWhatsAppDialog open={conferenciaAberta} onOpenChange={setConferenciaAberta} />
+<ConferenciaWhatsAppDialog open={conferenciaAberta} onOpenChange={setConferenciaAberta} />
           <Button className="h-10" onClick={() => openNewInStage(PRIMEIRO_IMPACTO_STAGE_ID)}>
             <Plus className="w-4 h-4 mr-1" /> Novo negócio
           </Button>

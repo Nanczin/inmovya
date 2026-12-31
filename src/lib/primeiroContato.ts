@@ -240,7 +240,7 @@ export async function lerHistoricoAgente(): Promise<RegistroContato[]> {
 }
 
 // ---------- Diagnóstico: leads novos dos últimos 3 dias e por que estão (ou não) na fila ----------
-export type SituacaoFila = "na_fila" | "escolhido" | "antes_de_ligar" | "desistiu" | "fora_da_regra" | "atendendo" | "tirado";
+export type SituacaoFila = "na_fila" | "escolhido" | "antes_de_ligar" | "desistiu" | "fora_da_regra" | "atendendo" | "tirado" | "ja_falou";
 export const TIRADO_DA_FILA = "tirado da fila por você";
 export interface LeadNaFila {
   id: string;
@@ -277,8 +277,21 @@ export async function lerFilaAgente(cfg: ConfigPrimeiroContato): Promise<LeadNaF
   const tresDias = Date.now() - 3 * 86400_000;
   // quem você tirou da fila (ou limpou) some da lista; volta se você selecionar e clicar em Atender em outro lugar
   const lista = (data || []).filter((l: any) => l.primeiro_contato_status !== "pulado");
+  // já falou com o cliente? (mensagem sua no WhatsApp, pelo lead ou pelo número) — o banco também não manda para esses
+  const jaFalou = new Map<string, string>();
+  if (lista.length) {
+    const { data: jf } = await supabase.rpc("ja_contatados" as any, { p_leads: lista.map((l: any) => l.id) });
+    ((jf as any[]) || []).forEach((r) => jaFalou.set(r.lead_id, r.primeira));
+  }
   return lista.map((l: any) => {
     const base = { id: l.id, nome: l.nome || "Lead sem nome", telefone: l.telefone || "", criadoEm: l.created_at };
+    const falou = jaFalou.get(l.id);
+    if (falou)
+      return {
+        ...base,
+        situacao: "ja_falou" as const,
+        motivo: `você já falou com ele no WhatsApp (${new Date(falou).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}) — não recebe o 1º contato`,
+      };
     const tent = l.primeiro_contato_tentativas || 0;
     const s = l.primeiro_contato_status;
     if (s === "pulado") return { ...base, situacao: "tirado" as const, motivo: "você tirou da fila — não será chamado" };
