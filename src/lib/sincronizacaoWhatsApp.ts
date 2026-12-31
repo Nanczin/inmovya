@@ -44,6 +44,9 @@ const telBonito = (t: string) => {
   return d.length === 11 ? `(${d.slice(0, 2)}) ${d.slice(2, 7)}-${d.slice(7)}` : d.length === 10 ? `(${d.slice(0, 2)}) ${d.slice(2, 6)}-${d.slice(6)}` : t;
 };
 
+// etapas em que a etiqueta 20/50/70 ainda manda na etapa do Negócios
+const ETAPAS_DE_ENTRADA = /^(|nenhuma|novo|pendente|validacao|primeiro impacto|contatado|nao atendeu|p\d+|respondeu|interessado|20%?|50%?|70%?|75%?|lista fria)$/;
+
 export async function processarMudancas(itens: MudancaWA[], todas: string[]): Promise<ResultadoSinc> {
   const res: ResultadoSinc = { atualizados: [], cadastrados: [], semEtiqueta: [], erros: [] };
   if (!itens.length) return res;
@@ -83,7 +86,10 @@ export async function processarMudancas(itens: MudancaWA[], todas: string[]): Pr
             // a etapa só muda se a etiqueta de ETAPA mudou agora (20→50, Lead…). Assim um lead na esteira (P1–P10)
             // ou na Lista fria com 20% não "volta" para 20% só porque ganhou uma etiqueta de projeto.
             const mudouEtapa = it.antes === null || etapaDe(it.antes) !== etapaDe(etq);
-            if (mudouEtapa && j.correcao?.status && j.correcao.status !== lead.status) {
+            // lead que já avançou no Negócios (Diagnóstico, Visita, Proposta…) não volta para 20/50/70 por causa da etiqueta
+            const etiquetaDeFunil = /^(20|50|70|75)%$/.test(String(j.correcao?.status || ""));
+            const avancadoNoNegocio = etiquetaDeFunil && !ETAPAS_DE_ENTRADA.test(semAcento(lead.status || ""));
+            if (mudouEtapa && j.correcao?.status && j.correcao.status !== lead.status && !avancadoNoNegocio) {
               upd.status = j.correcao.status;
               notas.push(`Etapa: ${lead.status || "Nenhuma"} → ${j.correcao.status}`);
             }

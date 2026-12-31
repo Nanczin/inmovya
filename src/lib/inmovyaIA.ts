@@ -33,6 +33,9 @@ export type LeadIA = {
   telefone: string | null;
   etapa: string | null;
   etapa_antes: string | null;
+  etapa_negocio?: string | null;
+  negocio_antes?: string | null;
+  negocio_sugestao?: string | null;
   mudou_etapa: boolean;
   motivo: string | null;
   temperatura: string | null;
@@ -191,7 +194,7 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
         const comMidias = conversa.telefone ? await conversaParaIA(conversa.telefone, lead.id) : null;
         prog({ fase: "analisando", feitos: i, total: alvo.length, atual: lead.nome });
         const a = await analisarComEspera(
-          { nome: lead.nome, etapa: etapaWA || lead.status, etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
+          { nome: lead.nome, etapa: etapaWA || lead.status, etapa_negocio: lead.status || "", etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
           comMidias?.length ? comMidias : conversa.mensagens,
         );
         const etapaIA = String(a?.etapa || "").replace("75%", "70%");
@@ -201,12 +204,24 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
         let mudou = false;
         if (avanca && conversa.telefone) {
           const w = await pedirEtiquetas(conversa.telefone, etapaIA);
+          // a etiqueta 20/50/70 do WhatsApp continua acompanhando; a etapa do Negócios é decidida abaixo
           if (w) {
-            await dbIA.from("leads").update({ status: etapaIA }).eq("id", lead.id);
-            await db.from("lead_timeline").insert({ lead_id: lead.id, type: "note", title: `Inmovya IA: ${etapaWA || "sem etapa"} → ${etapaIA}`, description: a?.motivo || "", author: "Inmovya IA" });
-            res.mudancas.push({ nome: lead.nome, de: etapaWA || "sem etapa", para: etapaIA });
+            await db.from("lead_timeline").insert({ lead_id: lead.id, type: "note", title: `Inmovya IA: etiqueta ${etapaWA || "sem etiqueta"} → ${etapaIA}`, description: a?.motivo || "", author: "Inmovya IA" });
             mudou = true;
           } else res.erros.push(`${lead.nome}: não consegui trocar a etiqueta no WhatsApp`);
+        }
+        // Negócios: a IA segue as etapas do quadro, uma de cada vez
+        const etapaNeg = String(a?.etapa_negocio || "");
+        const negAntes = lead.status || null;
+        let mudouNeg = false;
+        if (a?.negocio_avanca && etapaNeg && etapaNeg !== lead.status) {
+          const { error: eNeg } = await dbIA.from("leads").update({ status: etapaNeg }).eq("id", lead.id);
+          if (!eNeg) {
+            await db.from("lead_timeline").insert({ lead_id: lead.id, type: "note", title: `Inmovya IA: ${lead.status || "sem etapa"} → ${etapaNeg}`, description: a?.motivo_negocio || a?.motivo || "", author: "Inmovya IA" });
+            res.mudancas.push({ nome: lead.nome, de: lead.status || "sem etapa", para: etapaNeg });
+            lead.status = etapaNeg;
+            mudouNeg = true;
+          } else res.erros.push(`${lead.nome}: não consegui mudar a etapa no Negócios`);
         }
         const perfil: Perfil = a?.perfil && typeof a.perfil === "object" ? a.perfil : {};
         const antes = jaFeito.get(lead.id);
@@ -222,7 +237,10 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
           etapa: mudou ? etapaIA : etapaIA || etapaWA,
           etapa_antes: etapaWA || null,
           mudou_etapa: mudou,
-          motivo: a?.motivo || null,
+          etapa_negocio: mudouNeg ? etapaNeg : lead.status || null,
+          negocio_antes: mudouNeg ? negAntes : null,
+          negocio_sugestao: a?.negocio_sugestao || null,
+          motivo: (mudouNeg ? a?.motivo_negocio : a?.motivo) || a?.motivo || null,
           temperatura: a?.temperatura || null,
           prioridade: Number(a?.prioridade) || null,
           resumo: a?.resumo || null,

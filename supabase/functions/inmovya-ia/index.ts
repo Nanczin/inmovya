@@ -61,6 +61,25 @@ Etapas do funil (use exatamente estes nomes):
 - "50%": QUALIFICADO. Só quando: (1) o lead já recebeu material E (2) o próprio LEAD informou o VALOR (ticket máximo ou entrada disponível) E (3) pelo menos mais DOIS destes: objetivo (investimento/moradia), região, dormitórios/tipo, vaga, planta ou pronto. Perguntar preço, pedir valores ou dizer só "investimento no Brooklin" NÃO qualifica: fica em 20%.
 - "70%": NEGOCIAÇÃO. Só quando: visita marcada ou feita, OU o lead pediu proposta/simulação de uma UNIDADE ESPECÍFICA que escolheu, OU mandou/está mandando documentos. Dúvida geral sobre fluxo de pagamento, "precisa ser à vista?", pedir tabela ou condições NÃO é negociação: fica em 50%.
 - "Fechado": venda fechada (assinou, pagou sinal/ato, confirmou a compra).
+Etapas do NEGÓCIOS (o quadro do CRM), em ordem — devolva em "etapa_negocio" a etapa em que o lead ESTÁ agora:
+1 "Validação": lead novo, ainda sem nenhum contato.
+2 "Primeiro impacto": o corretor já mandou mensagem (1º contato ou esteira) e o lead ainda não respondeu.
+3 "Respondeu": o lead respondeu, mas ainda não deu as informações de qualificação.
+4 "Diagnóstico": o lead está sendo qualificado / já informou objetivo e valor (ticket ou entrada) e o corretor está entendendo o perfil.
+5 "Visita": visita (ou reunião) marcada ou feita.
+6 "Fluxo de pagamento": o corretor montou/enviou ou o lead pediu o fluxo de pagamento de uma unidade específica.
+7 "Proposta": proposta feita ou pedida para uma unidade específica.
+8 "Envio de CNH": o lead está mandando ou já mandou documento pessoal (CNH/RG) para a proposta.
+9 "Documentação completa": o lead mandou todos os documentos pedidos.
+10 "Fluxo de pagamento incorporadora": a incorporadora está analisando/aprovou o fluxo.
+11 "Contrato enviado": contrato enviado ao lead.
+12 "Contrato aberto": o lead abriu/leu o contrato.
+13 "Objeções de contrato": o lead levantou dúvidas ou objeções sobre o contrato.
+14 "Contrato assinado": o lead assinou.
+15 "Ato de pagamento": o lead pagou o ato/sinal.
+16 "Fechado": venda concluída.
+Fora da ordem: "Lista fria" (o lead disse que não tem interesse agora ou pediu para falar só bem mais pra frente) e "Perdido" (desistiu, comprou com outro, pediu para não ser mais chamado).
+Regras: siga a ordem, uma etapa de cada vez; só avance com evidência do que o LEAD escreveu (ou de um fato claro, como visita marcada); nunca volte etapa; na dúvida, fique na etapa atual. No "motivo_negocio", cite a frase do lead.
 Qualificação que o corretor busca: objetivo (investimento ou moradia), dormitórios, vaga, região, ticket (valor máximo), entrada disponível, planta ou pronto, prazo.
 IMPORTANTE — quem disse o quê: só o que o LEAD escreveu conta para a etapa e para o perfil. Mensagens do CORRETOR (perguntas, materiais, fichas, simulações, propostas e esteiras enviadas) NÃO são respostas do lead: nunca tire objetivo, região, ticket ou entrada do texto do corretor.
 Lead que não respondeu nada fica na etapa em que está (ou 20%). Na dúvida, fique na etapa menor. Nunca pule etapa: de 20% só vai para 50%. No "motivo", cite a frase do LEAD que justifica a etapa.
@@ -72,6 +91,7 @@ Seja objetivo e honesto: se a conversa não traz informação, diga que não tra
 
 const FORMATO = `Responda neste JSON:
 {"etapa":"20%|50%|70%|Fechado","confianca":0.0,"motivo":"por que essa etapa, citando o que o lead disse",
+"etapa_negocio":"uma das etapas do Negócios","confianca_negocio":0.0,"motivo_negocio":"por que, citando o lead",
 "temperatura":"quente|morno|frio","prioridade":1,"resumo":"2 frases sobre o momento do lead",
 "proximo_passo":"a ação mais útil para o corretor agora","mensagem_sugerida":"texto pronto para o corretor revisar e enviar (ou vazio se não for hora de mandar nada)",
 "objecoes":["..."],"perfil":{"objetivo":"investimento|moradia|","dorms":null,"vagas":null,"regioes":["bairros citados"],"ticket_max":null,"entrada":null,"planta_ou_pronto":"planta|pronto|tanto faz|","prazo":""},
@@ -178,6 +198,51 @@ function corrigirEtapa(a: any, mensagens: any[], etapaAtual: string) {
   return a;
 }
 
+// Negócios: a ordem que a IA segue (P1–P10 = esteira, contam como "Primeiro impacto"; 20/50/70 da etiqueta viram a etapa equivalente)
+const ORDEM_NEG = ["Validação", "Primeiro impacto", "Respondeu", "Diagnóstico", "Visita", "Fluxo de pagamento", "Proposta", "Envio de CNH", "Documentação completa", "Fluxo de pagamento incorporadora", "Contrato enviado", "Contrato aberto", "Objeções de contrato", "Contrato assinado", "Ato de pagamento", "Fechado"];
+const semAc = (x: string) => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
+function posNegocio(status: string): number {
+  const s = semAc(status);
+  if (!s || s === "nenhuma" || s === "novo" || s === "pendente") return 0;
+  if (/^p\d+$/.test(s) || s === "contatado" || s === "nao atendeu" || s === "20%" || s === "20") return 1;
+  if (s === "interessado") return 2;
+  if (s === "50%" || s === "50" || s === "qualificado") return 3;
+  if (s === "70%" || s === "75%" || s === "70" || s === "75" || s === "visita agendada") return 4;
+  if (s === "90%" || s === "90") return 13;
+  if (s === "vendeu" || s === "vendido" || s === "ganho") return 15;
+  return ORDEM_NEG.findIndex((e) => semAc(e) === s);
+}
+function corrigirNegocio(a: any, mensagens: any[], atual: string) {
+  if (!a || typeof a !== "object") return a;
+  const doLead = (mensagens || []).filter((m: any) => m.quem === "lead" && String(m.texto || "").trim().length > 1);
+  const pa = posNegocio(atual);
+  const pedida = String(a.etapa_negocio || "").trim();
+  const pp = ORDEM_NEG.findIndex((e) => semAc(e) === semAc(pedida));
+  const conf = Number(a.confianca_negocio) || 0;
+  a.negocio_avanca = false;
+  // Lista fria / Perdido: só sugestão (quem decide é o corretor)
+  if (/lista fria|perdido/i.test(pedida)) { a.negocio_sugestao = pedida; return a; }
+  if (pp < 0 || pa < 0) return a; // etapa desconhecida ou lead em etapa fora da ordem (Lista fria, Perdido…)
+  if (!doLead.length) {
+    // sem resposta do lead: no máximo marca que já recebeu o 1º contato
+    if (pa === 0 && pp >= 1 && (mensagens || []).some((m: any) => m.quem !== "lead")) { a.etapa_negocio = ORDEM_NEG[1]; a.negocio_avanca = true; }
+    return a;
+  }
+  if (pp <= pa) {
+    // mesma etapa: só padroniza o nome (ex.: "50%" → "Diagnóstico")
+    a.etapa_negocio = ORDEM_NEG[pa];
+    a.negocio_avanca = semAc(atual) !== semAc(ORDEM_NEG[pa]);
+    return a;
+  }
+  // uma etapa de cada vez; pula mais de uma só com muita certeza
+  const destino = conf >= 0.85 ? pp : pa + 1;
+  if (ORDEM_NEG[destino] === "Fechado") { a.negocio_sugestao = "Fechado"; a.etapa_negocio = ORDEM_NEG[Math.min(destino - 1, 14)]; a.negocio_avanca = destino - 1 > pa; return a; }
+  if (conf < 0.6) return a;
+  a.etapa_negocio = ORDEM_NEG[destino];
+  a.negocio_avanca = true;
+  return a;
+}
+
 const corta = (s: string, n: number) => (s.length > n ? s.slice(0, n) + "…" : s);
 
 function promptConversa(lead: any, mensagens: any[]) {
@@ -188,7 +253,7 @@ function promptConversa(lead: any, mensagens: any[]) {
   });
   const hoje = new Date().toLocaleDateString("pt-BR", { timeZone: "America/Sao_Paulo", weekday: "long", day: "2-digit", month: "long", year: "numeric" });
   return `Hoje é ${hoje}.
-Lead: ${lead?.nome || "?"} · etapa atual: ${lead?.etapa || "?"} · etiquetas no WhatsApp: ${(lead?.etiquetas || []).join(", ") || "nenhuma"}
+Lead: ${lead?.nome || "?"} · etapa atual (etiqueta): ${lead?.etapa || "?"} · etapa atual no Negócios: ${lead?.etapa_negocio || "?"} · etiquetas no WhatsApp: ${(lead?.etiquetas || []).join(", ") || "nenhuma"}
 Tags no CRM: ${(lead?.tags || []).join(", ") || "—"} · origem: ${lead?.origem || "—"}
 Observações do corretor: ${corta(String(lead?.observacoes || "—"), 600)}
 Lembretes/compromissos: ${corta(String(lead?.lembretes || "—"), 400)}
@@ -1189,7 +1254,7 @@ Deno.serve(async (req) => {
       const r = await chamarGroq(chave, modelo, [{ role: "system", content: REGRAS + blocoOrientacoes(treino) }, { role: "user", content: promptConversa(corpo.lead, corpo.mensagens) }]);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       if (!r.json) return responder({ ok: false, erro: r.erro });
-      return responder({ ok: true, analise: corrigirEtapa(r.json, corpo.mensagens, String(corpo.lead?.etapa || "")), uso: r.uso });
+      return responder({ ok: true, analise: corrigirNegocio(corrigirEtapa(r.json, corpo.mensagens, String(corpo.lead?.etapa || "")), corpo.mensagens, String(corpo.lead?.etapa_negocio || "")), uso: r.uso });
     }
 
     if (acao === "conversar") {

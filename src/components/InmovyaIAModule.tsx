@@ -214,7 +214,7 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
   const visiveis = useMemo(
     () =>
       itens.filter((x) =>
-        filtro === "feitos" ? ehFeito(x) : ehFeito(x) ? false : filtro === "quentes" ? x.temperatura === "quente" || (x.prioridade || 0) >= 4 : filtro === "mudaram" ? x.mudou_etapa : filtro === "imoveis" ? (x.imoveis || []).length > 0 : true,
+        filtro === "feitos" ? ehFeito(x) : ehFeito(x) ? false : filtro === "quentes" ? x.temperatura === "quente" || (x.prioridade || 0) >= 4 : filtro === "mudaram" ? x.mudou_etapa || !!x.negocio_antes : filtro === "imoveis" ? (x.imoveis || []).length > 0 : true,
       ),
     [itens, filtro],
   );
@@ -461,6 +461,20 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
   const [agendar, setAgendar] = useState(false);
   const [naEsteira, setNaEsteira] = useState(false);
   const desfazer = async () => {
+    // mudança de etapa do Negócios: volta o lead para a etapa em que estava (a etiqueta só volta se ela também mudou)
+    if (it.negocio_antes && it.etapa_negocio) {
+      const antesN = it.negocio_antes;
+      if (!(await confirmar(`Voltar ${it.nome} para ${antesN} no Negócios?`))) return;
+      setDesfazendo(true);
+      const db = supabase as any;
+      await db.from("leads").update({ status: antesN }).eq("id", it.lead_id);
+      await db.from("lead_ia").update({ etapa_negocio: antesN, negocio_antes: null, motivo: `Você desfez a mudança da IA (${it.etapa_negocio} → ${antesN}).` }).eq("lead_id", it.lead_id);
+      await db.from("lead_timeline").insert({ lead_id: it.lead_id, type: "note", title: `Mudança da IA desfeita: ${it.etapa_negocio} → ${antesN}`, description: "", author: "Você" });
+      setDesfazendo(false);
+      toast.success(`${it.nome} voltou para ${antesN}.`);
+      onDesfeito?.();
+      return;
+    }
     const antes = it.etapa_antes || "20%";
     if (!(await confirmar(`Voltar ${it.nome} para ${antes}? A etiqueta do WhatsApp também volta (quando o WhatsApp Web estiver aberto).`))) return;
     setDesfazendo(true);
@@ -530,9 +544,20 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
         {t && <span className={`text-xs rounded-full px-2 py-0.5 ${t.cls}`}>{t.e} {it.temperatura}</span>}
         {it.prioridade ? <span className="ml-auto text-xs text-muted-foreground">prioridade {it.prioridade}/5</span> : null}
       </div>
-      {it.mudou_etapa && (
+      {it.negocio_antes && it.etapa_negocio && (
         <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs">
-          <span className="flex-1">A IA mudou a etapa de {it.etapa_antes || "?"} para {it.etapa}. Está errado?</span>
+          <span className="flex-1">No Negócios, a IA passou de {it.negocio_antes} para {it.etapa_negocio}. Está errado?</span>
+          <Button size="sm" variant="outline" className="h-7 gap-1" onClick={desfazer} disabled={desfazendo}>
+            {desfazendo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Desfazer
+          </Button>
+        </div>
+      )}
+      {it.negocio_sugestao && (
+        <p className="text-xs rounded-lg bg-violet-500/10 px-3 py-2">A IA acha que este lead já é <b>{it.negocio_sugestao}</b>. Confira e mude no Negócios se for o caso.</p>
+      )}
+      {it.mudou_etapa && !(it.negocio_antes && it.etapa_negocio) && (
+        <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs">
+          <span className="flex-1">A IA mudou a etiqueta de {it.etapa_antes || "?"} para {it.etapa}. Está errado?</span>
           <Button size="sm" variant="outline" className="h-7 gap-1" onClick={desfazer} disabled={desfazendo}>
             {desfazendo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Desfazer
           </Button>
