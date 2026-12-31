@@ -1283,8 +1283,8 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
     <div className="space-y-4 md:space-y-6">
       <ColocarNaEsteiraDialog open={!!naEsteira} onOpenChange={(v) => !v && setNaEsteira(null)} leadIds={naEsteira || []} aoConcluir={() => setSelectedLeadsIds([])} />
       {/* Header Actions */}
-      <div className="flex flex-col space-y-4 lg:space-y-0 lg:flex-row lg:gap-4 lg:justify-between">
-        <div className="flex flex-col sm:flex-row gap-2 sm:gap-4">
+      <div className="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3">
           <Dialog open={isDialogOpen} onOpenChange={setIsDialogOpen}>
             <DialogTrigger asChild>
               <Button variant="hero" className="shadow-elegant w-full sm:w-auto">
@@ -1487,7 +1487,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
             </DialogContent>
           </Dialog>
 
-          <div className="grid grid-cols-2 sm:flex sm:flex-row gap-2 sm:gap-4 w-full sm:w-auto">
+          <div className="grid grid-cols-2 sm:flex sm:flex-row sm:flex-wrap sm:items-center gap-2 sm:gap-3 w-full sm:w-auto">
             <div className="flex items-center gap-1 col-span-1 w-full sm:w-auto">
               <Button variant="success" onClick={handleImportCSV} className="flex-1 sm:flex-initial sm:w-auto">
                 <Upload className="w-4 h-4 mr-2" />
@@ -1646,20 +1646,20 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
           </div>
         </div>
 
-        <div className="flex flex-col sm:flex-row gap-2 sm:gap-4 w-full lg:w-auto">
-          <div className="relative flex-1 lg:flex-initial">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3 w-full 2xl:w-auto">
+          <div className="relative flex-1 min-w-0 2xl:flex-initial">
             <Search className="w-4 h-4 absolute left-3 top-1/2 transform -translate-y-1/2 text-muted-foreground" />
             <Input
               placeholder="Buscar leads…"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-10 w-full lg:w-80"
+              className="pl-10 w-full 2xl:w-80"
             />
           </div>
           <Button
             variant="outline"
             onClick={() => setIsFiltersOpen(true)}
-            className="relative w-full sm:w-auto"
+            className="relative w-full sm:w-auto shrink-0"
           >
             <Filter className="w-4 h-4 mr-2" />
             <span className="hidden sm:inline">Filtros</span>
