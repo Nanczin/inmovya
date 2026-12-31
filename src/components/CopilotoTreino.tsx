@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { BookOpen, Compass, FileUp, Loader2, Pencil, Plus, Trash2 } from "lucide-react";
 import { confirmar } from "@/lib/confirmar";
 import { LerProjeto } from "@/components/copiloto/LerProjeto";
+import { textoDoArquivo } from "@/lib/conhecimentoProjeto";
 
 const db = supabase as any;
 type Item = { id: string; tipo: "orientacao" | "conhecimento"; titulo: string; conteudo: string; ativo: boolean; updated_at: string };
@@ -78,11 +79,25 @@ export function CopilotoTreino() {
     setItens((xs) => (xs || []).map((x) => (x.id === i.id ? { ...x, ativo } : x)));
     await db.from("copiloto_treino").update({ ativo }).eq("id", i.id);
   };
+  const [lendoArquivo, setLendoArquivo] = useState("");
   const lerArquivo = async (fs?: FileList | null) => {
     const lista = Array.from(fs || []);
     if (!lista.length) return;
-    if (lista.some((f) => f.size > 400_000)) return toast.error("Arquivo grande demais (máx. 400 KB de texto cada).");
-    const partes = await Promise.all(lista.map(async (f) => (lista.length > 1 ? `## ${f.name.replace(/\.[^.]+$/, "")}\n` : "") + (await f.text()).trim()));
+    // texto puro entra como está; PDF, Word, Excel e foto: o Inmovya tira o texto (a IA lê as páginas que são imagem)
+    const partes: string[] = [];
+    try {
+      for (const f of lista) {
+        setLendoArquivo(`Lendo ${f.name}…`);
+        const t = /\.(md|txt|markdown|csv)$/i.test(f.name) ? await f.text() : await textoDoArquivo(f, (e) => setLendoArquivo(`${e.texto}${e.total ? ` (${e.feito}/${e.total})` : ""}…`));
+        if (t.trim()) partes.push((lista.length > 1 ? `## ${f.name.replace(/\.[^.]+$/, "")}\n` : "") + t.trim());
+        else toast.error(`Não achei texto em ${f.name}.`);
+      }
+    } catch (e) {
+      toast.error((e as Error).message);
+    } finally {
+      setLendoArquivo("");
+    }
+    if (!partes.length) return;
     setEditando((e) => ({
       ...(e || { tipo }),
       tipo: e?.tipo || tipo,
@@ -144,12 +159,12 @@ export function CopilotoTreino() {
             <Button size="sm" variant="ghost" onClick={() => { setEditando(null); setJuntarEm(""); }}>
               Cancelar
             </Button>
-            <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Puxar o texto de arquivos .txt ou .md (pode escolher vários)">
-              <FileUp className="w-4 h-4" /> De um arquivo
+            <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Puxar o texto de arquivos: PDF, Word, Excel, foto, .md, .txt (pode escolher vários)" disabled={!!lendoArquivo}>
+              {lendoArquivo ? <Loader2 className="w-4 h-4 animate-spin" /> : <FileUp className="w-4 h-4" />} De um arquivo
             </Button>
-            <input ref={arquivo} type="file" multiple accept=".txt,.md,.markdown,.csv,text/plain,text/markdown" className="hidden" onChange={(e) => { lerArquivo(e.target.files); e.target.value = ""; }} />
+            <input ref={arquivo} type="file" multiple accept=".txt,.md,.markdown,.csv,.pdf,.docx,.xlsx,.xls,.xlsm,.ods,.png,.jpg,.jpeg,.webp,text/plain,text/markdown,application/pdf,image/*" className="hidden" onChange={(e) => { lerArquivo(e.target.files); e.target.value = ""; }} />
           </div>
-          <p className="text-[11px] text-muted-foreground">{(editando.conteudo || "").length.toLocaleString("pt-BR")} caracteres</p>
+          <p className="text-[11px] text-muted-foreground">{lendoArquivo || `${(editando.conteudo || "").length.toLocaleString("pt-BR")} caracteres`}{juntarEm && !lendoArquivo ? " — vão entrar no fim do conhecimento escolhido" : ""}</p>
         </div>
       ) : (
         <Button className="w-full gap-1.5" variant="outline" onClick={() => setEditando({ tipo, ativo: true })}>
