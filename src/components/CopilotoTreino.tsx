@@ -78,11 +78,18 @@ export function CopilotoTreino() {
     setItens((xs) => (xs || []).map((x) => (x.id === i.id ? { ...x, ativo } : x)));
     await db.from("copiloto_treino").update({ ativo }).eq("id", i.id);
   };
-  const lerArquivo = async (f?: File) => {
-    if (!f) return;
-    if (f.size > 400_000) return toast.error("Arquivo grande demais (máx. 400 KB de texto).");
-    const texto = await f.text();
-    setEditando((e) => ({ ...(e || { tipo }), tipo: e?.tipo || tipo, titulo: e?.titulo || f.name.replace(/\.[^.]+$/, ""), conteudo: texto }));
+  const lerArquivo = async (fs?: FileList | null) => {
+    const lista = Array.from(fs || []);
+    if (!lista.length) return;
+    if (lista.some((f) => f.size > 400_000)) return toast.error("Arquivo grande demais (máx. 400 KB de texto cada).");
+    const partes = await Promise.all(lista.map(async (f) => (lista.length > 1 ? `## ${f.name.replace(/\.[^.]+$/, "")}\n` : "") + (await f.text()).trim()));
+    setEditando((e) => ({
+      ...(e || { tipo }),
+      tipo: e?.tipo || tipo,
+      titulo: e?.titulo || lista[0].name.replace(/\.[^.]+$/, ""),
+      conteudo: [e?.conteudo?.trim(), ...partes].filter(Boolean).join("\n\n"),
+    }));
+    toast.success(`${lista.length} arquivo${lista.length > 1 ? "s" : ""} lido${lista.length > 1 ? "s" : ""}. Confira e toque em Guardar.`);
   };
 
   const lista = (itens || []).filter((i) => i.tipo === tipo);
@@ -137,10 +144,10 @@ export function CopilotoTreino() {
             <Button size="sm" variant="ghost" onClick={() => { setEditando(null); setJuntarEm(""); }}>
               Cancelar
             </Button>
-            <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Puxar o texto de um arquivo .txt ou .md">
+            <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Puxar o texto de arquivos .txt ou .md (pode escolher vários)">
               <FileUp className="w-4 h-4" /> De um arquivo
             </Button>
-            <input ref={arquivo} type="file" accept=".txt,.md,.csv,text/plain,text/markdown" className="hidden" onChange={(e) => lerArquivo(e.target.files?.[0])} />
+            <input ref={arquivo} type="file" multiple accept=".txt,.md,.markdown,.csv,text/plain,text/markdown" className="hidden" onChange={(e) => { lerArquivo(e.target.files); e.target.value = ""; }} />
           </div>
           <p className="text-[11px] text-muted-foreground">{(editando.conteudo || "").length.toLocaleString("pt-BR")} caracteres</p>
         </div>

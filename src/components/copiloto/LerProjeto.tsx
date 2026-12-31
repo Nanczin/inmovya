@@ -19,7 +19,7 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
   const [pesquisar, setPesquisar] = useState(true);
   const [atualizarId, setAtualizarId] = useState("");
   const [etapa, setEtapa] = useState<Etapa | null>(null);
-  const [resultado, setResultado] = useState<{ titulo: string; ficha: string; pesquisou: boolean } | null>(null);
+  const [resultado, setResultado] = useState<{ titulo: string; ficha: string; pesquisou: boolean; lidos: { nome: string; ok: boolean; detalhe: string }[] } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const entrada = useRef<HTMLInputElement>(null);
   const projetos = existentes;
@@ -141,6 +141,13 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
       )}
       {resultado && (
         <div className="space-y-2">
+          <ul className="space-y-1 text-xs">
+            {resultado.lidos.map((l, i) => (
+              <li key={i} className={l.ok ? "text-emerald-700 dark:text-emerald-300" : "text-red-600 dark:text-red-400"}>
+                {l.ok ? "✓" : "✗"} {l.nome}: {l.detalhe}
+              </li>
+            ))}
+          </ul>
           <Input value={resultado.titulo} onChange={(e) => setResultado({ ...resultado, titulo: e.target.value })} />
           <Textarea value={resultado.ficha} onChange={(e) => setResultado({ ...resultado, ficha: e.target.value })} rows={16} className="text-xs font-mono" />
           <p className="text-[11px] text-muted-foreground">

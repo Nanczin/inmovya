@@ -1299,13 +1299,13 @@ Deno.serve(async (req) => {
       }
       const r = await chamarGroq(chave, modelo, [
         { role: "system", content: "Você é um corretor de imóveis sênior de São Paulo, focado em investidores. Monta a ficha de conhecimento de um empreendimento para o Copiloto consultar. Responda só JSON, em português correto." },
-        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha o que continua certo e atualize com o material novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; NÃO invente nada — vagas, lazer, números, percentuais: só o que estiver no material ou na pesquisa. Número de unidade (ex.: "unidade 32") NÃO é quantidade de unidades. Se o material não diz vagas, não escreva vagas. Proximidades e projetos da região só se vierem da pesquisa, com a fonte):
+        { role: "user", content: `Projeto: ${projeto || "(descubra pelo material)"}\n${atual ? `FICHA ATUAL (mantenha TUDO o que continua certo, junte o material novo e, se o novo contradizer, fique com o novo):\n${atual}\n\n` : ""}FATOS DO MATERIAL (book, tabela, memorial…):\n${fatos}\n\n${web}\n\nMonte a ficha em Markdown com estas seções (pule a seção que não tiver informação; NÃO invente nada — vagas, lazer, números, percentuais: só o que estiver no material ou na pesquisa. Número de unidade (ex.: "unidade 32") NÃO é quantidade de unidades. Se o material não diz vagas, não escreva vagas. Proximidades e projetos da região só se vierem da pesquisa, com a fonte):
 ## Resumo (3 linhas: o que é, onde, para quem)
 ## Incorporadora (quem é, histórico, entregas, reputação — diga a fonte quando vier da internet)
 ## Localização (bairro e referências; perto de quê, metrô a pé; perfil da região). Coloque o endereço com rua numa linha separada começando com "Endereço (só para o corretor, não mandar ao cliente):"
 ## Produto (torres, andares, unidades, entrega mês/ano, tipologias com dorms/suítes/vagas/metragens)
 ## Lazer e diferenciais
-## Tabela de preços (preço de tabela cheio, por tipologia/final; faixa e unidades exemplo; data da tabela se tiver). PROIBIDO escrever desconto, bônus, "novo valor" ou a palavra desconto em qualquer parte da ficha.
+## Tabela de preços (preço de tabela cheio, por tipologia/final; faixa e unidades exemplo; data da tabela se tiver). Só preços que estão no material: NUNCA estime nem calcule preço. Se não veio tabela, escreva "Tabela de preços não veio no material". PROIBIDO escrever desconto, bônus, "novo valor" ou a palavra desconto em qualquer parte da ficha.
 ## Condições e fluxo de pagamento
 ## Argumentos para investidor (referência do corretor: aluguel de 1% do preço de tabela por mês — ex.: R$ 520.000 → R$ 5.200/mês; faça a conta certa por tipologia. Valorização e liquidez só com dado do material ou da internet, citando a fonte; sem número inventado)
 ## Pontos de atenção (o que o material não diz e vale confirmar)

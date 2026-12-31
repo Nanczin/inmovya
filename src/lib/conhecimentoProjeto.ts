@@ -126,11 +126,35 @@ export async function textoDoArquivo(f: File, aoAndar?: (e: Etapa) => void): Pro
 export async function montarFichaDoProjeto(
   opcoes: { projeto: string; arquivos: File[]; pesquisar: boolean; fichaAtual?: string },
   aoAndar?: (e: Etapa) => void,
-): Promise<{ titulo: string; ficha: string; pesquisou: boolean }> {
+): Promise<{ titulo: string; ficha: string; pesquisou: boolean; lidos: { nome: string; ok: boolean; detalhe: string }[] }> {
   const fatos: string[] = [];
-  for (const f of opcoes.arquivos) {
-    const texto = (await textoDoArquivo(f, aoAndar)).trim();
-    if (!texto) continue;
+  const lidos: { nome: string; ok: boolean; detalhe: string }[] = [];
+  // arquivos de texto (.md/.txt) já são conhecimento escrito: entram como estão, sem a IA resumir
+  const ehTexto = (f: File) => /\.(md|txt|markdown)$/i.test(f.name);
+  const textos: string[] = [];
+  for (const f of opcoes.arquivos.filter(ehTexto)) {
+    const t = (await f.text()).trim();
+    lidos.push({ nome: f.name, ok: !!t, detalhe: t ? `${t.length.toLocaleString("pt-BR")} caracteres, guardado como está` : "arquivo vazio" });
+    if (t) textos.push(`## ${f.name.replace(/\.[^.]+$/, "")}\n${t}`);
+  }
+  const outros = opcoes.arquivos.filter((f) => !ehTexto(f));
+  if (!outros.length) {
+    if (!textos.length) throw new Error("Os arquivos estão vazios.");
+    const novo = textos.join("\n\n");
+    const data = new Date().toLocaleDateString("pt-BR");
+    const ficha = opcoes.fichaAtual ? `${opcoes.fichaAtual.trim()}\n\n--- adicionado em ${data} ---\n${novo}` : novo;
+    return { titulo: opcoes.projeto || opcoes.arquivos[0].name.replace(/\.[^.]+$/, ""), ficha, pesquisou: false, lidos };
+  }
+  for (const f of outros) {
+    let texto = "";
+    try {
+      texto = (await textoDoArquivo(f, aoAndar)).trim();
+    } catch (e) {
+      lidos.push({ nome: f.name, ok: false, detalhe: (e as Error).message });
+      continue;
+    }
+    if (!texto) { lidos.push({ nome: f.name, ok: false, detalhe: "não achei texto nem imagem que a IA conseguisse ler" }); continue; }
+    lidos.push({ nome: f.name, ok: true, detalhe: `${texto.length.toLocaleString("pt-BR")} caracteres lidos` });
     // arquivo grande vai em pedaços; cada pedaço vira uma lista de fatos
     const pedacos: string[] = [];
     for (let i = 0; i < texto.length && pedacos.length < 8; i += PEDACO) pedacos.push(texto.slice(i, i + PEDACO));
@@ -140,9 +164,15 @@ export async function montarFichaDoProjeto(
       fatos.push(`### ${f.name}${pedacos.length > 1 ? ` (parte ${k + 1})` : ""}\n${d.fatos}`);
     }
   }
-  if (!fatos.length) throw new Error("Não achei texto nesses arquivos.");
+  if (!fatos.length && !textos.length) throw new Error(`Não consegui ler nenhum arquivo: ${lidos.map((l) => `${l.nome} (${l.detalhe})`).join("; ")}`);
+  if (!fatos.length) {
+    const novo = textos.join("\n\n");
+    const data = new Date().toLocaleDateString("pt-BR");
+    return { titulo: opcoes.projeto || "Conhecimento", ficha: opcoes.fichaAtual ? `${opcoes.fichaAtual.trim()}\n\n--- adicionado em ${data} ---\n${novo}` : novo, pesquisou: false, lidos };
+  }
   aoAndar?.({ texto: opcoes.pesquisar ? "Pesquisando a incorporadora e a região na internet e montando a ficha" : "Montando a ficha do projeto" });
   const d = await chamar("inmovya-ia", { acao: "ficha_projeto", projeto: opcoes.projeto, fatos: fatos.join("\n\n"), pesquisar: opcoes.pesquisar, atual: opcoes.fichaAtual || "" });
   const titulo = String(d.titulo || "").trim() || `Projeto — ${opcoes.projeto || "sem nome"}`;
-  return { titulo, ficha: String(d.ficha || "").trim(), pesquisou: !!d.pesquisou };
+  const ficha = [String(d.ficha || "").trim(), ...textos].filter(Boolean).join("\n\n");
+  return { titulo, ficha, pesquisou: !!d.pesquisou, lidos };
 }
