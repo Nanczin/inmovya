@@ -259,6 +259,8 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   useEffect(() => {
     const abrir = (ev: Event) => {
       setAberto(true);
+      const a = (ev as CustomEvent).detail?.aba;
+      if (a === "leads" || a === "treinar" || a === "conversa") setAba(a);
       const p = (ev as CustomEvent).detail?.pergunta;
       if (p) setTimeout(() => enviar(p), 50);
     };

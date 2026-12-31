@@ -446,7 +446,7 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
 
   const frase =
     dHoje.ligacoes === 0
-      ? "Comece pelos leads quentes e pelas tarefas abaixo."
+      ? "Comece pelas tarefas de hoje e pelos leads quentes."
       : dHoje.ligacoes >= metas.diaLigacoes
         ? "Meta de ligações batida. Agora é converter os quentes."
         : `Faltam ${Math.max(0, metas.diaLigacoes - dHoje.ligacoes)} ligações para a meta de hoje.`;
@@ -572,7 +572,7 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
         </button>
       </section>
 
-      <FocoDoDia onIr={onIr} />
+      <FocoDoDia onIr={onIr} soTarefas />
 
       <DefinirMetasDialog open={!!editando} onOpenChange={(v) => !v && setEditando(null)} onSalvo={setMetas} />
     </div>

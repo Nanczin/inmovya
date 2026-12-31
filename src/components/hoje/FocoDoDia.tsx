@@ -70,7 +70,7 @@ function ComoAbordar({ ia, telefone, nome }: { ia?: Ia; telefone?: string | null
   );
 }
 
-export function FocoDoDia({ onIr }: { onIr?: (modulo: string, params?: any) => void }) {
+export function FocoDoDia({ onIr, soTarefas = false }: { onIr?: (modulo: string, params?: any) => void; soTarefas?: boolean }) {
   const { leads } = useLeads();
   const porId = useMemo(() => new Map((leads as any[]).map((l) => [l.id, l])), [leads]);
   const [ias, setIas] = useState<Map<string, Ia>>(new Map());
@@ -137,6 +137,58 @@ export function FocoDoDia({ onIr }: { onIr?: (modulo: string, params?: any) => v
   const inicioDoDia = new Date();
   inicioDoDia.setHours(0, 0, 0, 0);
 
+  const secaoTarefas = (
+      <section className="rounded-2xl border bg-card p-4 sm:p-5 lg:col-span-2 self-start" aria-labelledby="t-tarefas">
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <h2 id="t-tarefas" className="font-bold flex items-center gap-2"><CalendarClock className="w-4 h-4 text-primary" /> Tarefas de hoje</h2>
+          <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={() => onIr?.("agenda")}>Agenda <ArrowRight className="w-3.5 h-3.5" /></Button>
+        </div>
+        {!tarefas.length ? (
+          <p className="text-sm text-muted-foreground">Nada pendente para hoje.</p>
+        ) : (
+          <ul className="space-y-3">
+            {tarefas.map((t) => {
+              const d = new Date(t.due_date);
+              const atrasado = d < inicioDoDia;
+              const lead = t.lead_id ? porId.get(t.lead_id) : null;
+              return (
+                <li key={t.id} className="rounded-xl border p-3">
+                  <div className="flex items-start gap-2">
+                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onIr?.("agenda", { id: t.id })}>
+                      <span className={`block text-xs font-semibold ${atrasado ? "text-destructive" : "text-muted-foreground"}`}>
+                        {atrasado ? `Atrasada · ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : `Hoje · ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
+                      </span>
+                      <span className="block text-sm font-semibold">{t.title}</span>
+                      {lead && <span className="block text-xs text-muted-foreground truncate">{lead.nome}{lead.status ? ` · ${lead.status}` : ""}</span>}
+                    </button>
+                    <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0 border-emerald-500/40 text-emerald-700 dark:text-emerald-300" onClick={() => concluirTarefa(t)}>
+                      <Check className="w-3.5 h-3.5" /> Feito
+                    </Button>
+                  </div>
+                  {lead ? <ComoAbordar ia={ias.get(lead.id)} telefone={lead.telefone} nome={lead.nome} /> : t.description ? <p className="text-xs text-muted-foreground mt-1 line-clamp-3">{t.description}</p> : null}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </section>
+  );
+  const abrirQuentes = () => window.dispatchEvent(new CustomEvent("inmovya:copiloto", { detail: { aba: "leads" } }));
+  if (soTarefas) {
+    return (
+      <div className="space-y-3">
+        <button type="button" onClick={abrirQuentes} className="w-full flex items-center gap-3 rounded-2xl border bg-card p-3.5 text-left hover:bg-muted/60 transition">
+          <Flame className="w-5 h-5 text-orange-500 shrink-0" />
+          <span className="flex-1 min-w-0">
+            <span className="block text-sm font-semibold">{quentes.length ? `${quentes.length} leads quentes para trabalhar` : "Leads quentes"}</span>
+            <span className="block text-xs text-muted-foreground">Abrir no Copiloto, do mais quente para o mais frio, com como abordar cada um</span>
+          </span>
+          <ArrowRight className="w-4 h-4 text-muted-foreground shrink-0" />
+        </button>
+        {secaoTarefas}
+      </div>
+    );
+  }
   return (
     <div className="grid gap-4 lg:grid-cols-5">
       {/* leads mais quentes */}
@@ -181,41 +233,7 @@ export function FocoDoDia({ onIr }: { onIr?: (modulo: string, params?: any) => v
         )}
       </section>
 
-      {/* tarefas de hoje */}
-      <section className="rounded-2xl border bg-card p-4 sm:p-5 lg:col-span-2 self-start" aria-labelledby="t-tarefas">
-        <div className="flex items-center justify-between gap-2 mb-3">
-          <h2 id="t-tarefas" className="font-bold flex items-center gap-2"><CalendarClock className="w-4 h-4 text-primary" /> Tarefas de hoje</h2>
-          <Button variant="ghost" size="sm" className="h-8 gap-1" onClick={() => onIr?.("agenda")}>Agenda <ArrowRight className="w-3.5 h-3.5" /></Button>
-        </div>
-        {!tarefas.length ? (
-          <p className="text-sm text-muted-foreground">Nada pendente para hoje.</p>
-        ) : (
-          <ul className="space-y-3">
-            {tarefas.map((t) => {
-              const d = new Date(t.due_date);
-              const atrasado = d < inicioDoDia;
-              const lead = t.lead_id ? porId.get(t.lead_id) : null;
-              return (
-                <li key={t.id} className="rounded-xl border p-3">
-                  <div className="flex items-start gap-2">
-                    <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onIr?.("agenda", { id: t.id })}>
-                      <span className={`block text-xs font-semibold ${atrasado ? "text-destructive" : "text-muted-foreground"}`}>
-                        {atrasado ? `Atrasada · ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : `Hoje · ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
-                      </span>
-                      <span className="block text-sm font-semibold">{t.title}</span>
-                      {lead && <span className="block text-xs text-muted-foreground truncate">{lead.nome}{lead.status ? ` · ${lead.status}` : ""}</span>}
-                    </button>
-                    <Button size="sm" variant="outline" className="h-8 gap-1 shrink-0 border-emerald-500/40 text-emerald-700 dark:text-emerald-300" onClick={() => concluirTarefa(t)}>
-                      <Check className="w-3.5 h-3.5" /> Feito
-                    </Button>
-                  </div>
-                  {lead ? <ComoAbordar ia={ias.get(lead.id)} telefone={lead.telefone} nome={lead.nome} /> : t.description ? <p className="text-xs text-muted-foreground mt-1 line-clamp-3">{t.description}</p> : null}
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </section>
+      {secaoTarefas}
     </div>
   );
 }

@@ -128,7 +128,14 @@ export function InmovyaIAModule({ onIr, compacto }: { onIr?: (m: string, p?: any
     const { data } = await db.from("lead_ia").select("*, leads(nome, status, created_at, esteira_id, esteira_passo, esteira_entrada, esteira_ultimo_envio, esteira_parou_em, esteira_parou_id, esteira_parou_passo)").order("prioridade", { ascending: false }).order("analisado_em", { ascending: false }).limit(200);
     const { fila, escondidos } = await separarPorEsteira((data || []) as any[]);
     setEmEsteira(escondidos);
-    setItens(fila.map((x) => ({ ...x, nome: x.leads.nome, status: x.leads.status })));
+    // sempre do mais quente para o mais frio; empate: maior prioridade, depois a conversa mais recente
+    const calor = (t?: string) => (t === "quente" ? 0 : t === "morno" ? 1 : t === "frio" ? 2 : 3);
+    const quando = (x: any) => new Date(x.ultima_msg || x.analisado_em || 0).getTime();
+    setItens(
+      fila
+        .map((x) => ({ ...x, nome: x.leads.nome, status: x.leads.status }))
+        .sort((a: any, b: any) => calor(a.temperatura) - calor(b.temperatura) || (b.prioridade || 0) - (a.prioridade || 0) || quando(b) - quando(a)),
+    );
   }, []);
   useEffect(() => {
     carregar();
