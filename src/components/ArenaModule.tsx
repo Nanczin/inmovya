@@ -4,6 +4,7 @@ import { supabase } from "@/integrations/supabase/client";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { DefinirMetasDialog } from "@/components/arena/DefinirMetasDialog";
+import { FocoDoDia } from "@/components/hoje/FocoDoDia";
 import { useLeads } from "@/context/LeadsContext";
 import { Check, Flame, Lock, MessageCircle, Phone, Plus, Settings2, Swords, Target, Trophy, Zap } from "lucide-react";
 import { toast as toastSonner } from "sonner";
@@ -431,7 +432,7 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
     novo[col] = (Number(r[col]) || 0) + 1;
     const { error } = await supabase.from("powerbi_funnel_metrics").upsert(novo, { onConflict: "user_id, period" });
     if (error) return toast({ title: "Não consegui registrar", description: error.message, variant: "destructive" });
-    if (!ev) toast({ title: `+${XP[m]} XP`, description: `${NOMES[m]} registrada hoje.` });
+    toast({ title: "Registrado", description: `+1 ${SINGULAR[m] || NOMES[m]} hoje.` });
     carregar();
   };
 
@@ -444,11 +445,11 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
   ];
 
   const frase =
-    missoesFeitas === missoes.length
-      ? "Dia vencido. Tudo o que vier agora é bônus de XP."
-      : dHoje.ligacoes === 0
-        ? "A batalha começa na primeira ligação. Bora!"
-        : `Faltam ${Math.max(0, metas.diaLigacoes - dHoje.ligacoes)} ligações para fechar a missão principal.`;
+    dHoje.ligacoes === 0
+      ? "Comece pelos leads quentes e pelas tarefas abaixo."
+      : dHoje.ligacoes >= metas.diaLigacoes
+        ? "Meta de ligações batida. Agora é converter os quentes."
+        : `Faltam ${Math.max(0, metas.diaLigacoes - dHoje.ligacoes)} ligações para a meta de hoje.`;
 
   const mesNome = hoje.toLocaleDateString("pt-BR", { month: "long" });
 
@@ -523,321 +524,55 @@ export function ArenaModule({ onIr }: { onIr?: (modulo: string, params?: any) =>
     <div className="space-y-4 max-w-6xl">
       <style>{CSS_ARENA}</style>
 
-      {/* cabeçalho: saudação + selo discreto de nível/XP/sequência */}
       <header className="arena-sobe flex flex-wrap items-end justify-between gap-3 px-1">
         <div>
           <p className="text-xs font-semibold uppercase tracking-[.16em] text-muted-foreground">{dataLonga}</p>
           <h1 className="text-3xl sm:text-4xl font-extrabold tracking-tight mt-1">{saudacao}</h1>
           <p className="text-sm text-muted-foreground mt-1">{frase}</p>
         </div>
-        <div className="flex items-center gap-2">
-          <Button variant="outline" size="icon" className="rounded-full" onClick={() => setEditando(metas)} title="Definir metas" aria-label="Definir metas">
-            <Settings2 className="w-4 h-4" />
-          </Button>
-        </div>
+        <Button variant="outline" size="icon" className="rounded-full" onClick={() => setEditando(metas)} title="Definir metas" aria-label="Definir metas">
+          <Settings2 className="w-4 h-4" />
+        </Button>
       </header>
 
-      {/* gamificação: nível, XP e sequência em destaque */}
-      <section
-        className="arena-sobe relative overflow-hidden rounded-3xl p-5 sm:p-6 text-white"
-        style={{
-          animationDelay: "20ms",
-          background:
-            "radial-gradient(40rem 22rem at 0% 0%, rgba(10,90,143,.95), transparent 60%), radial-gradient(30rem 20rem at 100% 100%, rgba(245,161,66,.38), transparent 60%), linear-gradient(135deg, #013459, #011f36)",
-          boxShadow: "inset 0 1px 0 rgba(255,255,255,.12), 0 18px 40px -20px rgba(1,52,89,.8)",
-        }}
-      >
-        <div className="flex flex-wrap items-center gap-5">
-          <div
-            className="arena-selo-brilha shrink-0 rounded-2xl flex flex-col items-center justify-center text-[#2a1503]"
-            style={{ width: 84, height: 84, background: "linear-gradient(145deg, #ffd38a, #f5a142 60%, #e9792c)" }}
-          >
-            <span className="text-[10px] font-extrabold uppercase tracking-widest opacity-80">nível</span>
-            <span className="text-4xl font-black leading-none">{nivelIdx + 1}</span>
-          </div>
-          <div className="min-w-[220px] flex-1">
-            <div className="text-[11px] font-bold uppercase tracking-[.2em] text-sky-200/90">Temporada de {mesNome}</div>
-            <div className="text-2xl sm:text-3xl font-black leading-tight">{nivel.nome}</div>
-            <div className="mt-3 h-3 rounded-full bg-white/15 overflow-hidden">
-              <div className="arena-xp-barra h-full">
-                <Barra pct={pctNivel} className="bg-gradient-to-r from-[#ffd38a] via-[#f5a142] to-[#ff7b54] shadow-[0_0_14px_rgba(245,161,66,.8)]" />
-              </div>
-            </div>
-            <div className="mt-1.5 flex justify-between text-xs font-semibold text-white/75">
-              <span>{nivel.nome}</span>
-              <span>{prox ? `faltam ${(prox.xp - xpMes).toLocaleString("pt-BR")} XP para ${prox.nome}` : "nível máximo!"}</span>
-            </div>
-          </div>
-          <div className="text-right">
-            <div className="arena-xp-num text-5xl sm:text-6xl font-black tabular-nums leading-none">
-              <Contador valor={xpMes} />
-            </div>
-            <div className="text-[11px] font-bold uppercase tracking-[.2em] text-white/70 mt-1">XP no mês</div>
-          </div>
-        </div>
-        <div className="mt-4 flex flex-wrap gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold">
-            <Zap className="w-4 h-4 text-amber-300" /> +<Contador valor={xpDoDia(dHoje)} /> XP hoje
-          </span>
-          <span className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm font-bold ${sequencia ? "bg-orange-500/20 border-orange-300/40 text-orange-100" : "bg-white/10 border-white/15"}`}>
-            <Flame className={`w-4 h-4 ${sequencia ? "text-orange-300" : "text-white/60"}`} /> {sequencia} {sequencia === 1 ? "dia" : "dias"} seguidos
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold">
-            <Swords className="w-4 h-4 text-sky-300" /> Missões {missoesFeitas}/{missoes.length}
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold" title={conquistas.filter((c) => c.ok).map((c) => c.nome).join(", ") || "nenhuma ainda"}>
-            <Trophy className="w-4 h-4 text-amber-300" /> {conquistas.filter((c) => c.ok).length}/{conquistas.length} conquistas
-          </span>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-white/10 border border-white/15 px-3 py-1.5 text-sm font-bold">
-            Recorde {Math.max(recordeLig, dHoje.ligacoes)} ligações
-          </span>
-        </div>
-      </section>
-
-      {/* trilha de níveis: onde estou e o que vem depois */}
-      <section aria-label="Níveis" className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "40ms" }}>
-        <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-          <h2 className="text-sm font-bold">Trilha de níveis · {mesNome}</h2>
-          <span className="text-xs text-muted-foreground">O XP zera todo mês (nova temporada)</span>
-        </div>
-        <ol className="grid gap-2 sm:grid-cols-7">
-          {NIVEIS.map((n, i) => {
-            const feito = i < nivelIdx;
-            const atual = i === nivelIdx;
-            const falta = Math.max(0, n.xp - xpMes);
-            return (
-              <li
-                key={n.nome}
-                aria-current={atual ? "step" : undefined}
-                className={`relative flex sm:flex-col items-center sm:items-stretch gap-3 sm:gap-1 rounded-xl border p-3 sm:text-center ${
-                  atual ? "border-amber-400 bg-amber-400/10 ring-2 ring-amber-400/40" : feito ? "bg-primary/5 border-primary/20" : "opacity-70"
-                }`}
-              >
-                <span
-                  className={`mx-0 sm:mx-auto flex items-center justify-center w-9 h-9 rounded-xl font-black shrink-0 ${
-                    atual ? "text-[#2a1503]" : feito ? "bg-primary text-primary-foreground" : "bg-muted text-muted-foreground"
-                  }`}
-                  style={atual ? { background: "linear-gradient(145deg, #ffd38a, #f5a142 60%, #e9792c)" } : undefined}
-                >
-                  {feito ? "✓" : i + 1}
-                </span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-bold text-sm leading-tight">{n.nome}</span>
-                  <span className="block text-[11px] text-muted-foreground tabular-nums">{n.xp.toLocaleString("pt-BR")} XP</span>
-                  <span className={`block text-[11px] font-semibold mt-0.5 ${atual ? "text-amber-600 dark:text-amber-300" : feito ? "text-primary" : "text-muted-foreground"}`}>
-                    {atual ? "você está aqui" : feito ? "conquistado" : `faltam ${falta.toLocaleString("pt-BR")} XP`}
-                  </span>
-                </span>
-              </li>
-            );
-          })}
-        </ol>
-        <details className="group mt-3">
-          <summary className="cursor-pointer list-none text-xs font-semibold text-muted-foreground hover:text-foreground select-none">Como ganhar XP ▾</summary>
-          <ul className="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-1.5 text-xs">
-            {(
-              [
-                ["Ligação", XP.ligacoes],
-                ["Interessado", XP.interessados],
-                ["Interação", XP.interacoes],
-                ["Negociação", XP.negociacoes],
-                ["Visita", XP.visitas],
-                ["Documentação", XP.documentacoes],
-                ["Venda", XP.vendas],
-              ] as [string, number][]
-            ).map(([rot, v]) => (
-              <li key={rot} className="flex justify-between rounded-lg bg-muted/50 px-2.5 py-1.5">
-                <span>{rot}</span>
-                <span className="font-bold tabular-nums">+{v} XP</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      </section>
-
-      {/* meta do dia */}
-      <section aria-label="Meta do dia" className="grid gap-3 sm:grid-cols-3">
-        {kpi.map((x, i) => {
+      {/* o dia em números: meta de ligações, leads e interações + esteira */}
+      <section aria-label="Meta do dia" className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+        {kpi.map((x) => {
           const v = dHoje[x.m];
           const pct = Math.min(100, (v / Math.max(1, x.alvo)) * 100);
           const ok = v >= x.alvo;
           return (
-            <div
-              key={x.id}
-              className="arena-sobe arena-card relative overflow-hidden rounded-2xl border bg-card p-4 sm:p-5"
-              style={{ animationDelay: `${60 + i * 40}ms`, backgroundImage: `radial-gradient(18rem 9rem at 100% 0%, rgba(${x.rgb},.16), transparent 70%)` }}
-            >
-              <div className="absolute inset-x-0 top-0 h-1" style={{ background: `linear-gradient(90deg, rgba(${x.rgb},1), rgba(${x.rgb},.25))` }} />
-              <div className="flex h-8 items-center justify-between">
-                <span className="flex items-center gap-2 text-sm font-bold">
-                  <span className="w-8 h-8 rounded-xl flex items-center justify-center" style={{ background: `rgba(${x.rgb},.16)`, color: `rgb(${x.rgb})` }}>
-                    <x.Icone className="w-4 h-4" />
-                  </span>
-                  {x.nome}
+            <div key={x.id} className="rounded-2xl border bg-card p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-2 text-sm font-semibold">
+                  <x.Icone className="w-4 h-4" style={{ color: `rgb(${x.rgb})` }} /> {x.nome}
                 </span>
                 {COLUNA[x.m] ? (
-                  <Button size="sm" variant="ghost" className="h-7 px-2" onClick={(e) => somarUm(x.m, e)} title={`Registrar +1 ${NOMES[x.m]}`} aria-label={`Registrar +1 ${NOMES[x.m]}`}>
+                  <Button size="sm" variant="ghost" className="h-7 w-7 p-0" onClick={() => somarUm(x.m)} title={`Registrar +1 ${NOMES[x.m]}`} aria-label={`Registrar +1 ${NOMES[x.m]}`}>
                     <Plus className="w-4 h-4" />
                   </Button>
                 ) : ok ? (
-                  <span className="text-xs font-bold text-success">meta batida</span>
+                  <span className="text-[11px] font-semibold text-success">meta batida</span>
                 ) : null}
               </div>
-              <div className="mt-1 text-4xl font-light tracking-tight tabular-nums">
-                <Contador valor={v} />
-                <span className="text-lg text-muted-foreground">/{x.alvo}</span>
+              <div className="mt-1 text-2xl font-semibold tabular-nums">
+                {v}
+                <span className="text-sm font-normal text-muted-foreground">/{x.alvo}</span>
               </div>
-              <div className="h-2 mt-3 rounded-full bg-muted overflow-hidden">
-                <div className="h-full rounded-full arena-barra" style={{ width: `${pct}%`, background: `linear-gradient(90deg, rgba(${x.rgb},.7), rgb(${x.rgb}))`, boxShadow: `0 0 10px rgba(${x.rgb},.6)` }} />
+              <div className="h-1.5 mt-2 rounded-full bg-muted overflow-hidden">
+                <div className="h-full rounded-full" style={{ width: `${pct}%`, background: `rgb(${x.rgb})` }} />
               </div>
-              <div className="text-xs text-muted-foreground mt-2">{x.dica}</div>
             </div>
           );
         })}
+        <button type="button" onClick={() => onIr?.("esteiras")} className="rounded-2xl border bg-card p-3.5 text-left hover:bg-muted/60 transition">
+          <span className="text-sm font-semibold">Esteira de hoje</span>
+          <div className="mt-1 text-2xl font-semibold tabular-nums">{naEsteiraHoje}</div>
+          <span className="text-xs text-muted-foreground">{naEsteiraHoje === 1 ? "lead para receber hoje" : "leads para receber hoje"} · abrir</span>
+        </button>
       </section>
 
-      <div className="grid gap-4 lg:grid-cols-3">
-        {/* atividades do mês: registrar +1 e ver o ritmo */}
-        <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5 lg:col-span-2" style={{ animationDelay: "160ms" }}>
-          <div className="flex flex-wrap items-baseline justify-between gap-2 mb-3">
-            <h2 className="font-bold flex items-center gap-2">
-              <Target className="w-4 h-4 text-primary" /> Metas de {mesNome}
-            </h2>
-            <span className="text-xs text-muted-foreground">{diasRestantes} dias úteis restantes · toque em + para registrar</span>
-          </div>
-          <div className="grid gap-3 sm:grid-cols-2">
-            {metasMes.map(({ m, alvo }) => {
-              const vgvMesAtual = m === "vendas" ? vgvDoMes(vgvPorDiaDe(metas), kHoje.slice(0, 7)) : 0;
-              const vm = m === "vendas" ? vendasNaMeta(mes[m], vgvMesAtual, metas) : null;
-              const porVgv = vm && vm.prop !== null ? vm.valor : null;
-              const v = porVgv !== null ? porVgv : mes[m];
-              const pct = Math.min(100, (v / Math.max(1, alvo)) * 100);
-              const falta = Math.max(0, alvo - v);
-              const projecaoBruta = diasUteisPassados > 0 ? (v / diasUteisPassados) * (diasUteisPassados + diasRestantes) : v;
-              const projecao = porVgv !== null ? Math.round(projecaoBruta * 10) / 10 : Math.round(projecaoBruta);
-              const noRitmo = projecao >= alvo || v >= alvo;
-              return (
-                <div key={m} className={`arena-card rounded-xl border p-3 bg-card ${pulsando === m ? "ring-2 ring-primary/40" : ""}`}>
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="font-semibold text-sm">{NOMES[m]}</span>
-                    <div className="flex items-center gap-2">
-                      <span className="tabular-nums">
-                        <b className="text-lg">{porVgv !== null ? v.toLocaleString("pt-BR", { maximumFractionDigits: 1 }) : <Contador valor={v} />}</b>
-                        <span className="text-muted-foreground">/{alvo}</span>
-                      </span>
-                      <Button size="sm" variant="outline" className="h-8 w-8 p-0" onClick={(e) => somarUm(m, e)} title={`Registrar +1 ${SINGULAR[m]}`} aria-label={`Registrar +1 ${SINGULAR[m]}`}>
-                        <Plus className="w-4 h-4" />
-                      </Button>
-                    </div>
-                  </div>
-                  <div className="h-1.5 mt-2 rounded-full bg-muted overflow-hidden">
-                    <Barra pct={pct} className={v >= alvo ? "bg-success" : noRitmo ? "bg-primary" : "bg-warning"} />
-                  </div>
-                  <div className={`text-xs mt-1.5 ${v >= alvo ? "text-success font-semibold" : noRitmo ? "text-muted-foreground" : "text-warning font-semibold"}`}>
-                    {v >= alvo
-                      ? "Meta batida!"
-                      : noRitmo
-                        ? `No ritmo · projeção ${projecao} · hoje ${dHoje[m]}`
-                        : `Fora do ritmo (projeção ${projecao}) · precisa de ${(falta / diasRestantes).toFixed(1).replace(".", ",")}/dia`}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        </section>
-
-        {/* esteira de hoje + quem respondeu */}
-        <div className="space-y-4">
-          <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "200ms" }}>
-            <h2 className="font-bold">Esteira de hoje</h2>
-            <div className="flex items-baseline gap-2 mt-1">
-              <span className="text-4xl font-light tabular-nums">{naEsteiraHoje}</span>
-              <span className="text-sm text-muted-foreground">{naEsteiraHoje === 1 ? "lead para receber hoje" : "leads para receber hoje"}</span>
-            </div>
-            <Button className="w-full mt-3 bg-success text-success-foreground hover:bg-success/90" onClick={() => onIr?.("esteiras")}>
-              Abrir Esteiras
-            </Button>
-          </section>
-          <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "240ms" }}>
-            <div className="flex items-center justify-between">
-              <h2 className="font-bold">Responderam</h2>
-              <span className="text-xs text-muted-foreground">{responderam.length ? "responder primeiro" : ""}</span>
-            </div>
-            {responderam.length ? (
-              <ul className="mt-2 space-y-1">
-                {responderam.map((l: any) => (
-                  <li key={l.id}>
-                    <button type="button" className="w-full flex items-center gap-3 rounded-xl px-2 py-2 text-left hover:bg-muted" onClick={() => onIr?.("leads", { id: l.id })}>
-                      <span className="w-8 h-8 shrink-0 rounded-full bg-primary/15 text-primary flex items-center justify-center text-sm font-bold">{String(l.nome || "?").trim().charAt(0).toUpperCase()}</span>
-                      <span className="min-w-0 flex-1">
-                        <span className="block text-sm font-semibold truncate">{l.nome}</span>
-                        <span className="block text-xs text-muted-foreground truncate">{(l.observacoes || l.origem || "").toString().split("\n")[0]}</span>
-                      </span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : (
-              <p className="text-sm text-muted-foreground mt-2">Ninguém esperando resposta agora.</p>
-            )}
-          </section>
-        </div>
-      </div>
-
-      {/* agenda: atrasados e de hoje */}
-      <section className="arena-sobe rounded-2xl border bg-card p-4 sm:p-5" style={{ animationDelay: "280ms" }}>
-        <div className="flex items-center justify-between mb-2">
-          <h2 className="font-bold">Agenda</h2>
-          <Button variant="ghost" size="sm" onClick={() => onIr?.("agenda")}>
-            Abrir agenda
-          </Button>
-        </div>
-        {agenda.length ? (
-          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {agenda.map((t: any) => {
-              const d = new Date(t.due_date);
-              const atrasado = d < inicioDoDia;
-              return (
-                <li key={t.id} className="flex items-stretch rounded-xl border hover:bg-muted/60 transition">
-                  <button type="button" className="flex-1 min-w-0 text-left px-3 py-2" onClick={() => onIr?.("agenda", { id: t.id })}>
-                    <span className={`block text-xs font-semibold ${atrasado ? "text-destructive" : "text-muted-foreground"}`}>
-                      {atrasado ? `Atrasado · ${d.toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })}` : `Hoje · ${d.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}`}
-                    </span>
-                    <span className="block text-sm font-medium truncate">{t.title}</span>
-                  </button>
-                  <button type="button" title="Marcar como feito" aria-label="Marcar como feito" onClick={() => concluirTarefa(t)}
-                    className="shrink-0 m-1.5 flex items-center gap-1 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-2.5 text-xs font-semibold text-emerald-700 hover:bg-emerald-500/20 dark:text-emerald-300">
-                    <Check className="w-3.5 h-3.5" /> Feito
-                  </button>
-                </li>
-              );
-            })}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">Nada pendente para hoje.</p>
-        )}
-      </section>
-
-      {pops.map((p) => (
-        <span key={p.id} className="arena-xp" style={{ left: p.x, top: p.y }}>
-          {p.txt}
-        </span>
-      ))}
-
-      {/* comemoração (leve) */}
-      {festa && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 animate-in fade-in" onClick={() => setFesta(null)}>
-          <div className="rounded-2xl bg-card border p-7 text-center shadow-2xl animate-in zoom-in-95 max-w-sm mx-4 w-full">
-            <div className="text-5xl mb-2">{festa.icone}</div>
-            <div className="text-xs uppercase tracking-widest text-primary font-semibold">{festa.tipo}</div>
-            <div className="text-2xl font-black mt-1">{festa.titulo}</div>
-            <div className="text-sm text-muted-foreground mt-2">É assim que se fecha negócio. Continue!</div>
-            <Button className="mt-5 px-8" onClick={() => setFesta(null)}>
-              Bora!
-            </Button>
-          </div>
-        </div>
-      )}
+      <FocoDoDia onIr={onIr} />
 
       <DefinirMetasDialog open={!!editando} onOpenChange={(v) => !v && setEditando(null)} onSalvo={setMetas} />
     </div>

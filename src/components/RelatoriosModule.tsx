@@ -237,6 +237,20 @@ const nomeResultado = (r: string) => {
 };
 
 export function RelatoriosModule({ abrirRegistrar = false }: { abrirRegistrar?: boolean } = {}) {
+  type Aba = "leads" | "atendimento" | "ligacoes" | "funil";
+  const [aba, setAbaEstado] = useState<Aba>(() => {
+    if (abrirRegistrar) return "atendimento";
+    try {
+      const v = localStorage.getItem("inmovya_relatorio_aba") as Aba | null;
+      return v && ["leads", "atendimento", "ligacoes", "funil"].includes(v) ? v : "leads";
+    } catch {
+      return "leads";
+    }
+  });
+  const setAba = (v: Aba) => {
+    setAbaEstado(v);
+    try { localStorage.setItem("inmovya_relatorio_aba", v); } catch { /* ignora */ }
+  };
   const { leads } = useLeads();
   const cores = useCores();
   const [periodo, setPeriodo] = useState<PeriodoId>(() => {
@@ -503,7 +517,30 @@ export function RelatoriosModule({ abrirRegistrar = false }: { abrirRegistrar?: 
         <Indicador titulo="Ligações com interesse" valor={fmtPct(taxaIntA)} atual={taxaIntA} anterior={taxaIntB} pontos detalhe={`${interessados(ligA)} interessados`} />
       </div>
 
-      <h2 className="text-lg font-extrabold tracking-tight pt-2">Leads e funil</h2>
+      <nav className="sticky top-0 z-10 -mx-1 px-1 py-1 bg-background/80 backdrop-blur" aria-label="Seções do relatório">
+        <div className="flex gap-1 overflow-x-auto rounded-xl border bg-card p-1 shadow-card" role="tablist">
+          {([
+            ["leads", "Leads", `${leadsAtual.length} novos`],
+            ["atendimento", "Atendimento", "nine box e metas"],
+            ["ligacoes", "Ligações", `${ligA.length} feitas`],
+            ["funil", "Funil", "leads por etapa"],
+          ] as [Aba, string, string][]).map(([id, nome, sub]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={aba === id}
+              onClick={() => setAba(id)}
+              className={`flex-1 min-w-[110px] rounded-lg px-3 py-2 text-left transition ${aba === id ? "bg-primary text-primary-foreground shadow-sm" : "hover:bg-muted"}`}
+            >
+              <span className="block text-sm font-bold leading-tight">{nome}</span>
+              <span className={`block text-[11px] leading-tight ${aba === id ? "text-primary-foreground/80" : "text-muted-foreground"}`}>{sub}</span>
+            </button>
+          ))}
+        </div>
+      </nav>
+
+      {aba === "leads" && (<>
       <div className="grid lg:grid-cols-2 gap-4">
         <Painel
           titulo="Leads novos por dia"
@@ -582,10 +619,13 @@ export function RelatoriosModule({ abrirRegistrar = false }: { abrirRegistrar?: 
         )}
       </Painel>
 
-      <h2 className="text-lg font-extrabold tracking-tight pt-2">Atendimento</h2>
-      <RegistrosComerciais inicio={j.inicio} fim={j.fim} inicioAnt={j.inicioAnt} fimAnt={j.fimAnt} corAtual={cores.atual} corVerde={cores.verde} abrirAoCarregar={abrirRegistrar} />
+      </>)}
 
-      <h2 className="text-lg font-extrabold tracking-tight pt-2">Ligações da Oferta Ativa</h2>
+      {aba === "atendimento" && (
+      <RegistrosComerciais inicio={j.inicio} fim={j.fim} inicioAnt={j.inicioAnt} fimAnt={j.fimAnt} corAtual={cores.atual} corVerde={cores.verde} abrirAoCarregar={abrirRegistrar} />
+      )}
+
+      {aba === "ligacoes" && (<>
       <div className="grid lg:grid-cols-2 gap-4">
         <Painel
           titulo="Ligações por dia"
@@ -628,10 +668,9 @@ export function RelatoriosModule({ abrirRegistrar = false }: { abrirRegistrar?: 
         </Painel>
       </div>
       <p className="text-[11px] text-muted-foreground">As ligações ficam guardadas por 60 dias.</p>
+      </>)}
 
-      <div className="pt-4 border-t">
-        <FunilModule filtro={{ inicio: j.inicio, fim: j.fim, semana: [0, 1, 2, 3, 4, 5, 6] }} />
-      </div>
+      {aba === "funil" && <FunilModule filtro={{ inicio: j.inicio, fim: j.fim, semana: [0, 1, 2, 3, 4, 5, 6] }} />}
     </div>
   );
 }
