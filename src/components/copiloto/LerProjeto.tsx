@@ -22,7 +22,7 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
   const [resultado, setResultado] = useState<{ titulo: string; ficha: string; pesquisou: boolean } | null>(null);
   const [salvando, setSalvando] = useState(false);
   const entrada = useRef<HTMLInputElement>(null);
-  const projetos = existentes.filter((e) => /^projeto/i.test(e.titulo));
+  const projetos = existentes;
 
   const limpar = () => {
     setProjeto("");
@@ -82,14 +82,17 @@ export function LerProjeto({ existentes, aoGuardar }: { existentes: Existente[];
       {!resultado && (
         <>
           {projetos.length > 0 && (
+            <div className="space-y-1">
+            <label className="block text-[11px] text-muted-foreground">Guardar em</label>
             <select className="w-full h-9 rounded-md border bg-background px-2 text-sm" value={atualizarId} onChange={(e) => setAtualizarId(e.target.value)} disabled={!!etapa}>
-              <option value="">Projeto novo</option>
+              <option value="">Novo</option>
               {projetos.map((p) => (
                 <option key={p.id} value={p.id}>
-                  Atualizar: {p.titulo}
+                  Adicionar a: {p.titulo}
                 </option>
               ))}
             </select>
+            </div>
           )}
           {!atualizarId && <Input value={projeto} onChange={(e) => setProjeto(e.target.value)} placeholder="Nome do projeto (se souber)" disabled={!!etapa} />}
           <div className="space-y-1.5">

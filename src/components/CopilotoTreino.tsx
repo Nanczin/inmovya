@@ -41,7 +41,24 @@ export function CopilotoTreino() {
     ler();
   }, []);
 
+  const [juntarEm, setJuntarEm] = useState("");
   const salvar = async () => {
+    // adicionar a um conhecimento que já existe: o texto novo entra no fim dele
+    const alvo = !editando?.id && juntarEm ? (itens || []).find((i) => i.id === juntarEm) : null;
+    if (alvo) {
+      if (!editando?.conteudo?.trim()) return toast.error("Escreva o que vai adicionar.");
+      setSalvando(true);
+      const data = new Date().toLocaleDateString("pt-BR");
+      const extra = `${editando.titulo?.trim() ? `### ${editando.titulo.trim()}\n` : ""}${editando.conteudo.trim()}`;
+      const r = await db.from("copiloto_treino").update({ conteudo: `${alvo.conteudo.trim()}\n\n--- adicionado em ${data} ---\n${extra}`, updated_at: new Date().toISOString() }).eq("id", alvo.id);
+      setSalvando(false);
+      if (r.error) return toast.error("Não consegui salvar: " + r.error.message);
+      toast.success(`Adicionado a “${alvo.titulo}”.`);
+      setEditando(null);
+      setJuntarEm("");
+      ler();
+      return;
+    }
     if (!editando?.titulo?.trim() || !editando?.conteudo?.trim()) return toast.error("Preencha o título e o texto.");
     setSalvando(true);
     const linha = { tipo: editando.tipo || tipo, titulo: editando.titulo.trim(), conteudo: editando.conteudo.trim(), ativo: editando.ativo ?? true, updated_at: new Date().toISOString() };
@@ -95,7 +112,18 @@ export function CopilotoTreino() {
       {editando ? (
         <div className="rounded-xl border p-3 space-y-2">
           <div className="text-xs font-semibold">{editando.id ? "Editar" : "Nova"} {(editando.tipo || tipo) === "orientacao" ? "orientação" : "informação"}</div>
-          <Input value={editando.titulo || ""} onChange={(e) => setEditando({ ...editando, titulo: e.target.value })} placeholder={(editando.tipo || tipo) === "orientacao" ? "Ex.: Tom das mensagens" : "Ex.: Projeto Bracon Quatá — ficha"} />
+          {!editando.id && (editando.tipo || tipo) === "conhecimento" && (itens || []).some((i) => i.tipo === "conhecimento") && (
+            <div className="space-y-1">
+              <label className="block text-[11px] text-muted-foreground">Guardar em</label>
+              <select className="w-full h-9 rounded-md border bg-background px-2 text-sm" value={juntarEm} onChange={(e) => setJuntarEm(e.target.value)}>
+                <option value="">Novo</option>
+                {(itens || []).filter((i) => i.tipo === "conhecimento").map((i) => (
+                  <option key={i.id} value={i.id}>Adicionar a: {i.titulo}</option>
+                ))}
+              </select>
+            </div>
+          )}
+          <Input value={editando.titulo || ""} onChange={(e) => setEditando({ ...editando, titulo: e.target.value })} placeholder={(editando.tipo || tipo) === "orientacao" ? "Ex.: Tom das mensagens" : juntarEm ? "Assunto do que vai adicionar (opcional)" : "Ex.: Projeto Bracon Quatá — ficha"} />
           <Textarea
             value={editando.conteudo || ""}
             onChange={(e) => setEditando({ ...editando, conteudo: e.target.value })}
@@ -106,7 +134,7 @@ export function CopilotoTreino() {
             <Button size="sm" onClick={salvar} disabled={salvando}>
               {salvando ? <Loader2 className="w-4 h-4 animate-spin mr-1" /> : null} Guardar
             </Button>
-            <Button size="sm" variant="ghost" onClick={() => setEditando(null)}>
+            <Button size="sm" variant="ghost" onClick={() => { setEditando(null); setJuntarEm(""); }}>
               Cancelar
             </Button>
             <Button size="sm" variant="outline" className="gap-1 ml-auto" onClick={() => arquivo.current?.click()} title="Puxar o texto de um arquivo .txt ou .md">
