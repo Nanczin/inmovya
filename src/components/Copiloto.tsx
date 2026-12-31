@@ -384,7 +384,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
           aria-label="Abrir o Movy, Copiloto Inmovya"
         >
           <MovyAvatar size={32} title="Movy" />
-          <span className="text-[11px] font-semibold [writing-mode:vertical-rl] rotate-180 tracking-wide">Movy</span>
+          <span className="text-[10px] font-semibold leading-none">Movy</span>
         </button>
       )}
 
