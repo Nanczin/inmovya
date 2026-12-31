@@ -34,6 +34,7 @@ $tels = @{}
 if (Test-Path $arqTel) { try { (Get-Content $arqTel -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $tels[$_.Name] = [string]$_.Value } } catch {} }
 
 $feitos = @()
+$ruins = 0
 while ($true) {
   $espera = 180
   try {
@@ -100,7 +101,25 @@ while ($true) {
         Start-Sleep 3
       }
       if ($feitos.Count) { $espera = 5 } # confirma logo e já lê de novo
-    } else { $espera = 60 }
+      $ruins = 0
+    } else {
+      $espera = 60
+      # vigia: se o WhatsApp caiu (Chrome travou ou fechou), fecha o Chrome escondido preso e reconecta sozinho
+      $st = if ($sess) { (Invoke-RestMethod "$api/sessions/$($sess.id)" -Headers $h -TimeoutSec 10).status } else { '' }
+      if ($sess -and $st -in @('failed', 'disconnected', 'error', 'stopped')) {
+        $ruins++
+        if ($ruins -ge 2) {
+          Anota "WhatsApp caiu ($st): fechando o Chrome preso e reconectando"
+          $sessDir = Join-Path $base 'app\data\sessions'
+          Get-CimInstance Win32_Process -Filter "name='chrome.exe'" -ErrorAction SilentlyContinue | Where-Object { $_.CommandLine -like "*$sessDir*" } | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName Terminate -ErrorAction SilentlyContinue | Out-Null }
+          Start-Sleep 3
+          Get-ChildItem $sessDir -Recurse -Force -Include 'SingletonLock','SingletonCookie','SingletonSocket','lockfile' -ErrorAction SilentlyContinue | Remove-Item -Force -ErrorAction SilentlyContinue
+          try { Invoke-RestMethod "$api/sessions/$($sess.id)/start" -Method Post -Headers $h -TimeoutSec 60 | Out-Null } catch { Anota "reconectar -> $($_.Exception.Message)" }
+          $ruins = 0
+          $espera = 90
+        }
+      } else { $ruins = 0 }
+    }
   } catch { Anota "$passo -> $($_.Exception.Message)"; $espera = if ("$($_.Exception.Message)" -match '429') { 600 } else { 90 } }
   Start-Sleep $espera
 }
