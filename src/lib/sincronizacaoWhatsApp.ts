@@ -54,7 +54,7 @@ export async function processarMudancas(itens: MudancaWA[], todas: string[]): Pr
   const userId = auth.user?.id;
   if (!userId) return res;
   // todos os leads, para casar pelo TELEFONE (últimos 8 dígitos), nunca pelo nome
-  const { data: base, error } = await supabase.from("leads").select("id, nome, telefone, status, tags, created_at").limit(10000);
+  const { data: base, error } = await supabase.from("leads").select("id, nome, telefone, status, tags, created_at, esteira_id").limit(10000);
   if (error) {
     res.erros.push(error.message);
     return res;
@@ -65,6 +65,22 @@ export async function processarMudancas(itens: MudancaWA[], todas: string[]): Pr
     if (k.length === 8) porTel.set(k, [...(porTel.get(k) || []), l]);
   }
   const etiquetasProjeto = new Set(todas.filter((n) => !ehSistema(n)).map(semAcento));
+  // esteiras de cada projeto: pela regra da esteira (etiqueta) ou pelo nome parecido ("Paes e Gregori" ↔ "SCP Paes & Gregori Brooklin")
+  const [{ data: ests }, { data: regras }] = await Promise.all([
+    (supabase as any).from("esteiras").select("id, nome"),
+    (supabase as any).from("esteira_regras").select("esteira_id, etiqueta"),
+  ]);
+  const palavras = (t: string) => semAcento(t).replace(/&/g, " e ").split(/[^a-z0-9]+/).filter((w) => w.length > 2 && !["scp", "das", "dos", "the"].includes(w));
+  const esteirasDaEtiqueta = (etiqueta: string): { id: string; nome: string }[] => {
+    const e = semAcento(etiqueta);
+    const ids = new Set<string>(((regras as any[]) || []).filter((r) => semAcento(r.etiqueta || "") === e).map((r) => r.esteira_id));
+    const pe = palavras(etiqueta);
+    for (const x of (ests as any[]) || []) {
+      const pn = palavras(x.nome || "");
+      if (pe.length && pe.every((w) => pn.includes(w))) ids.add(x.id);
+    }
+    return ((ests as any[]) || []).filter((x) => ids.has(x.id));
+  };
 
   for (const it of itens) {
     try {
@@ -106,6 +122,19 @@ export async function processarMudancas(itens: MudancaWA[], todas: string[]): Pr
               notas.push(`− tag ${tiradas.join(", ")}`);
             }
             if (JSON.stringify(tags) !== JSON.stringify(lead.tags || [])) upd.tags = tags;
+            // tirou a etiqueta do projeto no WhatsApp → sai da esteira daquele projeto
+            const projetoAntes = (it.antes || []).filter((n) => !ehSistema(n));
+            const projetoTirado = projetoAntes.filter((n) => !projetoAgora.some((p) => semAcento(p) === semAcento(n)));
+            const estLead = (lead as any).esteira_id as string | null;
+            if (estLead && projetoTirado.length) {
+              const daqui = projetoTirado.flatMap(esteirasDaEtiqueta).find((x) => x.id === estLead);
+              // não tira se o lead ainda tem outra etiqueta que também é dessa esteira
+              const aindaTem = daqui && projetoAgora.some((n) => esteirasDaEtiqueta(n).some((x) => x.id === daqui.id));
+              if (daqui && !aindaTem) {
+                Object.assign(upd, { esteira_id: null, esteira_passo: 0, esteira_proximo: null });
+                notas.push(`Saiu da esteira ${daqui.nome} (tirou a etiqueta ${projetoTirado.join(", ")})`);
+              }
+            }
             if (!etq.length && (it.antes?.length ?? 0) > 0) res.semEtiqueta.push({ id: lead.id, nome: lead.nome || telBonito(it.telefone) });
           }
           if (!Object.keys(upd).length) continue;
