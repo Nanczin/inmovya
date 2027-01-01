@@ -81,8 +81,8 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
           <DialogTitle className="flex items-center gap-2"><CalendarClock className="w-5 h-5 text-amber-500" /> {editando ? "Editar envio agendado" : "Agendar envio"}</DialogTitle>
           <DialogDescription>Escolha o dia e a hora. Na hora marcada o Inmovya envia sozinho pelo WhatsApp (respeitando o tempo entre envios).</DialogDescription>
         </DialogHeader>
-        <div className="space-y-3 text-sm">
-          <div className="flex items-center gap-2">{lead.id && <FotoLead leadId={lead.id} nome={lead.nome} tamanho={28} />}<b>{lead.nome || "Número avulso"}</b><span className="text-xs text-muted-foreground">{lead.telefone}</span></div>
+        <div className="space-y-3 text-sm min-w-0">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 min-w-0">{lead.id && <FotoLead leadId={lead.id} nome={lead.nome} tamanho={28} />}<b className="min-w-0 truncate">{lead.nome || "Número avulso"}</b><span className="text-xs text-muted-foreground">{lead.telefone}</span></div>
           <div className="space-y-1.5">
             <span className="text-xs font-semibold">Quando</span>
             <div className="flex flex-wrap gap-1.5">
@@ -90,12 +90,12 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
                 <button key={h.rotulo} type="button" onClick={() => setQuando(paraCampo(h.quando))} className={`rounded-full border px-2.5 py-1 text-xs ${quando === paraCampo(h.quando) ? "bg-[#013459] text-white border-[#013459]" : "hover:bg-muted"}`}>{h.rotulo}</button>
               ))}
             </div>
-            <Input type="datetime-local" value={quando} min={paraCampo(new Date())} onChange={(e) => setQuando(e.target.value)} className="h-9 w-56" />
+            <Input type="datetime-local" value={quando} min={paraCampo(new Date())} onChange={(e) => setQuando(e.target.value)} className="h-9 w-full sm:w-56" />
           </div>
           <div className="space-y-1.5">
             <span className="text-xs font-semibold">Material</span>
             {pdfPronto ? (
-              <div className="flex items-center gap-2 rounded-lg border bg-emerald-500/5 px-3 py-2 text-xs"><FileText className="w-4 h-4 text-emerald-600" /> <span className="flex-1 truncate">{pdfPronto.nome}</span><span className="text-emerald-700 dark:text-emerald-300">PDF pronto</span></div>
+              <div className="flex items-center gap-2 min-w-0 rounded-lg border bg-emerald-500/5 px-3 py-2 text-xs"><FileText className="w-4 h-4 shrink-0 text-emerald-600" /> <span className="flex-1 min-w-0 truncate">{pdfPronto.nome}</span><span className="shrink-0 text-emerald-700 dark:text-emerald-300">PDF pronto</span></div>
             ) : salvas.length || envio?.pdf_caminho ? (
               <div className="space-y-1.5">
               <select value={escolhida} onChange={(e) => setEscolhida(e.target.value)} className="w-full h-9 rounded-md border bg-background px-2 text-xs">
@@ -113,10 +113,10 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
           </div>
           <div className="space-y-1.5">
             <span className="text-xs font-semibold">{pdfPronto || escolhida ? "Texto que vai junto com o PDF" : "Mensagem"}</span>
-            <Textarea value={texto} onChange={(e) => setTexto(e.target.value.slice(0, 4000))} rows={6} className="text-sm" placeholder="Escreva a mensagem" />
+            <Textarea value={texto} onChange={(e) => setTexto(e.target.value.slice(0, 4000))} rows={6} className="text-sm w-full" placeholder="Escreva a mensagem" />
           </div>
           {etapa && <p className="flex items-center gap-2 text-xs text-[#013459] dark:text-sky-300"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {etapa}</p>}
-          <div className="flex justify-end gap-2">
+          <div className="flex flex-wrap justify-end gap-2">
             <Button variant="ghost" size="sm" disabled={!!etapa} onClick={onFechar}>Cancelar</Button>
             <Button size="sm" className="gap-1.5 bg-[#013459] hover:bg-[#013459]/90 text-white" disabled={!!etapa} onClick={agendar}><CalendarClock className="w-4 h-4" /> {editando ? "Salvar mudanças" : "Agendar"}</Button>
           </div>
