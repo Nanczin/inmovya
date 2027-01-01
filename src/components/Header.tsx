@@ -7,7 +7,6 @@ import { SidebarTrigger } from "@/components/ui/sidebar";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger, DropdownMenuSeparator } from "@/components/ui/dropdown-menu";
 import { GlobalSearch } from "@/components/GlobalSearch";
 import { ThemeToggle } from "@/components/layout/ThemeToggle";
-import { StatusWhatsApp } from "@/components/StatusWhatsApp";
 import { NotificationsDialog } from "@/components/dialogs/NotificationsDialog";
 import { EditProfileDialog } from "@/components/dialogs/EditProfileDialog";
 import { useAuth } from "@/hooks/useAuth";

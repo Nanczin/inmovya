@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ConectarWhatsAppModule } from "@/components/ConectarWhatsAppModule";
+import { StatusWhatsApp } from "@/components/StatusWhatsApp";
 import { UsoIA } from "@/components/UsoIA";
 import { useTheme } from "next-themes";
 import { supabase } from "@/integrations/supabase/client";
@@ -168,6 +169,7 @@ export function ConfiguracoesModule() {
     <div className="max-w-4xl mx-auto space-y-6">
       <ConectarWhatsAppModule embutido />
       <EtiquetasPeloPC />
+      <StatusWhatsApp cartao />
       <ExtensaoScale />
       <ChavesGroq />
       <UsoIA />
