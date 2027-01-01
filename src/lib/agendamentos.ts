@@ -206,7 +206,8 @@ export const paraCampo = (d: Date) => { const z = new Date(d.getTime() - d.getTi
 export async function editarAgendado(e: EnvioAgendado, p: { texto: string; quando: Date; pdf?: Blob | null; pdfNome?: string; titulo?: string | null; apresentacaoId?: string | null }) {
   const { data: u } = await supabase.auth.getUser();
   if (!u?.user) throw new Error("Faça login no Inmovya.");
-  if (p.quando.getTime() < Date.now() - 60000) throw new Error("Escolha um horário que ainda não passou.");
+  // só reclama do horário se ele foi trocado (corrigir o PDF de um envio atrasado mantém o horário dele)
+  if (p.quando.getTime() !== new Date(e.quando).getTime() && p.quando.getTime() < Date.now() - 60000) throw new Error("Escolha um horário que ainda não passou.");
   const mudar: any = { texto: p.texto, quando: p.quando.toISOString(), status: "agendado", erro: null, updated_at: new Date().toISOString() };
   let antigo: string | null = null;
   if (p.pdf === null) {
