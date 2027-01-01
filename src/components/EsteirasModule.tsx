@@ -2183,9 +2183,11 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <span className="w-24 shrink-0 text-xs font-semibold text-primary capitalize">
                         {a.quando.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}
                       </span>
-                      <FotoLead leadId={a.lead.id} nome={a.lead.nome} tamanho={24} />
-                      <span className="font-medium truncate flex-1 min-w-0">{a.lead.nome}</span>
-                      <span className="text-[11px] rounded-md px-1.5 py-0.5 bg-muted text-muted-foreground truncate">
+                      <span className="flex items-center gap-2 flex-1 min-w-[9rem]">
+                        <FotoLead leadId={a.lead.id} nome={a.lead.nome} tamanho={24} />
+                        <span className="font-medium truncate min-w-0">{a.lead.nome}</span>
+                      </span>
+                      <span className="text-[11px] rounded-md px-1.5 py-0.5 bg-muted text-muted-foreground truncate min-w-0 sm:max-w-[40%]">
                         {a.esteira.nome}
                         {(a.lead.esteira_passo || 0) >= a.total
                           ? ` · sem resposta → ${a.esteira.ao_concluir_etapa || "sai do funil"}${etiquetasDaEsteira(a.esteira).length ? ` + ${etiquetasDaEsteira(a.esteira).join(", ")}` : ""}`
