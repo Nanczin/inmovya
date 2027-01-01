@@ -590,6 +590,32 @@
     return { ok: false, semApi: true, erro: 'a etiqueta não apareceu na conversa' };
   }
 
+  // ---------- Notas do cliente (WhatsApp Business): escreve a etapa do Inmovya numa linha da nota ----------
+  // Só mexe na linha "📊 Etapa (Inmovya): …"; o resto do que você escreveu na nota fica igual.
+  async function notaEtapa(args) {
+    const gate = exigir('WAWebBizGatingUtils');
+    if (gate && typeof gate.smbNotesV1Enabled === 'function' && !gate.smbNotesV1Enabled()) return { ok: false, semNotas: true, erro: 'as notas do cliente não estão ativas neste WhatsApp' };
+    const acao = exigir('WAWebNoteAction');
+    const paraJid = exigir('WAWebWidToJid');
+    if (!acao || typeof acao.noteAddAction !== 'function' || !paraJid) return { ok: false, semApi: true, erro: 'não achei as notas nesta versão do WhatsApp Web' };
+    const k = ultimos8(args?.telefone);
+    const chat = lista(colecoes().Chat).filter(ehPessoa).find(c => ultimos8(telefoneDoChat(c)) === k);
+    if (!chat) return { ok: false, erro: 'conversa não encontrada no WhatsApp' };
+    const wid = pegar(chat, 'id');
+    const jid = typeof paraJid.widToUserJid === 'function' ? paraJid.widToUserJid(wid) : wid;
+    let atual = '';
+    try {
+      const n = typeof acao.retrieveOnlyNoteForChatJid === 'function' ? await acao.retrieveOnlyNoteForChatJid(jid) : null;
+      atual = String((n && (n.content || pegar(n, 'content'))) || '');
+    } catch (_) { /* sem nota ainda */ }
+    const linha = `📊 Etapa (Inmovya): ${String(args?.etapa || '').trim()}`;
+    const outras = atual.split('\n').filter(l => !/^📊 Etapa \(Inmovya\):/.test(l.trim()));
+    const nova = [linha, ...outras].join('\n').replace(/\n{3,}/g, '\n\n').trim();
+    if (nova === atual.trim()) return { ok: true, igual: true };
+    await acao.noteAddAction('unstructured', jid, nova);
+    return { ok: true };
+  }
+
   window.addEventListener('message', async ev => {
     if (ev.source !== window || !ev.data || ev.data.__isDnm !== 'pedido') return;
     const { id, op, args = {} } = ev.data;
@@ -609,6 +635,7 @@
       else if (op === 'acharConversa') resposta = { ok: true, dados: acharConversa(args.telefone) };
       else if (op === 'etiquetasConversa') resposta = { ok: true, dados: etiquetasConversa(args.chatId) };
       else if (op === 'etiquetarPorTelefone') resposta = { ok: true, dados: await etiquetarPorTelefone(args) };
+      else if (op === 'notaEtapa') resposta = { ok: true, dados: await notaEtapa(args) };
       else if (op === 'nomesDeTodasEtiquetas') resposta = { ok: true, dados: nomesDeTodasEtiquetas() };
       else if (op === 'minhaFoto') resposta = { ok: true, dados: await minhaFoto(args) };
       else if (op === 'mudarEtiquetas') resposta = { ok: true, dados: await mudarEtiquetas(args.chatId, args.adicionar, args.remover) };

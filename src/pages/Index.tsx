@@ -12,6 +12,7 @@ import { EsteiraEmAndamento } from "@/components/esteiras/EsteiraEmAndamento";
 import { SincronizarFotos } from "@/components/SincronizarFotos";
 import { DecisaoWhatsApp } from "@/components/DecisaoWhatsApp";
 import { RespostasWhatsApp } from "@/components/esteiras/RespostasWhatsApp";
+import { NotaEtapaWhatsApp } from "@/components/NotaEtapaWhatsApp";
 import { SincronizacaoWhatsApp } from "@/components/SincronizacaoWhatsApp";
 import { AcaoAoVivo } from "@/components/HistoricoAcoesModule";
 import { BarraMobile } from "@/components/BarraMobile";
@@ -317,6 +318,7 @@ const Index = () => {
     <MetasDoDia onAbrirArena={() => setActiveModule("arena")} />
     <RespostasWhatsApp />
     <SincronizacaoWhatsApp />
+    <NotaEtapaWhatsApp />
     <IAAutomatica />
     <Copiloto onIr={handleNavigation} />
     <AgendadorEnvios />
