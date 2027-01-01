@@ -29,23 +29,37 @@ export function SincronizacaoWhatsApp() {
             duration: 8000,
           });
         }
-        for (const s of r.semEtiqueta) {
-          toast(`${s.nome} ficou sem etiqueta no WhatsApp`, {
-            description: "Pela sua regra, sem etiqueta = não é cliente. Quer tirar do Inmovya?",
-            duration: 60000,
-            action: {
-              label: "Excluir",
-              onClick: async () => {
-                await supabase.from("lead_timeline").delete().eq("lead_id", s.id);
-                const { error } = await supabase.from("leads").delete().eq("id", s.id);
-                if (error) toast.error("Não consegui excluir", { description: error.message });
-                else {
-                  toast.success(`${s.nome} excluído do Inmovya`);
-                  window.dispatchEvent(new Event("refreshLeads"));
-                }
-              },
-            },
+        // quem ficou sem etiqueta: avisa uma vez só por lead (não empilha o mesmo aviso a cada rodada)
+        const chaveAvisados = "inmovya_sem_etiqueta_avisados";
+        const avisados: Record<string, number> = (() => { try { return JSON.parse(localStorage.getItem(chaveAvisados) || "{}"); } catch { return {}; } })();
+        const novos = r.semEtiqueta.filter((s) => !avisados[s.id]);
+        novos.forEach((s) => (avisados[s.id] = Date.now()));
+        try { localStorage.setItem(chaveAvisados, JSON.stringify(avisados)); } catch { /* sem espaço */ }
+        const excluir = async (s: { id: string; nome: string }) => {
+          await supabase.from("lead_timeline").delete().eq("lead_id", s.id);
+          const { error } = await supabase.from("leads").delete().eq("id", s.id);
+          if (error) toast.error("Não consegui excluir", { description: error.message });
+          else {
+            toast.success(`${s.nome} excluído do Inmovya`);
+            window.dispatchEvent(new Event("refreshLeads"));
+          }
+        };
+        if (novos.length > 3) {
+          toast(`${novos.length} leads ficaram sem etiqueta no WhatsApp`, {
+            id: "sem-etiqueta-varios",
+            description: `${novos.slice(0, 5).map((s) => s.nome).join(", ")}${novos.length > 5 ? "…" : ""}. Pela sua regra, sem etiqueta = não é cliente: confira em Leads.`,
+            duration: 30000,
           });
+        } else {
+          for (const s of novos) {
+            toast(`${s.nome} ficou sem etiqueta no WhatsApp`, {
+              id: `sem-etiqueta-${s.id}`,
+              description: "Pela sua regra, sem etiqueta = não é cliente. Quer tirar do Inmovya?",
+              duration: 30000,
+              action: { label: "Excluir", onClick: () => excluir(s) },
+              cancel: { label: "Manter", onClick: () => undefined },
+            });
+          }
         }
         if (r.erros.length) toast.error("Sincronização com o WhatsApp: alguns não deram certo", { description: r.erros.slice(0, 3).join(" · ") });
       } finally {
