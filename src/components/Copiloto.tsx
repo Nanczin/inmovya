@@ -219,6 +219,7 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
   };
   useEffect(() => { if (verHistorico) carregarHistorico(); }, [verHistorico]);
   const guardando = useRef<number | null>(null);
+  const ultimaSalva = useRef<string | null>(null);
   const idConversa = useRef<string | null>(convId);
   useEffect(() => { idConversa.current = convId; }, [convId]);
   const [selecao, setSelecao] = useState<Set<string>>(new Set());
@@ -233,8 +234,13 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
       /* cheio */
     }
     fim.current?.scrollIntoView({ behavior: "smooth" });
-    // salva a conversa no histórico (1,5 s depois da última mudança)
+    // salva a conversa no histórico (1,5 s depois da última mudança) — só quando a conversa muda de verdade,
+    // não quando a tela abre (senão uma conversa apagada em outro aparelho voltava sozinha)
     if (pensando || !msgs.length) return;
+    const assinatura = `${msgs.length}:${String(msgs[msgs.length - 1]?.content || "").slice(0, 80)}`;
+    if (ultimaSalva.current === null) { ultimaSalva.current = assinatura; return; }
+    if (ultimaSalva.current === assinatura) return;
+    ultimaSalva.current = assinatura;
     if (guardando.current) window.clearTimeout(guardando.current);
     guardando.current = window.setTimeout(async () => {
       const titulo = String(msgs.find((m) => m.role === "user")?.content || "Conversa").replace(/\s+/g, " ").slice(0, 70);
@@ -246,10 +252,12 @@ export function Copiloto({ onIr }: { onIr?: (m: string, p?: any) => void }) {
     }, 1500);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [msgs, pensando]);
-  const novaConversa = () => { if (guardando.current) window.clearTimeout(guardando.current); idConversa.current = null; setMsgs([]); setConvId(null); setVerHistorico(false); };
+  const novaConversa = () => { if (guardando.current) window.clearTimeout(guardando.current); idConversa.current = null; ultimaSalva.current = ""; setMsgs([]); setConvId(null); setVerHistorico(false); };
   const abrirConversa = async (id: string) => {
     const { data } = await dbc.from("copiloto_conversas").select("mensagens").eq("id", id).maybeSingle();
-    setMsgs(Array.isArray(data?.mensagens) ? data.mensagens : []);
+    const abertas = Array.isArray(data?.mensagens) ? data.mensagens : [];
+    ultimaSalva.current = abertas.length ? `${abertas.length}:${String(abertas[abertas.length - 1]?.content || "").slice(0, 80)}` : "";
+    setMsgs(abertas);
     setConvId(id);
     setVerHistorico(false);
   };
