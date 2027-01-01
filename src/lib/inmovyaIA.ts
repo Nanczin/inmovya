@@ -194,7 +194,7 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
         const comMidias = conversa.telefone ? await conversaParaIA(conversa.telefone, lead.id) : null;
         prog({ fase: "analisando", feitos: i, total: alvo.length, atual: lead.nome });
         const a = await analisarComEspera(
-          { nome: lead.nome, etapa: etapaWA || lead.status, etapa_negocio: lead.status || "", etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
+          { nome: lead.nome, etapa: etapaWA || lead.status, etapa_negocio: lead.status || "", em_esteira: !!lead.esteira_id, etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
           comMidias?.length ? comMidias : conversa.mensagens,
         );
         const etapaIA = String(a?.etapa || "").replace("75%", "70%");
@@ -240,7 +240,7 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
           etapa_negocio: mudouNeg ? etapaNeg : lead.status || null,
           negocio_antes: mudouNeg ? negAntes : null,
           negocio_sugestao: a?.negocio_sugestao || null,
-          motivo: (mudouNeg ? a?.motivo_negocio : a?.motivo) || a?.motivo || null,
+          motivo: a?.motivo_negocio || a?.motivo || null,
           temperatura: a?.temperatura || null,
           prioridade: Number(a?.prioridade) || null,
           resumo: a?.resumo || null,

@@ -537,35 +537,33 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
           ))}
         </div>
       )}
-      <div className="flex flex-wrap items-center gap-2">
-        <span className="text-xs rounded-full px-2 py-0.5 bg-[#013459]/10 dark:bg-sky-400/15">{it.status || it.etapa || "sem etapa"}</span>
-        {it.mudou_etapa && <span className="text-xs rounded-full px-2 py-0.5 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">↗ {it.etapa_antes || "?"} → {it.etapa}</span>}
-        {!it.mudou_etapa && it.etapa && it.etapa_antes && it.etapa !== it.etapa_antes && <span className="text-xs rounded-full px-2 py-0.5 bg-violet-500/15 text-violet-700 dark:text-violet-300" title={it.motivo || ""}>IA sugere {it.etapa}</span>}
-        {t && <span className={`text-xs rounded-full px-2 py-0.5 ${t.cls}`}>{t.e} {it.temperatura}</span>}
-        {it.prioridade ? <span className="ml-auto text-xs text-muted-foreground">prioridade {it.prioridade}/5</span> : null}
+      {/* leitura do lead: uma etapa só (a do Negócios) + a etiqueta do WhatsApp que combina com ela */}
+      <div className="rounded-xl border bg-muted/30 p-3 space-y-1.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-[11px] text-muted-foreground">Etapa</span>
+          <span className="text-sm font-bold">{it.etapa_negocio || it.status || "sem etapa"}</span>
+          {it.negocio_antes && it.etapa_negocio && <span className="text-xs text-emerald-700 dark:text-emerald-300">↗ era {it.negocio_antes}</span>}
+          {t && <span className={`text-xs rounded-full px-2 py-0.5 ${t.cls}`}>{t.e} {it.temperatura}</span>}
+          {it.prioridade ? <span className="ml-auto text-xs text-muted-foreground">prioridade {it.prioridade}/5</span> : null}
+        </div>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-muted-foreground">Etiqueta no WhatsApp</span>
+          <b>{it.etapa || it.etapa_antes || "—"}</b>
+          {it.mudou_etapa && it.etapa_antes && <span className="text-emerald-700 dark:text-emerald-300">↗ era {it.etapa_antes}</span>}
+        </div>
+        {it.motivo && <p className="text-xs text-muted-foreground">Por quê: {it.motivo}</p>}
+        {it.negocio_sugestao && <p className="text-xs text-violet-700 dark:text-violet-300">A IA acha que ele já é <b>{it.negocio_sugestao}</b>: confira e mude no Negócios se for o caso.</p>}
+        {((it.negocio_antes && it.etapa_negocio) || it.mudou_etapa) && (
+          <div className="flex items-center gap-2 pt-1">
+            <span className="flex-1 text-xs">A IA mudou a etapa. Está errado?</span>
+            <Button size="sm" variant="outline" className="h-7 gap-1" onClick={desfazer} disabled={desfazendo}>
+              {desfazendo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Desfazer
+            </Button>
+          </div>
+        )}
       </div>
-      {it.negocio_antes && it.etapa_negocio && (
-        <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs">
-          <span className="flex-1">No Negócios, a IA passou de {it.negocio_antes} para {it.etapa_negocio}. Está errado?</span>
-          <Button size="sm" variant="outline" className="h-7 gap-1" onClick={desfazer} disabled={desfazendo}>
-            {desfazendo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Desfazer
-          </Button>
-        </div>
-      )}
-      {it.negocio_sugestao && (
-        <p className="text-xs rounded-lg bg-violet-500/10 px-3 py-2">A IA acha que este lead já é <b>{it.negocio_sugestao}</b>. Confira e mude no Negócios se for o caso.</p>
-      )}
-      {it.mudou_etapa && !(it.negocio_antes && it.etapa_negocio) && (
-        <div className="flex items-center gap-2 rounded-lg bg-emerald-500/10 px-3 py-2 text-xs">
-          <span className="flex-1">A IA mudou a etiqueta de {it.etapa_antes || "?"} para {it.etapa}. Está errado?</span>
-          <Button size="sm" variant="outline" className="h-7 gap-1" onClick={desfazer} disabled={desfazendo}>
-            {desfazendo ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Undo2 className="w-3.5 h-3.5" />} Desfazer
-          </Button>
-        </div>
-      )}
       {it.resumo && <p className="text-sm">{it.resumo}</p>}
       {it.proximo_passo && <p className="text-sm"><b>👉 Próximo passo:</b> {it.proximo_passo}</p>}
-      {it.motivo && <p className="text-xs text-muted-foreground">Etapa: {it.motivo}</p>}
       {chips.length > 0 && <div className="flex flex-wrap gap-1.5">{chips.map((c, i) => <span key={i} className="text-[11px] rounded-full border px-2 py-0.5">{c}</span>)}</div>}
       {it.objecoes && it.objecoes.length > 0 && <p className="text-xs"><b>Objeções:</b> {it.objecoes.join(" · ")}</p>}
       {(it.mensagem_sugerida || telefone) && (

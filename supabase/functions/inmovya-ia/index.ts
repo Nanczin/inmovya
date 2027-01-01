@@ -79,7 +79,7 @@ Etapas do NEGÓCIOS (o quadro do CRM), em ordem — devolva em "etapa_negocio" a
 15 "Ato de pagamento": o lead pagou o ato/sinal.
 16 "Fechado": venda concluída.
 Fora da ordem: "Lista fria" (o lead disse que não tem interesse agora ou pediu para falar só bem mais pra frente) e "Perdido" (desistiu, comprou com outro, pediu para não ser mais chamado).
-Regras: siga a ordem, uma etapa de cada vez; só avance com evidência do que o LEAD escreveu (ou de um fato claro, como visita marcada); nunca volte etapa; na dúvida, fique na etapa atual. No "motivo_negocio", cite a frase do lead.
+Regras: devolva a etapa em que o lead REALMENTE está pela conversa (não pela etiqueta); "Visita" só se a visita/reunião foi marcada ou feita; "Diagnóstico" só se ele já deu objetivo e valor; na dúvida, fique na etapa atual. O "motivo_negocio" tem que combinar com a etapa escolhida e citar a frase do lead. O "etapa" (etiqueta 20/50/70) tem que combinar com a etapa do Negócios: Validação/Primeiro impacto/Respondeu = 20%, Diagnóstico = 50%, Visita em diante = 70%.
 Qualificação que o corretor busca: objetivo (investimento ou moradia), dormitórios, vaga, região, ticket (valor máximo), entrada disponível, planta ou pronto, prazo.
 IMPORTANTE — quem disse o quê: só o que o LEAD escreveu conta para a etapa e para o perfil. Mensagens do CORRETOR (perguntas, materiais, fichas, simulações, propostas e esteiras enviadas) NÃO são respostas do lead: nunca tire objetivo, região, ticket ou entrada do texto do corretor.
 Lead que não respondeu nada fica na etapa em que está (ou 20%). Na dúvida, fique na etapa menor. Nunca pule etapa: de 20% só vai para 50%. No "motivo", cite a frase do LEAD que justifica a etapa.
@@ -212,34 +212,47 @@ function posNegocio(status: string): number {
   if (s === "vendeu" || s === "vendido" || s === "ganho") return 15;
   return ORDEM_NEG.findIndex((e) => semAc(e) === s);
 }
-function corrigirNegocio(a: any, mensagens: any[], atual: string) {
+// etiqueta do WhatsApp que combina com cada etapa do Negócios (uma leitura só, sem contradição)
+function etiquetaDaEtapa(etapa: string): string {
+  const i = ORDEM_NEG.findIndex((e) => semAc(e) === semAc(etapa));
+  if (i < 0) return "";
+  if (i <= 2) return "20%"; // Validação, Primeiro impacto, Respondeu
+  if (i === 3) return "50%"; // Diagnóstico
+  if (i >= 15) return "Fechado";
+  return "70%"; // Visita em diante
+}
+function corrigirNegocio(a: any, mensagens: any[], atual: string, emEsteira = false) {
   if (!a || typeof a !== "object") return a;
   const doLead = (mensagens || []).filter((m: any) => m.quem === "lead" && String(m.texto || "").trim().length > 1);
-  const pa = posNegocio(atual);
   const pedida = String(a.etapa_negocio || "").trim();
   const pp = ORDEM_NEG.findIndex((e) => semAc(e) === semAc(pedida));
   const conf = Number(a.confianca_negocio) || 0;
   a.negocio_avanca = false;
+  const manter = () => { a.etapa_negocio = atual; a.etapa = a.etapa_atual_etiqueta || a.etapa; return a; };
+  // lead na esteira e sem responder depois do último envio: continua no passo da esteira (P1…P10). Quando ele
+  // responder, o servidor já tira da esteira e põe em "Respondeu".
+  if (emEsteira) return manter();
   // Lista fria / Perdido: só sugestão (quem decide é o corretor)
-  if (/lista fria|perdido/i.test(pedida)) { a.negocio_sugestao = pedida; return a; }
-  if (pp < 0 || pa < 0) return a; // etapa desconhecida ou lead em etapa fora da ordem (Lista fria, Perdido…)
-  if (!doLead.length) {
-    // sem resposta do lead: no máximo marca que já recebeu o 1º contato
-    if (pa === 0 && pp >= 1 && (mensagens || []).some((m: any) => m.quem !== "lead")) { a.etapa_negocio = ORDEM_NEG[1]; a.negocio_avanca = true; }
-    return a;
+  if (/lista fria|perdido/i.test(pedida)) { a.negocio_sugestao = pedida; return manter(); }
+  if (pp < 0) return manter();
+  const sa = semAc(atual);
+  // etapa atual é só a etiqueta (20/50/70), vazia ou antiga: a IA classifica de onde ele está de verdade (pode ser qualquer etapa)
+  const soEtiqueta = !sa || /^(20|50|70|75)%?$/.test(sa) || ["nenhuma", "novo", "pendente", "contatado", "interessado", "qualificado"].includes(sa) || /^p\d+$/.test(sa);
+  let destino = -1;
+  if (soEtiqueta) {
+    if (conf < 0.6) return manter();
+    destino = pp;
+    if (!doLead.length && destino > 1) destino = 1; // sem resposta do lead, no máximo "Primeiro impacto"
+  } else {
+    const pa = ORDEM_NEG.findIndex((e) => semAc(e) === sa);
+    if (pa < 0 || pp <= pa || !doLead.length || conf < 0.6) return manter(); // nunca volta; sem evidência, fica
+    destino = conf >= 0.85 ? pp : pa + 1; // uma etapa de cada vez; pula mais de uma só com muita certeza
   }
-  if (pp <= pa) {
-    // mesma etapa: só padroniza o nome (ex.: "50%" → "Diagnóstico")
-    a.etapa_negocio = ORDEM_NEG[pa];
-    a.negocio_avanca = semAc(atual) !== semAc(ORDEM_NEG[pa]);
-    return a;
-  }
-  // uma etapa de cada vez; pula mais de uma só com muita certeza
-  const destino = conf >= 0.85 ? pp : pa + 1;
-  if (ORDEM_NEG[destino] === "Fechado") { a.negocio_sugestao = "Fechado"; a.etapa_negocio = ORDEM_NEG[Math.min(destino - 1, 14)]; a.negocio_avanca = destino - 1 > pa; return a; }
-  if (conf < 0.6) return a;
+  if (ORDEM_NEG[destino] === "Fechado") { a.negocio_sugestao = "Fechado"; destino = Math.max(0, destino - 1); }
   a.etapa_negocio = ORDEM_NEG[destino];
-  a.negocio_avanca = true;
+  a.negocio_avanca = semAc(a.etapa_negocio) !== sa;
+  // a etiqueta sugerida acompanha a etapa (nada de "IA sugere 20%" com o lead em Diagnóstico)
+  a.etapa = etiquetaDaEtapa(a.etapa_negocio) || a.etapa;
   return a;
 }
 
@@ -1615,7 +1628,7 @@ Responda: {"titulo":"Projeto — Nome do empreendimento (Bairro)","incorporadora
       const r = await chamarGroq(chave, modelo, [{ role: "system", content: REGRAS + blocoOrientacoes(treino) }, { role: "user", content: promptConversa(corpo.lead, corpo.mensagens) }]);
       if (r.erro === "limite") return responder({ ok: false, limite: true, espera: (r as any).espera });
       if (!r.json) return responder({ ok: false, erro: r.erro });
-      return responder({ ok: true, analise: corrigirNegocio(corrigirEtapa(r.json, corpo.mensagens, String(corpo.lead?.etapa || "")), corpo.mensagens, String(corpo.lead?.etapa_negocio || "")), uso: r.uso });
+      return responder({ ok: true, analise: corrigirNegocio({ ...corrigirEtapa(r.json, corpo.mensagens, String(corpo.lead?.etapa || "")), etapa_atual_etiqueta: String(corpo.lead?.etapa || "") }, corpo.mensagens, String(corpo.lead?.etapa_negocio || ""), !!corpo.lead?.em_esteira), uso: r.uso });
     }
 
     if (acao === "conversar") {

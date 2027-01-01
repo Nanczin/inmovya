@@ -47,6 +47,16 @@ const telBonito = (t: string) => {
 // etapas em que a etiqueta 20/50/70 ainda manda na etapa do Negócios
 const ETAPAS_DE_ENTRADA = /^(|nenhuma|novo|pendente|validacao|primeiro impacto|contatado|nao atendeu|p\d+|respondeu|interessado|20%?|50%?|70%?|75%?|lista fria)$/;
 
+// a etiqueta que combina com cada etapa do Negócios: se já combina, a etiqueta não muda a etapa
+// (ex.: lead em "Respondeu" com 20% continua "Respondeu"; em esteira, P3 com 20% continua P3)
+function etiquetaDaEtapa(status: string): string {
+  const e = semAcento(status);
+  if (/^p\d+$/.test(e) || ["validacao", "primeiro impacto", "respondeu"].includes(e)) return "20%";
+  if (e === "diagnostico") return "50%";
+  if (["visita", "fluxo de pagamento", "proposta", "envio de cnh", "documentacao completa", "fluxo de pagamento incorporadora", "contrato enviado", "contrato aberto", "objecoes de contrato", "90%", "contrato assinado", "ato de pagamento"].includes(e)) return "70%";
+  return "";
+}
+
 export async function processarMudancas(itens: MudancaWA[], todas: string[]): Promise<ResultadoSinc> {
   const res: ResultadoSinc = { atualizados: [], cadastrados: [], semEtiqueta: [], erros: [] };
   if (!itens.length) return res;
@@ -104,7 +114,7 @@ export async function processarMudancas(itens: MudancaWA[], todas: string[]): Pr
             const mudouEtapa = it.antes === null || etapaDe(it.antes) !== etapaDe(etq);
             // lead que já avançou no Negócios (Diagnóstico, Visita, Proposta…) não volta para 20/50/70 por causa da etiqueta
             const etiquetaDeFunil = /^(20|50|70|75)%$/.test(String(j.correcao?.status || ""));
-            const avancadoNoNegocio = etiquetaDeFunil && !ETAPAS_DE_ENTRADA.test(semAcento(lead.status || ""));
+            const avancadoNoNegocio = etiquetaDeFunil && (!ETAPAS_DE_ENTRADA.test(semAcento(lead.status || "")) || etiquetaDaEtapa(lead.status || "") === j.correcao?.status);
             if (mudouEtapa && j.correcao?.status && j.correcao.status !== lead.status && !avancadoNoNegocio) {
               upd.status = j.correcao.status;
               notas.push(`Etapa: ${lead.status || "Nenhuma"} → ${j.correcao.status}`);
