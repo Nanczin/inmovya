@@ -9,13 +9,13 @@ import { toast } from "sonner";
 import { CalendarClock, Eye, FileText, Loader2, Pause, Pencil, Play, RotateCcw, SendHorizonal, Settings2, X } from "lucide-react";
 import { FotoLead } from "@/components/FotoLead";
 import { confirmar } from "@/lib/confirmar";
-import { agendarEnvio, cancelarAgendado, contagemFila, editarAgendado, horariosRapidos, lerConfigFila, linkDoPdf, listarAgendados, MUDOU_AGENDA, paraCampo, previsaoFila, processarAgendados, remarcarAgendado, salvarConfigFila, ultimoEnvioAgendado, type ConfigFila, type EnvioAgendado } from "@/lib/agendamentos";
+import { agendarEnvio, cancelarAgendado, contagemFila, editarAgendado, horariosRapidos, lerConfigFila, linkDoPdf, listarAgendados, MUDOU_AGENDA, paraCampo, previsaoFila, processarAgendados, remarcarAgendado, salvarConfigFila, ultimoEnvioAgendado, type ConfigFila, type EnvioAgendado, editarApresentacaoDoEnvio } from "@/lib/agendamentos";
 import { getIntervaloEnvioMin } from "@/lib/openwa";
 import { Switch } from "@/components/ui/switch";
 
 const db = supabase as any;
 type LeadMin = { id?: string | null; nome?: string | null; telefone?: string | null };
-type PdfPronto = { blob: Blob; nome: string; titulo?: string };
+type PdfPronto = { blob: Blob; nome: string; titulo?: string; apresentacaoId?: string | null };
 const dataHora = (d: Date | string) => new Date(d).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
 
 /** Janela para agendar: texto, dia e hora, e a apresentação em PDF (já pronta ou escolhida entre as salvas do lead). */
@@ -53,18 +53,18 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
         setEtapa("Gerando o PDF da apresentação…");
         const { gerarPdfApresentacao, nomeArquivo } = await import("@/lib/enviarApresentacao");
         const blob = await gerarPdfApresentacao(ap.dados, { ...ap.opcoes, cliente: lead.nome || ap.opcoes?.cliente || "" }, setEtapa);
-        pdf = { blob, nome: nomeArquivo(ap.dados, lead.nome || ""), titulo: ap.titulo || ap.dados?.titulo };
+        pdf = { blob, nome: nomeArquivo(ap.dados, lead.nome || ""), titulo: ap.titulo || ap.dados?.titulo, apresentacaoId: ap.id };
       }
       if (editando && envio) {
         setEtapa("Salvando…");
-        await editarAgendado(envio, { texto, quando: d, pdf: manter ? undefined : pdf ? pdf.blob : null, pdfNome: pdf?.nome, titulo: pdf?.titulo || null });
+        await editarAgendado(envio, { texto, quando: d, pdf: manter ? undefined : pdf ? pdf.blob : null, pdfNome: pdf?.nome, titulo: pdf?.titulo || null, apresentacaoId: pdf?.apresentacaoId ?? null });
         toast.success(`Envio atualizado: sai ${dataHora(d)}.`);
         onAgendado?.();
         onFechar();
         return;
       }
       setEtapa("Agendando…");
-      await agendarEnvio({ lead_id: lead.id || null, nome: lead.nome, telefone: lead.telefone, quando: d, texto, pdf: pdf?.blob || null, pdfNome: pdf?.nome, titulo: pdf?.titulo });
+      await agendarEnvio({ lead_id: lead.id || null, nome: lead.nome, telefone: lead.telefone, quando: d, texto, pdf: pdf?.blob || null, pdfNome: pdf?.nome, titulo: pdf?.titulo, apresentacaoId: pdf?.apresentacaoId || null });
       toast.success(`Envio agendado para ${dataHora(d)}.`);
       onAgendado?.();
       onFechar();
@@ -104,7 +104,10 @@ export function AgendarEnvioDialog({ aberto, onFechar, lead, textoInicial = "", 
                 {salvas.map((s) => <option key={s.id} value={s.id}>📄 {envio?.pdf_caminho ? "Trocar por: " : ""}{s.titulo || s.dados?.titulo || "Apresentação"} · salva em {new Date(s.updated_at).toLocaleDateString("pt-BR")}</option>)}
               </select>
               {envio?.pdf_caminho && escolhida === "__manter" && (
-                <button type="button" className="inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground" onClick={async () => { const u = await linkDoPdf(envio.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); else toast.error("Não consegui abrir o PDF."); }}><Eye className="w-3 h-3" /> Ver o PDF atual</button>
+                <div className="flex flex-wrap gap-3">
+                  <button type="button" className="inline-flex items-center gap-1 text-xs underline text-muted-foreground hover:text-foreground" onClick={async () => { const u = await linkDoPdf(envio.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); else toast.error("Não consegui abrir o PDF."); }}><Eye className="w-3 h-3" /> Ver o PDF atual</button>
+                  <button type="button" className="inline-flex items-center gap-1 text-xs font-semibold text-[#013459] dark:text-sky-300 hover:underline" onClick={() => { onFechar(); editarApresentacaoDoEnvio(envio.id); }}><Pencil className="w-3 h-3" /> Corrigir a apresentação</button>
+                </div>
               )}
               </div>
             ) : (
@@ -166,7 +169,14 @@ export function EnviosAgendados() {
           <span className="text-muted-foreground">{e.status === "enviado" && e.enviado_em ? `enviado ${dataHora(e.enviado_em)}` : `marcado ${dataHora(e.quando)}`}</span>
           {e.status === "agendado" && prev.get(e.id) && <span className="rounded-full bg-muted px-1.5 py-0.5 text-[10px]" title="Posição na fila e horário previsto (com intervalo, limites e horário de envio)">{prev.get(e.id)!.pos}º na fila · sai ~{hora(prev.get(e.id)!.sai)}</span>}
         </div>
-        {e.pdf_caminho && <button type="button" title="Ver o PDF que vai ser enviado" className="flex items-center gap-1 text-emerald-700 dark:text-emerald-300 hover:underline" onClick={async () => { const u = await linkDoPdf(e.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); }}><FileText className="w-3 h-3" /> {e.titulo || e.pdf_nome || "Apresentação em PDF"}</button>}
+        {e.pdf_caminho && (
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+            <button type="button" title="Ver o PDF que vai ser enviado" className="flex items-center gap-1 min-w-0 text-emerald-700 dark:text-emerald-300 hover:underline" onClick={async () => { const u = await linkDoPdf(e.pdf_caminho!); if (u) window.open(u, "_blank", "noopener"); }}><FileText className="w-3 h-3 shrink-0" /> <span className="truncate">{e.titulo || e.pdf_nome || "Apresentação em PDF"}</span></button>
+            {(e.status === "agendado" || e.status === "erro") && (
+              <button type="button" title="Abrir a apresentação para corrigir; ao salvar, o envio leva o PDF novo" className="flex items-center gap-1 font-semibold text-[#013459] dark:text-sky-300 hover:underline" onClick={() => editarApresentacaoDoEnvio(e.id)}><Pencil className="w-3 h-3" /> Corrigir apresentação</button>
+            )}
+          </div>
+        )}
         {e.texto && <p className="text-muted-foreground line-clamp-2 whitespace-pre-wrap">{e.texto}</p>}
         {e.status === "erro" && e.erro && <p className="text-red-600 dark:text-red-300">{e.erro}</p>}
         {editando?.id === e.id && (

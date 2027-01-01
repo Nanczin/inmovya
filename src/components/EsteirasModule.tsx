@@ -1,3 +1,4 @@
+import { FotoLead } from "@/components/FotoLead";
 import { SemRespostaEsteira } from "@/components/esteiras/SemRespostaEsteira";
 import { FimDaEsteira } from "@/components/esteiras/FimDaEsteira";
 import { avisarTravaMudou } from "@/components/esteiras/TravaQuadro";
@@ -1778,6 +1779,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                 return (
                   <div key={l.id} className="flex items-center gap-2 px-3 py-1.5 text-sm">
                     {caixaTirar(l.id, l.nome)}
+                    <FotoLead leadId={l.id} nome={l.nome} tamanho={26} />
                     <span className="flex-1 min-w-0 truncate">{l.nome}</span>
                     {seletorDia(l, e.id, Number((l as any).esteira_passo) || 0)}
                     {!fim &&
@@ -2181,6 +2183,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                       <span className="w-24 shrink-0 text-xs font-semibold text-primary capitalize">
                         {a.quando.toLocaleDateString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit" })}
                       </span>
+                      <FotoLead leadId={a.lead.id} nome={a.lead.nome} tamanho={24} />
                       <span className="font-medium truncate flex-1 min-w-0">{a.lead.nome}</span>
                       <span className="text-[11px] rounded-md px-1.5 py-0.5 bg-muted text-muted-foreground truncate">
                         {a.esteira.nome}
@@ -2276,6 +2279,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                               })
                             }
                           />
+                          <FotoLead leadId={item.lead.id} nome={item.lead.nome} tamanho={36} />
                           <div className="flex-1 min-w-0">
                             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                               <span className="font-semibold text-sm truncate">{item.lead.nome}</span>
@@ -2806,6 +2810,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                           const atual = l.esteira_id ? esteiras.find((e) => e.id === l.esteira_id)?.nome : null;
                           return (
                             <div key={l.id} className="flex items-center gap-2 px-2 py-1.5 text-sm">
+                              <FotoLead leadId={l.id} nome={l.nome} tamanho={26} />
                               <span className="flex-1 min-w-0 truncate">
                                 {l.nome} <span className="text-xs text-muted-foreground">{l.telefone}</span>
                                 {atual && <span className="text-[11px] text-amber-700"> · hoje em {atual}</span>}
@@ -2843,6 +2848,7 @@ export function EsteirasModule({ initialEsteiraId }: { initialEsteiraId?: string
                         return (
                           <div key={l.id} className="flex items-center gap-2 py-1.5 text-sm">
                             {caixaTirar(l.id, l.nome)}
+                            <FotoLead leadId={l.id} nome={l.nome} tamanho={26} />
                             <span className="flex-1 min-w-0 truncate">{l.nome}</span>
                             <Select
                               value={String(Math.min(l.esteira_passo || 0, ps.length))}

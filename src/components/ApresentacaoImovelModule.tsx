@@ -1,5 +1,6 @@
 // Apresentação de imóvel: cola o link do anúncio (QuintoAndar ou outro portal), o Inmovya lê os dados,
 // você ajusta e escolhe as fotos, e sai um PDF personalizado para o cliente (sem link do anúncio e sem rua).
+import { editarAgendado, type EnvioAgendado } from "@/lib/agendamentos";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { useLeads } from "@/context/LeadsContext";
@@ -52,7 +53,10 @@ function CampoNum({ rotulo, valor, onChange, sufixo }: { rotulo: string; valor: 
 
 const pl = (n: number, um: string, varios: string) => `${n} ${n === 1 ? um : varios}`;
 
-export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkInicial?: string; leadIdInicial?: string } = {}) {
+export function ApresentacaoImovelModule({ linkInicial, leadIdInicial, envioIdInicial }: { linkInicial?: string; leadIdInicial?: string; envioIdInicial?: string } = {}) {
+  // corrigindo a apresentação de um envio agendado: ao salvar, o envio passa a levar o PDF novo
+  const [envioEditando, setEnvioEditando] = useState<EnvioAgendado | null>(null);
+  const agendarDe = useRef<string | null>(null);
   const { leads } = useLeads();
   const [link, setLink] = useState(linkInicial || "");
   const [lendo, setLendo] = useState(false);
@@ -138,6 +142,44 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
   useEffect(() => {
     carregarSalvas();
   }, []);
+  useEffect(() => {
+    if (!envioIdInicial) return;
+    (async () => {
+      const { data: e } = await db.from("envios_agendados").select("*").eq("id", envioIdInicial).maybeSingle();
+      if (!e) return toast.error("Não achei esse envio agendado.");
+      if (!["agendado", "erro"].includes(e.status)) return toast.error("Esse envio já saiu: não dá mais para trocar o PDF.");
+      let s: Salva | null = null;
+      if (e.apresentacao_id) ({ data: s } = await db.from("apresentacoes_imovel").select("*").eq("id", e.apresentacao_id).maybeSingle());
+      if (!s && e.lead_id) {
+        const { data: lista } = await db.from("apresentacoes_imovel").select("*").eq("lead_id", e.lead_id).order("updated_at", { ascending: false }).limit(10);
+        const l = (lista as Salva[]) || [];
+        s = l.find((x) => e.titulo && (x.titulo === e.titulo || x.dados?.titulo === e.titulo)) || l[0] || null;
+      }
+      if (!s) return toast.error("Não achei a apresentação salva desse envio. Monte de novo e use “Trocar por” no envio agendado.");
+      setEnvioEditando(e as EnvioAgendado);
+      abrirSalva(s);
+    })();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [envioIdInicial]);
+  const salvarNoEnvio = async () => {
+    if (!envioEditando || !a || !o) return;
+    if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
+    try {
+      const id = await salvar();
+      if (!id) return;
+      setEnviando("Gerando o PDF corrigido…");
+      const nomeCliente = envioEditando.nome || lead?.nome || o.cliente || "";
+      const b = await gerarPdfApresentacao(a, { ...o, cliente: nomeCliente }, setEnviando);
+      setEnviando("Trocando o PDF do envio agendado…");
+      await editarAgendado(envioEditando, { texto: envioEditando.texto || "", quando: new Date(envioEditando.quando), pdf: b, pdfNome: nomeArquivo(a, nomeCliente), titulo: a.titulo || null, apresentacaoId: id });
+      toast.success(`Pronto: o envio de ${new Date(envioEditando.quando).toLocaleString("pt-BR", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })} vai com a apresentação corrigida.`);
+      setEnvioEditando(null);
+    } catch (e: any) {
+      toast.error(e?.message || "Não consegui atualizar o envio.");
+    } finally {
+      setEnviando("");
+    }
+  };
 
   const lead = useMemo(() => leads.find((l) => l.id === leadId) || null, [leads, leadId]);
   const jaLeuInicial = useRef(false);
@@ -309,7 +351,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
     if (!lead?.telefone) return toast.error("Escolha o lead (com telefone) em “Para quem” antes de agendar.");
     if (!o.fotosEscolhidas.length) return toast.error("Escolha pelo menos uma foto (a capa).");
     try {
-      await salvar();
+      agendarDe.current = await salvar();
       setEnviando("Gerando o PDF…");
       const b = await gerarPdfApresentacao(a, { ...o, cliente: lead.nome || o.cliente }, setEnviando);
       setTextoAgendar(textoEnvio ?? fichaDoImovel(a, o, lead.nome || ""));
@@ -391,6 +433,17 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
 
   return (
     <div className="p-4 md:p-6 max-w-6xl mx-auto space-y-5">
+      {envioEditando && (
+        <div className="rounded-xl border border-amber-400/60 bg-amber-500/10 p-3 text-sm flex flex-wrap items-center gap-2">
+          <span className="flex-1 min-w-[14rem]">
+            ✏️ Corrigindo a apresentação do envio agendado para <b>{envioEditando.nome || envioEditando.telefone}</b> ({new Date(envioEditando.quando).toLocaleString("pt-BR", { weekday: "short", day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" })}). Arrume o que precisar e toque em <b>Salvar no envio agendado</b>.
+          </span>
+          <Button size="sm" className="gap-1.5 bg-[#013459] hover:bg-[#013459]/90 text-white" onClick={salvarNoEnvio} disabled={!!enviando || !a}>
+            {enviando ? <Loader2 className="w-4 h-4 animate-spin" /> : <CalendarClock className="w-4 h-4" />} Salvar no envio agendado
+          </Button>
+          <Button size="sm" variant="ghost" onClick={() => setEnvioEditando(null)}>Cancelar</Button>
+        </div>
+      )}
       <div>
         <h1 className="text-xl font-bold">Apresentação de imóvel</h1>
         <p className="text-sm text-muted-foreground">Cole o link do anúncio (QuintoAndar, Órulo ou outro portal) O Inmovya monta um PDF personalizado para o cliente — sem o link do anúncio e sem a rua.</p>
@@ -750,7 +803,7 @@ export function ApresentacaoImovelModule({ linkInicial, leadIdInicial }: { linkI
             </Button>
             <span className="text-xs text-muted-foreground">O PDF não mostra o link do anúncio, o portal nem a rua. O endereço vai só no agendamento da visita.</span>
             {enviando && textoEnvio == null && <span className="w-full flex items-center gap-2 text-xs"><Loader2 className="w-3.5 h-3.5 animate-spin" /> {enviando}</span>}
-            {agendarPdf && a && lead && <AgendarEnvioDialog aberto onFechar={() => setAgendarPdf(null)} lead={{ id: leadId, nome: lead.nome, telefone: lead.telefone }} textoInicial={textoAgendar} pdfPronto={{ blob: agendarPdf, nome: nomeArquivo(a, lead.nome || ""), titulo: a.titulo }} onAgendado={() => setTextoEnvio(null)} />}
+            {agendarPdf && a && lead && <AgendarEnvioDialog aberto onFechar={() => setAgendarPdf(null)} lead={{ id: leadId, nome: lead.nome, telefone: lead.telefone }} textoInicial={textoAgendar} pdfPronto={{ blob: agendarPdf, nome: nomeArquivo(a, lead.nome || ""), titulo: a.titulo, apresentacaoId: agendarDe.current }} onAgendado={() => setTextoEnvio(null)} />}
             {textoEnvio != null && (
               <div className="w-full space-y-2 border-t pt-3">
                 <p className="text-xs font-semibold">Vai o PDF da apresentação com este texto junto (para {lead?.nome || "o lead"}) · {textoEnvio.length}/1000</p>

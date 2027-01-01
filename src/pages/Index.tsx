@@ -118,6 +118,12 @@ const Index = () => {
     window.addEventListener("INMOVYA_EXECUTAR_DIA", ir);
     return () => window.removeEventListener("INMOVYA_EXECUTAR_DIA", ir);
   }, []);
+  // corrigir a apresentação de um envio agendado: abre a Apresentação de imóvel com ela
+  useEffect(() => {
+    const ir = (e: Event) => { setNavigationParams({ envioId: (e as CustomEvent).detail?.envioId }); setActiveModule("apresentacao"); setNavKey((k: number) => k + 1); };
+    window.addEventListener("inmovya:editar-apresentacao", ir);
+    return () => window.removeEventListener("inmovya:editar-apresentacao", ir);
+  }, []);
   const [globalViewTaskId, setGlobalViewTaskId] = useState<string | null>(null);
   const { user, loading, signOut } = useAuth();
   // terminou de carregar: a abertura animada pode abrir a tela
@@ -242,7 +248,7 @@ const Index = () => {
       case "fluxo":
         return <FluxoObraModule />;
       case "apresentacao":
-        return <ApresentacaoImovelModule key={navKey} linkInicial={navigationParams?.link} leadIdInicial={navigationParams?.leadId} />;
+        return <ApresentacaoImovelModule key={navKey} linkInicial={navigationParams?.link} leadIdInicial={navigationParams?.leadId} envioIdInicial={navigationParams?.envioId} />;
       case "ia":
         return <InmovyaIAModule onIr={handleNavigation} />;
       case "historico":

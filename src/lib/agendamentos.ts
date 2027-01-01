@@ -8,6 +8,7 @@ const db = supabase as any;
 
 export type EnvioAgendado = {
   id: string;
+  apresentacao_id?: string | null;
   lead_id: string | null;
   nome: string | null;
   telefone: string;
@@ -85,7 +86,7 @@ export function previsaoFila(lista: EnvioAgendado[], cfgFila: ConfigFila, interv
 const avisar = () => window.dispatchEvent(new CustomEvent(MUDOU_AGENDA));
 
 /** Agenda um envio. Se vier um PDF, ele é guardado agora (pronto) e só é enviado na hora marcada. */
-export async function agendarEnvio(p: { lead_id?: string | null; nome?: string | null; telefone: string; quando: Date; texto: string; pdf?: Blob | null; pdfNome?: string; titulo?: string }) {
+export async function agendarEnvio(p: { lead_id?: string | null; nome?: string | null; telefone: string; quando: Date; texto: string; pdf?: Blob | null; pdfNome?: string; titulo?: string; apresentacaoId?: string | null }) {
   const { data: u } = await supabase.auth.getUser();
   if (!u?.user) throw new Error("Faça login no Inmovya.");
   if (!p.telefone) throw new Error("Esse lead não tem telefone.");
@@ -99,7 +100,7 @@ export async function agendarEnvio(p: { lead_id?: string | null; nome?: string |
   }
   const { data, error } = await db
     .from("envios_agendados")
-    .insert({ lead_id: p.lead_id || null, nome: p.nome || null, telefone: p.telefone, quando: p.quando.toISOString(), texto: p.texto, pdf_caminho, pdf_nome: p.pdf ? p.pdfNome || "Apresentacao.pdf" : null, titulo: p.titulo || null })
+    .insert({ lead_id: p.lead_id || null, nome: p.nome || null, telefone: p.telefone, quando: p.quando.toISOString(), texto: p.texto, pdf_caminho, pdf_nome: p.pdf ? p.pdfNome || "Apresentacao.pdf" : null, titulo: p.titulo || null, apresentacao_id: p.pdf ? p.apresentacaoId || null : null })
     .select()
     .single();
   if (error) throw new Error(`Não consegui agendar: ${error.message}`);
@@ -202,7 +203,7 @@ export function horariosRapidos(): { rotulo: string; quando: Date }[] {
 export const paraCampo = (d: Date) => { const z = new Date(d.getTime() - d.getTimezoneOffset() * 60000); return z.toISOString().slice(0, 16); };
 
 /** Edita um envio agendado: texto, dia/hora e o material (pdf: undefined = mantém, null = tira, Blob = troca). */
-export async function editarAgendado(e: EnvioAgendado, p: { texto: string; quando: Date; pdf?: Blob | null; pdfNome?: string; titulo?: string | null }) {
+export async function editarAgendado(e: EnvioAgendado, p: { texto: string; quando: Date; pdf?: Blob | null; pdfNome?: string; titulo?: string | null; apresentacaoId?: string | null }) {
   const { data: u } = await supabase.auth.getUser();
   if (!u?.user) throw new Error("Faça login no Inmovya.");
   if (p.quando.getTime() < Date.now() - 60000) throw new Error("Escolha um horário que ainda não passou.");
@@ -210,13 +211,13 @@ export async function editarAgendado(e: EnvioAgendado, p: { texto: string; quand
   let antigo: string | null = null;
   if (p.pdf === null) {
     antigo = e.pdf_caminho;
-    Object.assign(mudar, { pdf_caminho: null, pdf_nome: null, titulo: null });
+    Object.assign(mudar, { pdf_caminho: null, pdf_nome: null, titulo: null, apresentacao_id: null });
   } else if (p.pdf) {
     const caminho = `${u.user.id}/agendados/${crypto.randomUUID()}.pdf`;
     const { error } = await supabase.storage.from("apresentacoes").upload(caminho, p.pdf, { contentType: "application/pdf", upsert: false });
     if (error) throw new Error(`Não consegui guardar o PDF: ${error.message}`);
     antigo = e.pdf_caminho;
-    Object.assign(mudar, { pdf_caminho: caminho, pdf_nome: p.pdfNome || "Apresentacao.pdf", titulo: p.titulo || null });
+    Object.assign(mudar, { pdf_caminho: caminho, pdf_nome: p.pdfNome || "Apresentacao.pdf", titulo: p.titulo || null, ...(p.apresentacaoId !== undefined ? { apresentacao_id: p.apresentacaoId } : {}) });
   }
   if (!p.texto.trim() && !(mudar.pdf_caminho ?? e.pdf_caminho)) throw new Error("Escreva a mensagem ou deixe uma apresentação.");
   const { error } = await db.from("envios_agendados").update(mudar).eq("id", e.id).in("status", ["agendado", "erro"]);
@@ -230,3 +231,6 @@ export async function linkDoPdf(caminho: string) {
   const { data } = await supabase.storage.from("apresentacoes").createSignedUrl(caminho, 60 * 30);
   return data?.signedUrl || null;
 }
+
+/** Abre a Apresentação de imóvel para corrigir o PDF de um envio agendado (ao salvar, o envio leva o PDF novo). */
+export const editarApresentacaoDoEnvio = (envioId: string) => window.dispatchEvent(new CustomEvent("inmovya:editar-apresentacao", { detail: { envioId } }));
