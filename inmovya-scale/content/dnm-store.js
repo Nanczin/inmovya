@@ -212,12 +212,23 @@
     if (!texto && tipo !== 'chat') texto = `[${tipo === 'ptt' || tipo === 'audio' ? 'áudio' : tipo === 'image' ? 'imagem' : tipo === 'video' ? 'vídeo' : tipo === 'document' ? 'documento' : tipo === 'sticker' ? 'figurinha' : tipo}]`;
     return texto.slice(0, 600);
   }
+  // ligação pelo WhatsApp (registro "call_log"): vira uma linha que a IA entende
+  function textoDaLigacao(m, meu) {
+    const dur = Number(pegar(m, 'callDuration') || m.callDuration || 0);
+    const res = String(pegar(m, 'callOutcome') || m.callOutcome || '').toLowerCase();
+    const video = !!(pegar(m, 'isVideoCall') || m.isVideoCall);
+    const quem = meu ? 'você ligou para o lead' : 'o lead ligou';
+    const tempo = dur > 0 ? `, conversaram ${dur >= 60 ? `${Math.floor(dur / 60)} min ${dur % 60 ? `${dur % 60} s` : ''}`.trim() : `${dur} s`}` : /miss|perd|reject|recus|cancel|busy|ocup/.test(res) || !dur ? ' — não atendida' : '';
+    return `[📞 ligação pelo WhatsApp${video ? ' (vídeo)' : ''}: ${quem}${tempo}]`;
+  }
   const mensagemDoModelo = m => {
     const id = pegar(m, 'id');
     const tipo = String(pegar(m, 'type') || 'chat');
-    return { k: chaveMsg(id), t: Number(pegar(m, 't')) || 0, quem: ehDeMim(id) ? 'corretor' : 'lead', tipo, texto: textoDaMsg(tipo, pegar(m, 'body'), pegar(m, 'caption')) };
+    const meu = ehDeMim(id);
+    const texto = tipo === 'call_log' ? textoDaLigacao(m, meu) : textoDaMsg(tipo, pegar(m, 'body'), pegar(m, 'caption'));
+    return { k: chaveMsg(id), t: Number(pegar(m, 't')) || 0, quem: meu ? 'corretor' : 'lead', tipo, texto };
   };
-  const real = m => m.texto && !TIPOS_SISTEMA.has(m.tipo);
+  const real = m => m.texto && (m.tipo === 'call_log' || !TIPOS_SISTEMA.has(m.tipo));
 
   // Mensagens gravadas no banco do próprio WhatsApp Web (IndexedDB "model-storage"). É onde ficam as
   // mensagens que a esteira mandou pela aba escondida: a aba principal não as tem na memória.
@@ -255,7 +266,7 @@
       }
       return regs.map(r => {
         const tipo = String(r.type || 'chat');
-        return { k: chaveMsg(r.id), t: Number(r.t) || 0, quem: ehDeMim(r.id) ? 'corretor' : 'lead', tipo, texto: textoDaMsg(tipo, r.body, r.caption) };
+        return { k: chaveMsg(r.id), t: Number(r.t) || 0, quem: ehDeMim(r.id) ? 'corretor' : 'lead', tipo, texto: tipo === 'call_log' ? textoDaLigacao(r, ehDeMim(r.id)) : textoDaMsg(tipo, r.body, r.caption) };
       });
     } catch (e) {
       diag.banco = 'erro: ' + String(e && e.message || e);

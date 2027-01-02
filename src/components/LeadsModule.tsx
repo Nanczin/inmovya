@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { RegistrarLigacaoDialog } from "@/components/leads/RegistrarLigacaoDialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
 import { Label } from "@/components/ui/label";
@@ -118,6 +119,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
   const [selectedLead, setSelectedLead] = useState<any>(null);
   const [limiteCelular, setLimiteCelular] = useState(60);
   const [conversaDe, setConversaDe] = useState<any>(null);
+  const [ligacaoDe, setLigacaoDe] = useState<any | null>(null);
   const [selectedLeadsIds, setSelectedLeadsIds] = useState<string[]>([]);
   const [naEsteira, setNaEsteira] = useState<string[] | null>(null); // "Colocar na esteira"
   const [isBulkDeleteDialogOpen, setIsBulkDeleteDialogOpen] = useState(false);
@@ -1759,6 +1761,10 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
                               Ler a conversa
                             </DropdownMenuItem>
                           )}
+                          <DropdownMenuItem onClick={() => setLigacaoDe(lead)}>
+                            <Phone className="w-4 h-4 mr-2" />
+                            Registrar ligação
+                          </DropdownMenuItem>
                           <DropdownMenuItem onClick={() => handleViewTimeline(lead)}>
                             <Clock className="w-4 h-4 mr-2" />
                             Histórico
@@ -2011,6 +2017,7 @@ export function LeadsModule({ initialLeadId }: { initialLeadId?: string }) {
         availableProjectLabels={Array.from(new Set(leads.flatMap((l: any) => l.etiqueta_projeto || []))).sort((a: any, b: any) => String(a).localeCompare(String(b), "pt-BR")) as string[]}
       />
 
+      <RegistrarLigacaoDialog lead={ligacaoDe} onFechar={() => setLigacaoDe(null)} />
       {/* Ler a conversa do WhatsApp do lead */}
       <Dialog open={!!conversaDe} onOpenChange={(v) => !v && setConversaDe(null)}>
         <DialogContent className="w-[96vw] max-w-[640px] max-h-[92vh] overflow-y-auto">

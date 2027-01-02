@@ -193,9 +193,16 @@ export async function rodadaIA(opts: { todas?: boolean; aoProgresso?: (p: Progre
         if (conversa.telefone) prog({ fase: "midias", feitos: i, total: alvo.length, atual: lead.nome });
         const comMidias = conversa.telefone ? await conversaParaIA(conversa.telefone, lead.id) : null;
         prog({ fase: "analisando", feitos: i, total: alvo.length, atual: lead.nome });
+        // ligações registradas (o que foi tratado por telefone) entram na conversa, na ordem do tempo
+        const { data: ligs } = await db.from("lead_timeline").select("title, description, created_at").eq("lead_id", lead.id).eq("type", "call").order("created_at", { ascending: false }).limit(10);
+        const base = (comMidias?.length ? comMidias : conversa.mensagens) as any[];
+        const comLigacoes = [
+          ...base,
+          ...((ligs as any[]) || []).map((l) => ({ quem: "corretor", hora: l.created_at, texto: `[${String(l.title || "📞 Ligação").replace(/^📞\s*/, "📞 ")} por telefone]${l.description ? ` O que conversamos: ${l.description}` : ""}` })),
+        ].sort((x, y) => new Date(x.hora || 0).getTime() - new Date(y.hora || 0).getTime());
         const a = await analisarComEspera(
           { nome: lead.nome, etapa: etapaWA || lead.status, etapa_negocio: lead.status || "", em_esteira: !!lead.esteira_id, etiquetas: conversa.etiquetas, tags: lead.tags, origem: lead.origem, observacoes: lead.observacoes, lembretes: lembretes.get(lead.id) || "" },
-          comMidias?.length ? comMidias : conversa.mensagens,
+          comLigacoes,
         );
         const etapaIA = String(a?.etapa || "").replace("75%", "70%");
         const confianca = Number(a?.confianca) || 0;

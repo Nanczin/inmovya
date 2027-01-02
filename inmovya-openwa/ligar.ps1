@@ -31,11 +31,17 @@ if (-not $sess) {
 $id = $sess.id
 
 # aviso (webhook) para o Inmovya: cada mensagem vai para lá
+$eventos = @('message.received', 'message.sent', 'session.status', 'session.qr', 'session.authenticated', 'session.disconnected', 'call.received', 'call.missed', 'call.accepted', 'call.rejected')
 $r = Invoke-RestMethod "$api/sessions/$id/webhooks" -Headers $h; $whs = @($r | ForEach-Object { $_ })
-if (-not ($whs | Where-Object { $_.url -eq $cfg.webhookUrl })) {
-  $corpo = @{ url = $cfg.webhookUrl; secret = $cfg.segredo; events = @('message.received', 'message.sent', 'session.status', 'session.qr', 'session.authenticated', 'session.disconnected') } | ConvertTo-Json
+$wh = $whs | Where-Object { $_.url -eq $cfg.webhookUrl } | Select-Object -First 1
+$corpo = @{ url = $cfg.webhookUrl; secret = $cfg.segredo; events = $eventos } | ConvertTo-Json
+if (-not $wh) {
   Invoke-RestMethod "$api/sessions/$id/webhooks" -Method Post -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) | Out-Null
   Diz 'Ponte com o Inmovya criada.'
+} elseif (@($eventos | Where-Object { @($wh.events) -notcontains $_ }).Count) {
+  # ponte antiga: passa a avisar também as ligações do WhatsApp
+  try { Invoke-RestMethod "$api/sessions/$id/webhooks/$($wh.id)" -Method Put -Headers $h -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($corpo)) | Out-Null; Diz 'Ponte com o Inmovya atualizada (ligações).' }
+  catch { Diz "Não consegui atualizar a ponte: $($_.Exception.Message)" 'Yellow' }
 }
 
 # etiquetas do WhatsApp <-> Inmovya (inclusive o que você muda pelo celular): roda escondido junto com o OpenWA

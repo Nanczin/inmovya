@@ -181,7 +181,7 @@ const ORDEM: Record<string, number> = { "20%": 1, "50%": 2, "70%": 3, "75%": 3, 
 const ult8 = (t: string | null | undefined) => String(t || "").replace(/\D/g, "").slice(-8);
 const dig = (jid: string | undefined) => (jid && /@c\.us$|@s\.whatsapp\.net$/.test(jid) ? jid.split("@")[0].replace(/\D/g, "") : "");
 const dormir = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const ROTULO: Record<string, string> = { image: "[foto]", voice: "[áudio]", ptt: "[áudio]", audio: "[áudio]", video: "[vídeo]", document: "[documento]", sticker: "[figurinha]", location: "[localização]", vcard: "[contato]", call: "[ligação]" };
+const ROTULO: Record<string, string> = { image: "[foto]", voice: "[áudio]", ptt: "[áudio]", audio: "[áudio]", video: "[vídeo]", document: "[documento]", sticker: "[figurinha]", location: "[localização]", vcard: "[contato]", call: "[ligação]", call_log: "[📞 ligação pelo WhatsApp]" };
 
 async function hmacOk(segredo: string, corpo: string, assinatura: string | null) {
   if (!assinatura) return false;
@@ -327,11 +327,16 @@ async function analisar(sb: any, uid: string, lead: any, quando: Date) {
   if (!l) return;
   const etapaAgora = /^P\d+$/i.test(l.status || "") ? "20%" : String(l.status || "");
   if (!["20%", "50%", "70%", "75%"].includes(etapaAgora)) return; // Fechado, Perdido etc.: não mexe
-  const [{ data: msgs }, { data: tarefas }] = await Promise.all([
+  const [{ data: msgs }, { data: tarefas }, { data: ligs }] = await Promise.all([
     sb.from("mensagens_whatsapp").select("from_me, texto, enviada_em").eq("lead_id", l.id).order("enviada_em", { ascending: false }).limit(30),
     sb.from("tasks").select("title, due_date").eq("lead_id", l.id).neq("status", "completed").limit(10),
+    sb.from("lead_timeline").select("title, description, created_at").eq("lead_id", l.id).eq("type", "call").order("created_at", { ascending: false }).limit(10),
   ]);
-  const mensagens = (msgs || []).reverse().map((x: any) => ({ quem: x.from_me ? "corretor" : "lead", hora: x.enviada_em, texto: x.texto }));
+  // ligações registradas pelo Estevão (o que foi tratado por telefone) entram na conversa
+  const mensagens = [
+    ...(msgs || []).map((x: any) => ({ quem: x.from_me ? "corretor" : "lead", hora: x.enviada_em, texto: x.texto })),
+    ...(ligs || []).map((x: any) => ({ quem: "corretor", hora: x.created_at, texto: `[${x.title || "📞 Ligação"} por telefone]${x.description ? ` O que conversamos: ${x.description}` : ""}` })),
+  ].sort((a: any, b: any) => new Date(a.hora).getTime() - new Date(b.hora).getTime());
   const { data: orient } = await sb.from("copiloto_treino").select("titulo, conteudo").eq("user_id", uid).eq("tipo", "orientacao").eq("ativo", true).limit(60);
   const extraOrient = (orient || []).length ? `\n\nORIENTAÇÕES DO ESTEVÃO (siga sempre):\n${corta((orient || []).map((x: any) => `- ${x.titulo}: ${String(x.conteudo).replace(/\s+/g, " ")}`).join("\n"), 3000)}` : "";
   const lembretes = (tarefas || []).map((t: any) => `${t.title} (${new Date(t.due_date).toLocaleDateString("pt-BR")})`).join("; ");
@@ -441,6 +446,25 @@ Deno.serve(async (req) => {
     if (ev.startsWith("session.")) {
       const st = ev === "session.disconnected" ? "desconectado" : ev === "session.qr" ? "esperando_qr" : ev === "session.authenticated" ? "conectado" : String(d.status || d.state || ev.replace("session.", "")).toLowerCase();
       await sb.from("openwa_config").update({ status: st, numero: d.phone || d.me?.id || undefined, ultimo_evento: agora.toISOString(), updated_at: agora.toISOString() }).eq("user_id", uid);
+      return ok();
+    }
+    if (ev.startsWith("call.")) {
+      // ligação pelo WhatsApp: vira uma linha na conversa do lead (a IA lê junto com as mensagens)
+      const c = p.data?.call || p.data || {};
+      const como = ev === "call.accepted" ? "atendida" : ev === "call.missed" ? "perdida (não atendida)" : ev === "call.rejected" ? "recusada" : "recebida";
+      if (ev === "call.received") return ok(); // espera o resultado (atendida/perdida/recusada)
+      const de = c.from || c.peerJid || c.chatId || "";
+      const meu = !!c.fromMe || c.outgoing === true;
+      await guardarMensagem(sb, uid, {
+        id: `call_${c.id || crypto.randomUUID()}_${ev}`,
+        from: meu ? undefined : de,
+        to: meu ? de : undefined,
+        chatId: de,
+        fromMe: meu,
+        type: "call",
+        body: `[📞 ligação pelo WhatsApp${c.isVideo ? " (vídeo)" : ""}: ${meu ? "você ligou" : "o lead ligou"} — ${como}]`,
+        timestamp: Number(c.timestamp) || Math.floor(Date.now() / 1000),
+      });
       return ok();
     }
     if (ev === "message.received" || ev === "message.sent") {

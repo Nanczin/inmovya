@@ -1,6 +1,7 @@
 // Tela "Inmovya IA": configuração (chave do Groq), rodada automática a cada 2h, insights do dia e
 // um cartão por lead (etapa, resumo, próximo passo, mensagem sugerida, perfil e imóveis do QuintoAndar).
 // Também exporta IAAutomatica: roda sozinha enquanto o Inmovya e o WhatsApp Web estão abertos.
+import { RegistrarLigacaoDialog } from "@/components/leads/RegistrarLigacaoDialog";
 import { DefinirEtiquetaDialog, type LeadMini } from "@/components/DefinirEtiquetaDialog";
 import { FotoLead } from "@/components/FotoLead";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -10,7 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock, Waypoints , Tag } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, MessageSquareText, SendHorizonal, Undo2, CalendarClock, Waypoints , Tag, Phone } from "lucide-react";
 import { ConversaWhatsApp } from "@/components/ConversaWhatsApp";
 import { toast } from "sonner";
 import { Brain, Copy, ExternalLink, Home, KeyRound, Loader2, MessageCircle, Presentation, RefreshCw, Search, Sparkles, TrendingUp } from "lucide-react";
@@ -459,6 +460,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
   const [desfazendo, setDesfazendo] = useState(false);
   const [enviarLink, setEnviarLink] = useState<string | null>(null);
   const [agendar, setAgendar] = useState(false);
+  const [ligacao, setLigacao] = useState(false);
   const [naEsteira, setNaEsteira] = useState(false);
   const desfazer = async () => {
     // mudança de etapa do Negócios: volta o lead para a etapa em que estava (a etiqueta só volta se ela também mudou)
@@ -574,6 +576,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
             {telefone && <Button size="sm" variant="outline" className="gap-1" onClick={() => abrirWhatsAppComAviso((x) => (x.variant ? toast.error(x.title, { description: x.description }) : toast(x.title, { description: x.description })), telefone, msg)}><MessageCircle className="w-3.5 h-3.5" /> Abrir no WhatsApp Web</Button>}
             {telefone && onConversa && <Button size="sm" className="gap-1 bg-emerald-600 hover:bg-emerald-700 text-white" onClick={() => onConversa(msg)}><SendHorizonal className="w-3.5 h-3.5" /> Revisar e enviar pelo Inmovya</Button>}
             {telefone && <Button size="sm" variant="outline" className="gap-1" title="Escolher dia e hora (pode ir com a apresentação em PDF)" onClick={() => setAgendar(true)}><CalendarClock className="w-3.5 h-3.5" /> Agendar envio</Button>}
+            <Button size="sm" variant="outline" className="gap-1" title="O que você tratou por telefone entra na leitura da IA" onClick={() => setLigacao(true)}><Phone className="w-3.5 h-3.5" /> Registrar ligação</Button>
           </div>
         </div>
       )}
@@ -650,6 +653,7 @@ function CartaoLead({ it, buscando, onBuscar, onIr, onDesfeito, onConversa, info
       <ColocarNaEsteiraDialog open={naEsteira} onOpenChange={setNaEsteira} leadIds={[it.lead_id]} />
       {direcionar && <DefinirEtiquetaDialog direcionar lead={direcionar} onOpenChange={(v) => !v && setDirecionar(null)} aoConcluir={() => { setDirecionar(null); window.dispatchEvent(new CustomEvent("inmovya:dados-mudaram")); }} />}
       {agendar && <AgendarEnvioDialog aberto onFechar={() => setAgendar(false)} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} textoInicial={msg} />}
+      <RegistrarLigacaoDialog lead={ligacao ? { id: it.lead_id, nome: it.nome } : null} onFechar={() => setLigacao(false)} />
       {enviarLink && <EnviarImovelDialog aberto onFechar={() => setEnviarLink(null)} link={enviarLink} lead={{ id: it.lead_id, nome: it.nome, telefone: it.telefone }} onAbrirEditor={(link, leadId) => { setEnviarLink(null); onIr?.("apresentacao", { link, leadId }); }} />}
       <p className="text-[11px] text-muted-foreground">Analisado em {quando(it.analisado_em)} · conversa até {quando(it.ultima_msg)}</p>
     </div>
